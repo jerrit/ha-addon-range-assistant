@@ -421,12 +421,22 @@ def _apply_v5(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_malfunctions_firearm ON malfunctions(firearm_id)")
 
 
+def _apply_v6(conn: sqlite3.Connection) -> None:
+    """Magazine silhouettes: a style and a baseplate per magazine ('auto' infers)."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(magazines)")}
+    if "style" not in columns:
+        conn.execute("ALTER TABLE magazines ADD COLUMN style TEXT NOT NULL DEFAULT 'auto'")
+    if "baseplate" not in columns:
+        conn.execute("ALTER TABLE magazines ADD COLUMN baseplate TEXT NOT NULL DEFAULT 'auto'")
+
+
 MIGRATIONS: list[Migration] = [
     Migration(1, _apply_v1),
     Migration(2, _apply_v2),
     Migration(3, _apply_v3),
     Migration(4, _apply_v4),
     Migration(5, _apply_v5),
+    Migration(6, _apply_v6),
 ]
 
 

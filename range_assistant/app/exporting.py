@@ -23,6 +23,7 @@ from app.errors import BadInput, Conflict
 from app.lock import data_lock
 from app.photos import SAFE_FILENAME, open_image
 from app.photos import _write_thumb
+from app.mags import MAG_BASEPLATES, MAG_STYLES
 from app.repository import ADDED_COLUMNS, ADDED_TABLES, IMPORT_ORDER, LOCATION_KINDS, STATUSES, TABLES, dump_all, load_dump
 from app.settings import Settings
 
@@ -189,6 +190,8 @@ def validate_backup(manifest: dict, data: dict, files: dict[str, bytes]) -> None
     for row in data["magazines"]:
         if row["firearm_id"] not in ids["firearms"] or not _is_int(row["capacity"]) or row["capacity"] < 1:
             raise BadInput("A magazine is invalid")
+        if row.get("style", "auto") not in MAG_STYLES or row.get("baseplate", "auto") not in MAG_BASEPLATES:
+            raise BadInput("A magazine style is invalid")
     for row in data["range_sessions"]:
         if row["status"] not in ("active", "ended"):
             raise BadInput("A range session status is invalid")

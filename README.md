@@ -12,11 +12,11 @@ Built for a phone in the Home Assistant companion app. These use demo data, not 
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/range-mode.png" alt="Range Mode live session with magazine and cartridge tap buttons" width="240"><br><sub>Range Mode (live count)</sub></td>
+    <td align="center"><img src="docs/screenshots/range-mode.png" alt="Range Mode live session with equal magazine tiles and cartridge tap buttons" width="240"><br><sub>Range Mode (live count)</sub></td>
     <td align="center"><img src="docs/screenshots/session-start.png" alt="Starting a Range Mode session: pick guns and optional ammo" width="240"><br><sub>Start a session</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/range-summary.png" alt="Session summary after Cease fire, saved as a range day" width="240"><br><sub>Cease fire summary</sub></td>
+    <td align="center"><img src="docs/screenshots/range-summary.png" alt="Dark Cease fire summary with rounds per gun, malfunctions and target photos" width="240"><br><sub>Cease fire summary</sub></td>
     <td align="center"><img src="docs/screenshots/home-light.png" alt="Home screen with round stats and a Needs attention list" width="240"><br><sub>Home with Needs attention</sub></td>
   </tr>
   <tr>

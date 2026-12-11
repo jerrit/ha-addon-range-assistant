@@ -425,7 +425,7 @@ async function render() {
   pageData = { suggest: pageData.suggest };
   flushDraft = null;
   try {
-    document.body.classList.toggle("range-mode", current.name === "session" || current.name === "session-start");
+    document.body.classList.toggle("range-mode", current.name === "session" || current.name === "session-start" || (current.name === "range-detail" && /[?&]done\b/.test(location.hash)));
     ensureSvgDefs();
     if (current.name === "home") await renderHome(alive);
     else if (current.name === "firearms") await renderFirearms(alive);
@@ -1123,16 +1123,10 @@ async function renderRangeDetail(id, alive) {
   });
   const done = /[?&]done\b/.test(location.hash);
   const malfTotal = day.guns.reduce((sum, gun) => sum + (gun.malfunctions || []).length, 0);
+  if (done) {
+    main.innerHTML = summaryView(day, malfTotal);
+  } else {
   main.innerHTML = `
-    ${done ? `<section class="session-hero done">
-      <p class="eyebrow">Cease fire · range day saved</p>
-      <p class="hero-line">${num(day.total_rounds)} rounds · ${day.guns.length} gun${day.guns.length === 1 ? "" : "s"}${malfTotal ? ` · ${malfTotal} malfunction${malfTotal === 1 ? "" : "s"}` : " · zero malfunctions 💪"}</p>
-      <p class="small">Ammo used is off the inventory. Add target photos and notes below.</p>
-    </section>
-    <form id="day-notes" class="card">
-      <label>Notes <textarea name="notes" placeholder="How did it go?">${esc(day.notes || "")}</textarea></label>
-      <button class="primary" type="submit">Save notes</button>
-    </form>` : ""}
     <section class="card">
       <p class="title">${esc(day.location || "Location not set")}</p>
       <p class="muted">${esc(day.weather || "Weather not set")} · <span id="day-total">${num(day.total_rounds)} rounds</span></p>
@@ -1144,10 +1138,10 @@ async function renderRangeDetail(id, alive) {
     <div class="photo-grid">
       ${day.photos.map((photo) => `<button type="button" data-action="zoom" data-url="${esc(u(photo.url))}"><img alt="${esc(photo.caption || "Target")}" src="${esc(u(photo.thumb_url))}"></button>`).join("")}
     </div>
-    <button class="${done ? "primary" : "ghost"}" type="button" data-action="add-target">Add target photo</button>
-    ${done ? `<button class="ghost" type="button" data-href="#/">Done</button>` : ""}
+    <button class="ghost" type="button" data-action="add-target">Add target photo</button>
     <button class="danger" type="button" data-action="delete-day">Delete range day</button>
   `;
+  }
   paintDetailGuns();
   actions.submit = async (form) => {
     try {
@@ -1172,6 +1166,62 @@ async function renderRangeDetail(id, alive) {
     toast("Deleted");
     location.hash = "#/range";
   };
+}
+function sessionDuration(session) {
+  if (!session || !session.started_at || !session.ended_at) return "";
+  const ms = new Date(session.ended_at) - new Date(session.started_at);
+  if (!(ms > 0)) return "";
+  const mins = Math.round(ms / 60000);
+  return mins < 1 ? "<1 min" : mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m`;
+}
+function summaryView(day, malfTotal) {
+  const dur = sessionDuration(day.session);
+  const stat = (value, label, cls = "") => `<div class="sum-stat ${cls}"><b>${value}</b><span>${label}</span></div>`;
+  const guns = day.guns.map((gun) => {
+    const m = gun.malfunctions || [];
+    return `<div class="sum-gun">
+      <div class="sum-gun-head">
+        <div class="grow"><p class="sum-gun-name">${esc(gun.make)} ${esc(gun.model)}</p>
+          <p class="sum-gun-line">${gun.ammo_label ? esc(gun.ammo_label) : "Ammo not tracked"}</p></div>
+        <div class="sum-gun-count"><b>${num(gun.rounds)}</b><span>Rounds</span></div>
+      </div>
+      <div class="sum-gun-foot">
+        <span class="malf-line${m.length ? " has" : ""}">${JAM_SVG} ${m.length ? `${m.length} malfunction${m.length === 1 ? "" : "s"}: ${m.map((x) => esc(MALF_ICONS[x.type] || x.type) + (x.notes ? ` (${esc(x.notes)})` : "")).join(", ")}` : "No malfunctions"}</span>
+        ${gun.lifetime_rounds != null ? `<span class="sum-life">${num(gun.lifetime_rounds)} lifetime</span>` : ""}
+      </div>
+    </div>`;
+  }).join("");
+  return `
+    <section class="sum-hero">
+      <p class="sum-eyebrow"><span class="cf-tag">Cease fire</span><span>Range day saved</span></p>
+      <div class="sum-hero-row">
+        <div class="grow"><p class="hero-line">${esc(day.location || "Range day")}</p>
+        <p class="sum-sub">${esc(whenLabel(day))}${dur ? ` · ${dur}` : ""}</p></div>
+        <div class="hero-total"><b>${num(day.total_rounds)}</b><span>Rounds</span></div>
+      </div>
+    </section>
+    <div class="sum-stats">
+      ${stat(day.guns.length, day.guns.length === 1 ? "Gun" : "Guns")}
+      ${stat(malfTotal, malfTotal === 1 ? "Malfunction" : "Malfunctions", malfTotal ? "warn" : "")}
+      ${stat(dur || "—", "Time on line")}
+    </div>
+    <p class="sum-label">By gun</p>
+    ${guns || `<p class="muted">No firearms on this day.</p>`}
+    <p class="sum-label">Targets</p>
+    <div class="photo-grid sum-photos">
+      ${day.photos.map((photo) => `<button type="button" data-action="zoom" data-url="${esc(u(photo.url))}"><img alt="${esc(photo.caption || "Target")}" src="${esc(u(photo.thumb_url))}"></button>`).join("")}
+      <button class="add-tile" type="button" data-action="add-target"><span>＋</span>Target photo</button>
+    </div>
+    <p class="sum-label">Notes</p>
+    <form id="day-notes" class="sum-card">
+      <textarea name="notes" aria-label="Notes" placeholder="How did it go? Groups, drills, what to work on.">${esc(day.notes || "")}</textarea>
+      <button class="ghost" type="submit">Save notes</button>
+    </form>
+    <div class="sum-actions">
+      <button class="primary" type="button" data-href="#/">Done</button>
+      <button class="ghost" type="button" data-href="#/range/${day.id}">Edit counts</button>
+    </div>
+  `;
 }
 function paintDetailGuns() {
   const host = document.getElementById("detail-guns");
@@ -2026,6 +2076,10 @@ const SVG_DEFS = `<svg width="0" height="0" style="position:absolute" aria-hidde
   <linearGradient id="steel" x1="0" x2="1"><stop offset="0" stop-color="#2b313a"/><stop offset="0.45" stop-color="#4a5361"/><stop offset="0.55" stop-color="#3d4551"/><stop offset="1" stop-color="#20252c"/></linearGradient>
   <linearGradient id="brass" x1="0" x2="1"><stop offset="0" stop-color="#9c7424"/><stop offset="0.35" stop-color="#e6c56c"/><stop offset="0.6" stop-color="#c9a046"/><stop offset="1" stop-color="#8a6420"/></linearGradient>
   <linearGradient id="copper" x1="0" x2="1"><stop offset="0" stop-color="#7a3e1d"/><stop offset="0.4" stop-color="#d0875a"/><stop offset="0.65" stop-color="#b06a3d"/><stop offset="1" stop-color="#6b3418"/></linearGradient>
+  <linearGradient id="brassH" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#8a6420"/><stop offset="0.3" stop-color="#ecd07a"/><stop offset="0.6" stop-color="#c9a046"/><stop offset="1" stop-color="#7d5a1c"/></linearGradient>
+  <linearGradient id="copperH" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#6b3418"/><stop offset="0.3" stop-color="#d89064"/><stop offset="0.65" stop-color="#b06a3d"/><stop offset="1" stop-color="#5e2d14"/></linearGradient>
+  <linearGradient id="polymer" x1="0" x2="1"><stop offset="0" stop-color="#202328"/><stop offset="0.55" stop-color="#363b42"/><stop offset="1" stop-color="#1c1f23"/></linearGradient>
+  <linearGradient id="hull" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#7a1d17"/><stop offset="0.35" stop-color="#c2392c"/><stop offset="1" stop-color="#6a1712"/></linearGradient>
 </defs></svg>`;
 function ensureSvgDefs() {
   if (!document.getElementById("ra-svg-defs")) {
@@ -2036,42 +2090,211 @@ function ensureSvgDefs() {
   }
 }
 
-function magSvg(capacity) {
-  // Single-stack under 9 rounds, double-stack above; body grows with capacity,
-  // rifle mags (20+) get a forward curve. Feed lips, top round, witness holes,
-  // baseplate, and an engraved capacity plate.
+// Magazine silhouettes. Every icon shares one viewBox (64 × 132, bottom at
+// y = 130), so mags in a row are drawn to the same scale: a 6 is visibly
+// shorter than a 15, a 33-round stick nearly fills the tile. Side profile,
+// front of the gun to the left. `render` comes from the server's resolver.
+const MAG_VB_W = 56;
+const MAG_VB_H = 112;
+const MAG_FLOOR = 110;
+const MAG_STYLE_LABELS = {
+  auto: "Auto", double_stack: "Double-stack pistol", single_stack: "Single-stack / slim", extended: "Extended pistol",
+  rifle_ar: "Rifle (AR, curved)", rifle_straight: "Rifle (straight)", drum: "Drum", shotgun: "Shotgun shells", revolver: "Revolver / speedloader",
+};
+const MAG_BASE_LABELS = { auto: "Auto", flush: "Flush", pinky: "Pinky extension", plus: "+ extension" };
+
+function magTile(gun, mag) {
+  const r = mag.render || fallbackRender(mag.capacity);
+  const tag = mag.label ? mag.label : r.extended ? (r.baseplate === "plus" ? `+${r.extra || 2}` : "EXT") : "";
+  return `<button type="button" class="mag-btn" data-action="mag" data-gun="${gun.firearm_id}" data-n="${mag.capacity}" aria-label="Add a full ${mag.capacity}-round magazine${mag.label ? ` (${esc(mag.label)})` : ""}">${tag ? `<span class="mag-tag">${esc(tag)}</span>` : ""}<span class="mag-icon">${magSvg(mag)}</span><span class="mag-cap">+${mag.capacity}</span></button>`;
+}
+
+function fallbackRender(capacity) {
   const cap = Math.max(1, Number(capacity) || 1);
-  const double = cap >= 9;
-  const rifle = cap >= 20;
-  const w = double ? 26 : 18;
-  const h = Math.round(44 + Math.min(cap, 40) * 1.25);
-  const x0 = 23 - w / 2;
-  const x1 = x0 + w;
-  const sweep = rifle ? Math.min(10, (cap - 18) * 0.5) : 0;
-  const body = rifle
-    ? `M ${x0} 12 L ${x1} 12 L ${x1 + 1} ${h * 0.45} Q ${x1 + sweep * 0.6} ${h * 0.8} ${x1 + sweep} ${h} L ${x0 + sweep} ${h} Q ${x0 + sweep * 0.5} ${h * 0.8} ${x0 - 1} ${h * 0.45} Z`
-    : `M ${x0 + 1} 12 L ${x1 - 1} 12 L ${x1} ${h} L ${x0} ${h} Z`;
-  const holeCount = Math.min(4, Math.max(2, Math.round(cap / 6)));
-  const holes = Array.from({ length: holeCount }, (_, i) => {
-    const cy = 22 + ((h - 30) / holeCount) * (i + 0.5);
-    const off = rifle ? sweep * Math.pow(cy / h, 2) : 0;
-    return `<circle cx="${x1 - 3.5 + off}" cy="${cy.toFixed(1)}" r="1.5" class="m-hole"/>`;
+  const style = cap >= 50 ? "drum" : cap >= 20 ? "rifle_ar" : cap <= 8 ? "single_stack" : "double_stack";
+  return { style, slim: style === "single_stack", glock: false, extended: false, extra: 0, baseplate: "flush", body_rounds: cap, capacity: cap };
+}
+
+function topRound(cx, y, w, slim) {
+  // A cartridge lying on the feed lips, bullet forward (left).
+  const len = w - 2;
+  const x = cx - len / 2;
+  const h = slim ? 4.2 : 4.6;
+  const nose = len * 0.34;
+  return `<g class="m-top">
+    <path d="M ${x + nose} ${y - h} L ${x + len - 1} ${y - h} Q ${x + len} ${y - h} ${x + len} ${y - h + 1} L ${x + len} ${y - 1} Q ${x + len} ${y} ${x + len - 1} ${y} L ${x + nose} ${y} Z" fill="url(#brassH)"/>
+    <path d="M ${x + nose + 0.4} ${y - h} C ${x + nose * 0.35} ${y - h} ${x} ${y - h * 0.62} ${x} ${y - h / 2} C ${x} ${y - h * 0.38} ${x + nose * 0.35} ${y} ${x + nose + 0.4} ${y} Z" fill="url(#copperH)"/>
+    <path d="M ${x + len - 2.2} ${y - h + 0.3} L ${x + len - 2.2} ${y - 0.3}" stroke="#6d521b" stroke-width="0.5"/>
+  </g>`;
+}
+
+function witness(xBack, yTop, length, rounds, step, numbered) {
+  // Numbered witness holes up the back edge, counted from the bottom.
+  const marks = [];
+  const pitch = length / Math.max(rounds, 1);
+  for (let n = step; n <= rounds; n += step) marks.push(n);
+  if (!marks.includes(rounds) && rounds - (marks[marks.length - 1] || 0) >= step / 2) marks.push(rounds);
+  return marks.map((n) => {
+    const cy = yTop + length - n * pitch + pitch * 0.5;
+    return `<circle cx="${xBack}" cy="${cy.toFixed(1)}" r="1.25" class="m-hole"/>${numbered ? `<text x="${xBack - 2.6}" y="${(cy + 1.5).toFixed(1)}" text-anchor="end" class="m-wnum">${n}</text>` : ""}`;
   }).join("");
-  const plateY = Math.round(h * 0.42);
-  const plateOff = rifle ? sweep * Math.pow(plateY / h, 2) * 0.6 : 0;
-  const label = String(cap);
-  const fs = label.length > 2 ? 8.5 : 11;
-  return `<svg class="mag-svg" viewBox="0 0 ${46 + sweep} ${h + 10}" width="${Math.round((46 + sweep) * 1.45)}" height="${Math.round((h + 10) * 1.45)}" aria-hidden="true">
-    <ellipse cx="23" cy="8" rx="${double ? 5 : 4.5}" ry="3.2" fill="url(#brass)"/>
-    <path d="M ${23 - (double ? 5 : 4.5)} 8 L ${23 - (double ? 5 : 4.5)} 12 L ${23 + (double ? 5 : 4.5)} 12 L ${23 + (double ? 5 : 4.5)} 8 Z" fill="url(#copper)" opacity="0.9"/>
-    <path d="${body}" class="m-body"/>
-    <path d="M ${x0 - 0.5} 14 L ${x0 + 3} 10 L ${x0 + 6} 10 L ${x0 + 5} 14 Z M ${x1 + 0.5} 14 L ${x1 - 3} 10 L ${x1 - 6} 10 L ${x1 - 5} 14 Z" class="m-lip"/>
-    <path d="M ${x0 + 1.2} 13 L ${x0 + 1.2} ${h * 0.95}" class="m-edge"/>
-    ${holes}
-    <rect x="${x0 + 2.5 + plateOff}" y="${plateY - 8}" width="${w - 8}" height="16" rx="1.5" class="m-plate"/>
-    <text x="${x0 + 2.5 + plateOff + (w - 8) / 2}" y="${plateY + 4}" text-anchor="middle" class="m-num" font-size="${fs}">${label}</text>
-    <rect x="${x0 - 2 + sweep}" y="${h - 1}" width="${w + 4}" height="7" rx="1.5" class="m-base"/>
-  </svg>`;
+}
+
+function pistolMag(r) {
+  const slim = r.slim || r.style === "single_stack";
+  const glock = r.glock;
+  const w = slim ? 19 : 24;
+  const perRound = slim ? 6.2 : 3.4;
+  const baseH = r.baseplate === "plus" ? 6 + Math.min(4, Math.max(1, r.extra)) * 2.6 : r.baseplate === "pinky" ? 8.5 : 5.5;
+  const body = (slim ? 24 : 30) + r.body_rounds * perRound;
+  const cx = 33;
+  const yBot = MAG_FLOOR - baseH;
+  const yTop = yBot - body;
+  const xb = cx + w / 2; // back edge (right)
+  const xf = cx - w / 2; // front edge at the top
+  const taper = glock ? 2.2 : 1.2; // front edge leans forward toward the bottom
+  const rb = glock ? 3.4 : 1.6; // rounded back corner
+  const bodyPath = `M ${xf + 2} ${yTop} L ${xb - rb} ${yTop} Q ${xb} ${yTop} ${xb} ${yTop + rb} L ${xb} ${yBot} L ${xf - taper} ${yBot} L ${xf} ${yTop + 3} Z`;
+  const lips = `<path d="M ${xf + 1.2} ${yTop + 0.5} L ${xf + 3.2} ${yTop - 2.6} L ${xf + 6.5} ${yTop - 2.6} L ${xf + 6} ${yTop + 0.5} Z M ${xb - 1.4} ${yTop + 0.5} L ${xb - 3.4} ${yTop - 2.6} L ${xb - 7} ${yTop - 2.6} L ${xb - 6.5} ${yTop + 0.5} Z" class="m-lip"/>`;
+  const seam = glock ? `<path d="M ${cx - 0.6} ${yTop + 3} L ${cx - 1.4} ${yBot - 0.5}" class="m-seam"/>` : `<path d="M ${cx - 3} ${yTop + 6} L ${cx - 3.6} ${yBot - 4}" class="m-rib"/>`;
+  const step = slim ? (r.body_rounds > 8 ? 2 : 1) : r.body_rounds > 20 ? 5 : r.body_rounds > 12 ? 3 : 2;
+  const holes = witness(xb - 2.8, yTop + 2, body - 4, r.body_rounds, step, true);
+  // Baseplates: flush (Glock: flared with a forward lip), pinky hook, or a +N extension.
+  const bx0 = xf - taper - (glock ? 2.6 : 1.2);
+  const bx1 = xb + (glock ? 1.2 : 0.8);
+  let base;
+  if (r.baseplate === "plus") {
+    const ext = baseH - 3.5;
+    base = `<path d="M ${bx0 + 0.6} ${yBot} L ${bx1} ${yBot} L ${bx1} ${yBot + ext} Q ${bx1} ${yBot + ext + 1.2} ${bx1 - 1.2} ${yBot + ext + 1.2} L ${bx0 + 1.8} ${yBot + ext + 1.2} Q ${bx0 + 0.6} ${yBot + ext + 1.2} ${bx0 + 0.6} ${yBot + ext} Z" class="m-ext"/>
+      ${Array.from({ length: Math.max(2, Math.round(ext / 2.2)) }, (_, i) => `<path d="M ${bx0 + 3} ${(yBot + 1.6 + i * 2.1).toFixed(1)} L ${bx1 - 2.5} ${(yBot + 1.6 + i * 2.1).toFixed(1)}" class="m-grip"/>`).join("")}
+      <path d="M ${bx0 - 1.2} ${yBot + ext + 1.2} L ${bx1 + 0.4} ${yBot + ext + 1.2} L ${bx1 + 0.4} ${MAG_FLOOR - 0.4} L ${bx0 + 0.4} ${MAG_FLOOR - 0.4} Q ${bx0 - 1.6} ${MAG_FLOOR - 0.6} ${bx0 - 1.2} ${yBot + ext + 1.2} Z" class="m-base"/>
+      <text x="${(bx0 + bx1) / 2}" y="${(yBot + ext * 0.62 + 1.4).toFixed(1)}" text-anchor="middle" class="m-extnum">+${r.extra || 2}</text>`;
+  } else if (r.baseplate === "pinky") {
+    base = `<path d="M ${bx0} ${yBot} L ${bx1} ${yBot} L ${bx1} ${yBot + 3.2} L ${bx0 + 7} ${yBot + 3.2} Q ${bx0 + 3} ${MAG_FLOOR + 0.4} ${bx0 - 2.2} ${MAG_FLOOR - 0.6} Q ${bx0 - 3.2} ${yBot + 5} ${bx0} ${yBot} Z" class="m-base"/>`;
+  } else if (glock) {
+    base = `<path d="M ${bx0 + 1.6} ${yBot} L ${bx1} ${yBot} L ${bx1} ${MAG_FLOOR - 0.6} Q ${bx1} ${MAG_FLOOR} ${bx1 - 0.8} ${MAG_FLOOR} L ${bx0 - 0.6} ${MAG_FLOOR} Q ${bx0 - 1.6} ${MAG_FLOOR} ${bx0 - 1.2} ${MAG_FLOOR - 1.6} L ${bx0} ${yBot + 1.6} Z" class="m-base"/>
+      <path d="M ${bx0 + 1.6} ${yBot + 2.2} L ${bx1 - 1.2} ${yBot + 2.2}" class="m-grip"/>`;
+  } else {
+    base = `<rect x="${bx0}" y="${yBot}" width="${bx1 - bx0}" height="${baseH - 0.4}" rx="1" class="m-base"/>`;
+  }
+  const cls = glock ? "m-poly" : "m-body";
+  return `${topRound(cx + 0.5, yTop - 1.6, w, slim)}<path d="${bodyPath}" class="${cls}"/>${glock ? `<path d="M ${xb - 1.1} ${yTop + rb} L ${xb - 1.1} ${yBot}" class="m-sheen"/>` : `<path d="M ${xf + 1.6} ${yTop + 4} L ${xf + 0.4 - taper * 0.8} ${yBot - 1}" class="m-sheen"/>`}${lips}${seam}${holes}${base}`;
+}
+
+function arMag(r) {
+  const cap = r.capacity;
+  const w = 25;
+  const body = 34 + cap * 2.9;
+  const yBot = MAG_FLOOR - 6;
+  const yTop = yBot - body;
+  const curve = Math.min(13, Math.max(0, (cap - 10) * 0.6));
+  const xf = 22;
+  const xb = xf + w;
+  const midY = yTop + body * 0.42;
+  const d = `M ${xf} ${yTop} L ${xb} ${yTop} L ${xb} ${midY} Q ${xb - curve * 0.25} ${yBot - body * 0.2} ${xb - curve} ${yBot} L ${xf - curve} ${yBot} Q ${xf - curve * 0.25} ${yBot - body * 0.2} ${xf} ${midY} Z`;
+  const ribs = [];
+  const ribCount = Math.max(2, Math.round(body / 16));
+  for (let i = 0; i < ribCount; i++) {
+    const y = yTop + body * 0.5 + i * ((body * 0.42) / ribCount);
+    const t = (y - midY) / (yBot - midY);
+    const shift = t > 0 ? curve * t * t : 0;
+    ribs.push(`<path d="M ${(xf + 2 - shift).toFixed(1)} ${y.toFixed(1)} L ${(xb - 2 - shift).toFixed(1)} ${y.toFixed(1)}" class="m-pmag-rib"/>`);
+  }
+  const win = `<rect x="${xb - 6}" y="${yTop + 8}" width="3" height="${(body * 0.34).toFixed(1)}" rx="1.2" class="m-window"/>`;
+  const texture = `<path d="M ${xf + 3} ${yTop + 6} L ${xb - 9} ${yTop + 6} M ${xf + 3} ${yTop + 9} L ${xb - 9} ${yTop + 9} M ${xf + 3} ${yTop + 12} L ${xb - 9} ${yTop + 12}" class="m-pmag-rib"/>`;
+  const base = `<path d="M ${xf - curve - 2.5} ${yBot} L ${xb - curve + 1.5} ${yBot} L ${xb - curve + 1.5} ${MAG_FLOOR - 0.5} L ${xf - curve - 1.5} ${MAG_FLOOR - 0.5} Q ${xf - curve - 3.5} ${MAG_FLOOR - 1} ${xf - curve - 2.5} ${yBot} Z" class="m-base"/>`;
+  const lips = `<path d="M ${xf + 1} ${yTop + 0.5} L ${xf + 3} ${yTop - 2.4} L ${xf + 7} ${yTop - 2.4} L ${xf + 6.5} ${yTop + 0.5} Z M ${xb - 1} ${yTop + 0.5} L ${xb - 3} ${yTop - 2.4} L ${xb - 7} ${yTop - 2.4} L ${xb - 6.5} ${yTop + 0.5} Z" class="m-lip"/>`;
+  return `${topRound(xf + w / 2 + 1, yTop - 1.5, w + 4, false)}<path d="${d}" class="m-poly"/>${texture}${win}${ribs.join("")}${lips}${base}`;
+}
+
+function straightRifleMag(r) {
+  const cap = r.capacity;
+  const w = 24;
+  const body = 28 + cap * 3.4;
+  const yBot = MAG_FLOOR - 5;
+  const yTop = yBot - body;
+  const xf = 20;
+  const xb = xf + w;
+  return `${topRound(xf + w / 2, yTop - 1.5, w, false)}<rect x="${xf}" y="${yTop}" width="${w}" height="${body}" rx="1.2" class="m-body"/>
+    <path d="M ${xf + 5} ${yTop + 5} L ${xf + 5} ${yBot - 4} M ${xf + 9} ${yTop + 5} L ${xf + 9} ${yBot - 4}" class="m-rib"/>
+    ${witness(xb - 3, yTop + 2, body - 4, cap, cap > 20 ? 5 : cap > 10 ? 2 : 1, true)}
+    <path d="M ${xf + 1.2} ${yTop + 0.5} L ${xf + 3.2} ${yTop - 2.4} L ${xf + 7} ${yTop - 2.4} L ${xf + 6.5} ${yTop + 0.5} Z M ${xb - 1.2} ${yTop + 0.5} L ${xb - 3.2} ${yTop - 2.4} L ${xb - 7} ${yTop - 2.4} L ${xb - 6.5} ${yTop + 0.5} Z" class="m-lip"/>
+    <rect x="${xf - 1.5}" y="${yBot}" width="${w + 3}" height="${MAG_FLOOR - yBot - 0.5}" rx="1" class="m-base"/>`;
+}
+
+function drumMag(r) {
+  const cap = r.capacity;
+  const rad = Math.min(29, 15 + Math.min(cap, 100) * 0.14);
+  const cx = 32;
+  const cy = MAG_FLOOR - rad - 0.5;
+  const tower = Math.max(14, 34 - rad * 0.5);
+  const tx = cx - 6;
+  const rings = [0.72, 0.46].map((k) => `<circle cx="${cx}" cy="${cy}" r="${(rad * k).toFixed(1)}" class="m-ring"/>`).join("");
+  return `${topRound(tx + 6, cy - rad - tower + 2.5, 15, false)}
+    <path d="M ${tx} ${cy - rad - tower + 4} L ${tx + 12} ${cy - rad - tower + 4} L ${tx + 13} ${cy - rad + 4} L ${tx - 1} ${cy - rad + 4} Z" class="m-poly"/>
+    <circle cx="${cx}" cy="${cy}" r="${rad}" class="m-poly"/>
+    <circle cx="${cx}" cy="${cy}" r="${rad - 2}" class="m-drumface"/>
+    ${rings}
+    <circle cx="${cx}" cy="${cy}" r="${(rad * 0.18).toFixed(1)}" class="m-base"/>
+    <path d="M ${cx - rad * 0.18} ${cy} L ${cx + rad * 0.18} ${cy}" class="m-grip"/>`;
+}
+
+function shotgunShells(r) {
+  const n = Math.min(r.capacity, 9);
+  const h = 9.6;
+  const w = 40;
+  const x = 12;
+  let out = "";
+  for (let i = 0; i < n; i++) {
+    const y = MAG_FLOOR - (i + 1) * (h + 0.8);
+    out += `<g><rect x="${x}" y="${y}" width="${w * 0.72}" height="${h}" rx="1.6" class="m-hull"/>
+      <rect x="${x + w * 0.72 - 0.5}" y="${y - 0.4}" width="${w * 0.28}" height="${h + 0.8}" rx="0.8" fill="url(#brassH)"/>
+      <path d="M ${x + w * 0.72 + 2.5} ${y} L ${x + w * 0.72 + 2.5} ${y + h}" stroke="#6d521b" stroke-width="0.5"/>
+      <path d="M ${x + 2} ${y + 2.4} L ${x + w * 0.66} ${y + 2.4}" class="m-hullsheen"/></g>`;
+  }
+  return out;
+}
+
+function revolverCylinder(r) {
+  const n = Math.max(5, Math.min(r.capacity, 10));
+  const rad = 25;
+  const cx = 32;
+  const cy = MAG_FLOOR - rad - 1;
+  const ring = rad * 0.6;
+  const cr = Math.min(6.4, (Math.PI * ring) / n - 1.4);
+  let chambers = "";
+  for (let i = 0; i < n; i++) {
+    const a = (Math.PI * 2 * i) / n - Math.PI / 2;
+    const x = cx + ring * Math.cos(a);
+    const y = cy + ring * Math.sin(a);
+    chambers += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(cr + 1).toFixed(1)}" fill="url(#brass)"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(cr * 0.42).toFixed(1)}" class="m-primer"/>`;
+  }
+  return `<circle cx="${cx}" cy="${cy}" r="${rad}" class="m-body"/><circle cx="${cx}" cy="${cy}" r="${rad - 2.5}" class="m-drumface"/>${chambers}<circle cx="${cx}" cy="${cy}" r="4" class="m-base"/>`;
+}
+
+function magHeight(r) {
+  // Drawing height from the floor up, matching the geometry in the drawers.
+  if (r.style === "rifle_ar") return 34 + r.capacity * 2.9 + 6 + 8;
+  if (r.style === "rifle_straight") return 28 + r.capacity * 3.4 + 5 + 8;
+  if (["drum", "shotgun", "revolver"].includes(r.style)) return MAG_VB_H - 4;
+  const slim = r.slim || r.style === "single_stack";
+  const baseH = r.baseplate === "plus" ? 6 + Math.min(4, Math.max(1, r.extra)) * 2.6 : r.baseplate === "pinky" ? 8.5 : 5.5;
+  return (slim ? 24 : 30) + r.body_rounds * (slim ? 6.2 : 3.4) + baseH + 8;
+}
+
+function magSvg(mag, opts = {}) {
+  const r = typeof mag === "object" && mag && mag.render ? mag.render : typeof mag === "object" && mag && mag.style && mag.body_rounds ? mag : fallbackRender(typeof mag === "object" && mag ? mag.capacity : mag);
+  const draw = r.style === "rifle_ar" ? arMag(r)
+    : r.style === "rifle_straight" ? straightRifleMag(r)
+    : r.style === "drum" ? drumMag(r)
+    : r.style === "shotgun" ? shotgunShells(r)
+    : r.style === "revolver" ? revolverCylinder(r)
+    : pistolMag(r);
+  const need = magHeight(r);
+  const vbH = Math.max(MAG_VB_H, need + 4);
+  const vbW = MAG_VB_W * (vbH / MAG_VB_H);
+  const vb = `${(MAG_VB_W - vbW) / 2} ${MAG_VB_H - vbH} ${vbW} ${vbH}`;
+  return `<svg class="mag-svg${r.glock ? " glock" : ""}" viewBox="${vb}" preserveAspectRatio="xMidYMax meet"${opts.size ? ` width="${opts.size * (MAG_VB_W / MAG_VB_H)}" height="${opts.size}"` : ""} aria-hidden="true" data-style="${r.style}"><g transform="translate(-4 0)">${draw}</g></svg>`;
 }
 
 function roundSvg(value) {
@@ -2432,7 +2655,7 @@ function paintSession(session, prev) {
         </div>
         <div class="live-count"><b data-counter="${gun.firearm_id}" data-value="${gun.rounds}">${num(gun.rounds)}</b><span>rounds</span></div>
       </header>
-      ${gun.magazines.length ? `<div class="mag-row">${gun.magazines.map((mag) => `<button type="button" class="mag-btn" data-action="mag" data-gun="${gun.firearm_id}" data-n="${mag.capacity}" aria-label="Add a full ${mag.capacity}-round magazine">${magSvg(mag.capacity)}<span class="mag-cap">+${mag.capacity}${mag.label ? `<small>${esc(mag.label)}</small>` : ""}</span></button>`).join("")}</div>`
+      ${gun.magazines.length ? `<div class="mag-row">${gun.magazines.map((mag) => magTile(gun, mag)).join("")}</div>`
         : `<p class="small muted">Add magazines on the gun's page to get one-tap mag buttons.</p>`}
       <div class="quick-row">
         ${gun.quick_buttons.map((n) => `<button type="button" class="quick-btn${n < 0 ? " neg" : ""}" data-action="quick" data-gun="${gun.firearm_id}" data-n="${n}" aria-label="${n > 0 ? "Add" : "Remove"} ${Math.abs(n)} round${Math.abs(n) === 1 ? "" : "s"}">${roundSvg(n)}<span class="q-num">${n > 0 ? "+" : "−"}${Math.abs(n)}</span></button>`).join("")}
@@ -2462,7 +2685,7 @@ function celebrate(prev, next) {
 function magSection(gun) {
   return `
     <h2 class="section-title">Magazines</h2>
-    ${gun.magazines.length ? `<div class="mag-list">${gun.magazines.map((mag) => `<button type="button" class="mag-chip" data-action="edit-mag" data-id="${mag.id}">${magSvg(mag.capacity)}<span><b>${mag.capacity}rd ×${num(mag.count)}</b>${mag.label ? `<small>${esc(mag.label)}</small>` : ""}</span></button>`).join("")}</div>`
+    ${gun.magazines.length ? `<div class="mag-list">${gun.magazines.map((mag) => `<button type="button" class="mag-chip" data-action="edit-mag" data-id="${mag.id}"><span class="mag-chip-icon">${magSvg(mag)}</span><span><b>${mag.capacity}rd ×${num(mag.count)}</b><small>${esc(mag.label || (MAG_STYLE_LABELS[(mag.render || {}).style] || ""))}</small></span></button>`).join("")}</div>`
       : `<p class="muted">Add each mag type (capacity and how many you own). Range Mode turns them into one-tap +${"15"} buttons.</p>`}
     <div class="pair">
       <button class="ghost" type="button" data-action="add-mag">Add magazine</button>
@@ -2483,14 +2706,43 @@ function bindMagActions(gun) {
           <label>How many <input name="count" inputmode="numeric" value="${mag ? mag.count : 1}"></label>
         </div>
         <label>Label <span class="muted">(optional)</span> <input name="label" maxlength="60" value="${esc(mag ? mag.label : "")}" placeholder="OEM, extended, +2 base pad"></label>
+        <div class="mag-style-row">
+          <div class="mag-preview" id="mag-preview" aria-label="Icon preview">${magSvg(mag || 15)}</div>
+          <div class="grow">
+            <label>Style <select name="style">${Object.entries(MAG_STYLE_LABELS).map(([key, label]) => `<option value="${key}"${(mag ? mag.style : "auto") === key ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+            <label>Baseplate <select name="baseplate">${Object.entries(MAG_BASE_LABELS).map(([key, label]) => `<option value="${key}"${(mag ? mag.baseplate : "auto") === key ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+            <p class="small muted" id="mag-preview-note">${mag && mag.render ? esc(MAG_STYLE_LABELS[mag.render.style] || "") : "Auto picks from the gun and capacity."}</p>
+          </div>
+        </div>
         <p class="form-error" hidden></p>
         <button class="primary" type="submit">Save magazine</button>
         ${mag ? `<button class="danger" type="button" data-action="delete-mag" data-id="${mag.id}">Delete this magazine type</button>` : ""}
       </form>
     `);
     stashSubmit();
+    const form = document.getElementById("mag-form");
+    let previewTimer = null;
+    let previewSeq = 0;
+    const refresh = () => {
+      clearTimeout(previewTimer);
+      previewTimer = setTimeout(async () => {
+        const seq = ++previewSeq;
+        const capacity = parseInt(form.capacity.value, 10);
+        if (!(capacity > 0)) return;
+        try {
+          const r = await api(`api/firearms/${gun.id}/magazine-preview?capacity=${capacity}&style=${encodeURIComponent(form.style.value)}&baseplate=${encodeURIComponent(form.baseplate.value)}`);
+          if (seq !== previewSeq) return;
+          document.getElementById("mag-preview").innerHTML = magSvg(r);
+          document.getElementById("mag-preview-note").textContent = `${MAG_STYLE_LABELS[r.style] || r.style}${r.extended ? ` · extended${r.extra ? ` +${r.extra}` : ""}` : ""}`;
+        } catch (error) { /* keep the last preview */ }
+      }, 120);
+    };
+    form.addEventListener("input", refresh);
+    form.addEventListener("change", refresh);
+    form.addEventListener("click", (event) => { if (event.target.closest("[data-field]")) setTimeout(refresh, 0); });
+    refresh();
     actions.submit = async (form) => {
-      const payload = { capacity: form.capacity.value, count: form.count.value || 1, label: form.label.value };
+      const payload = { capacity: form.capacity.value, count: form.count.value || 1, label: form.label.value, style: form.style.value, baseplate: form.baseplate.value };
       try {
         await send(mag ? `api/magazines/${mag.id}` : `api/firearms/${gun.id}/magazines`, mag ? "PATCH" : "POST", payload);
         closeSheet();

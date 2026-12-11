@@ -794,3 +794,96 @@ body.range-mode .topbar, body.range-mode header.topbar { background: var(--bg); 
 @media (prefers-reduced-motion: reduce) {
   .range-mode-btn .pulse { animation: none !important; }
 }
+
+/* 1.3.1: Cease fire summary (tactical) */
+.sum-hero { background: var(--graphite); border: 1px solid #333a44; border-radius: var(--r); padding: 12px 14px; margin: 8px 0 10px; color: #e8ebef; }
+.sum-eyebrow { display: flex; gap: 10px; align-items: center; margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--steel); }
+.cf-tag { display: inline-flex; align-items: center; gap: 6px; color: #7fd29b; font-weight: 800; }
+.cf-tag::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: #3fa865; }
+.sum-hero-row { display: flex; align-items: center; gap: 12px; }
+.sum-sub { margin: 2px 0 0; font-size: 13px; color: var(--steel); font-variant-numeric: tabular-nums; }
+.sum-hero .hero-total { text-align: right; }
+.sum-hero .hero-total b, .sum-hero .hero-total span { display: block; }
+.sum-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 4px; }
+.sum-stat { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 10px 8px; }
+.sum-stat b { display: block; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; font-family: "Roboto Condensed", "Arial Narrow", var(--sans); }
+.sum-stat span { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+.sum-stat.warn b { color: #f0b545; }
+.sum-label { margin: 16px 0 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); }
+.sum-gun, .sum-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; margin-bottom: 8px; }
+.sum-gun-head { display: flex; align-items: center; gap: 10px; }
+.sum-gun-name { margin: 0; font-weight: 700; font-size: 15px; }
+.sum-gun-line { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+.sum-gun-count { text-align: right; min-width: 64px; }
+.sum-gun-count b { display: block; font-size: 30px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; font-family: "Roboto Condensed", "Arial Narrow", var(--sans); }
+.sum-gun-count span { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+.sum-gun-foot { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.malf-line { display: inline-flex; align-items: center; gap: 6px; }
+.malf-line svg { width: 16px; height: 16px; stroke: currentColor; flex: none; }
+.malf-line.has { color: #f0b545; }
+.sum-life { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sum-photos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.add-tile { display: grid; place-items: center; align-content: center; gap: 2px; aspect-ratio: 1; border: 1px dashed var(--line); border-radius: var(--r); background: transparent; color: var(--muted); font: inherit; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; cursor: pointer; }
+.add-tile span { font-size: 22px; color: var(--accent-ink); }
+.add-tile:active { border-color: var(--brand-bright); }
+.sum-card textarea { width: 100%; min-height: 90px; background: var(--tint); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-sm); }
+.sum-card .ghost { margin-top: 8px; }
+.sum-actions { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin: 14px 0 8px; }
+.sum-actions .primary, .sum-actions .ghost { margin: 0; min-height: 52px; }
+body.range-mode .ghost { background: transparent; border: 1px solid var(--line); color: var(--text); }
+body.range-mode .primary { background: var(--brand-mid); box-shadow: none; border-radius: var(--r); }
+
+/* 1.3.1: thumbnails stay visible on dark backgrounds */
+@media (prefers-color-scheme: dark) { :root { --photo: #1f2732; } }
+body.range-mode { --photo: #1f2732; }
+img.thumb, .slide img, .photo-grid img, .serial-shot { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
+img.thumb { outline: 1px solid var(--line); outline-offset: -1px; color-scheme: light; }
+.sum-photos button { padding: 0; border: 0; background: none; }
+.sum-photos img { height: auto; aspect-ratio: 1; border-radius: var(--r); }
+.sum-hero-row .grow, .sum-gun-head .grow { flex: 1 1 auto; min-width: 0; }
+.add-tile { border: 1px dashed #3a424d; }
+.sum-photos .add-tile { border: 1px dashed #3a424d; }
+
+/* 1.3.1: equal mag tiles. Every tile in a row is the same box: fixed row
+   height, a fixed bottom-aligned icon area, a fixed label row. Tags sit in a
+   corner so a sub-label never changes the tile size. */
+.mag-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); grid-auto-rows: 156px; align-items: stretch; gap: 8px; overflow: visible; padding: 10px 0 4px; }
+.mag-btn { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 104px 22px; justify-content: stretch; align-content: end; align-items: end; justify-items: center; gap: 0; height: 100%; min-height: 0; margin: 0; padding: 22px 4px 6px; box-sizing: border-box; }
+.mag-icon { display: flex; align-items: flex-end; justify-content: center; width: 100%; height: 104px; overflow: hidden; }
+.mag-icon .mag-svg { width: 100%; height: 100%; display: block; }
+.mag-cap { display: block; height: 22px; line-height: 22px; font-size: 18px; white-space: nowrap; }
+.mag-tag { position: absolute; top: 5px; right: 5px; max-width: calc(100% - 10px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 5px; border-radius: 3px; border: 1px solid #39414c; color: var(--steel); font-size: 9px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; line-height: 13px; }
+
+.quick-row { grid-auto-rows: 96px; align-items: stretch; }
+.quick-btn, .malf-btn { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; align-content: end; grid-template-rows: 64px 20px; align-items: end; justify-items: center; height: 100%; min-height: 0; padding: 4px 2px 6px; box-sizing: border-box; }
+.quick-btn > svg, .malf-btn > svg { align-self: end; }
+.malf-btn > svg { margin-bottom: 8px; }
+.quick-btn .q-num, .malf-btn > span { display: block; height: 20px; line-height: 20px; white-space: nowrap; }
+
+/* Magazine drawing */
+.mag-svg .m-poly { fill: url(#polymer); stroke: #555d68; stroke-width: 0.7; }
+.mag-svg .m-body { fill: url(#steel); stroke: #6b7584; stroke-width: 0.7; }
+.mag-svg .m-sheen { stroke: rgba(255, 255, 255, 0.1); stroke-width: 0.8; fill: none; }
+.mag-svg .m-seam { stroke: #3a3f47; stroke-width: 0.5; fill: none; }
+.mag-svg .m-rib { stroke: rgba(0, 0, 0, 0.35); stroke-width: 0.8; fill: none; }
+.mag-svg .m-lip { fill: #2d3239; stroke: #59616d; stroke-width: 0.5; }
+.mag-svg .m-hole { fill: #07090b; stroke: #4b5461; stroke-width: 0.4; }
+.mag-svg .m-wnum { fill: #7d8794; font-size: 3.6px; font-weight: 700; font-family: var(--sans); }
+.mag-svg .m-base { fill: #202429; stroke: #4f5763; stroke-width: 0.6; }
+.mag-svg .m-ext { fill: #2a2f36; stroke: #59616d; stroke-width: 0.6; }
+.mag-svg .m-grip { stroke: #4a525d; stroke-width: 0.5; fill: none; }
+.mag-svg .m-extnum { fill: #aab4c0; font-size: 3.8px; font-weight: 800; font-family: var(--sans); }
+.mag-svg .m-pmag-rib { stroke: #3a4048; stroke-width: 0.9; fill: none; stroke-linecap: round; }
+.mag-svg .m-window { fill: #0d0f12; stroke: #3a4048; stroke-width: 0.4; }
+.mag-svg .m-drumface { fill: #1c1f23; stroke: #30353c; stroke-width: 0.5; }
+.mag-svg .m-ring { fill: none; stroke: #30353c; stroke-width: 0.8; }
+.mag-svg .m-hull { fill: url(#hull); stroke: #4a120e; stroke-width: 0.4; }
+.mag-svg .m-hullsheen { stroke: rgba(255, 255, 255, 0.18); stroke-width: 0.6; }
+.mag-svg .m-primer { fill: #b08a3a; stroke: #6d521b; stroke-width: 0.4; }
+.mag-chip { align-items: center; }
+.mag-chip-icon { display: block; width: 30px; height: 62px; }
+.mag-chip-icon .mag-svg, .mag-chip .mag-svg { width: 100%; height: 100%; transform: none; }
+.mag-style-row { display: flex; gap: 12px; align-items: stretch; margin: 6px 0 8px; }
+.mag-preview { width: 76px; min-height: 150px; flex: none; display: flex; align-items: flex-end; justify-content: center; border: 1px solid #39414c; border-radius: var(--r); background: #15191e; padding: 6px; }
+.mag-preview .mag-svg { width: 100%; height: 138px; }
+.mag-style-row select { width: 100%; }

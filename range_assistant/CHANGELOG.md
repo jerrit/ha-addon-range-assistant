@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.1
+
+- **Equal mag tiles**: every magazine tile and quick button in a row is exactly the same size, with the icon in a fixed, bottom-aligned area and the label on a fixed baseline. Labels like "Extended" or "+2" sit in a small corner tag instead of changing the tile height. Measured in a headless browser: identical top and height, widths within 0.02 px.
+- **Realistic magazine icons**, drawn to one shared scale so 6, 7, 15, 17, and 33 rounds are obviously different at a glance: a Glock-style polymer double-stack with a forward taper, rounded back, faint seam, numbered witness holes, flared baseplate, feed lips, and the top round; a slim steel single-stack (optional pinky extension); +N extension baseplates; long sticks scaled to fit; curved AR (PMAG-style ribbing and window), straight rifle box, drum, shotgun shells, and revolver cylinder.
+- Each magazine has a **style** and a **baseplate** (both default to Auto). Auto works from the gun's type, make/model (for example, a Glock 19 is a 15-round Glock-style mag), and capacity; anything over the gun's standard capacity is drawn extended. The add/edit sheet shows a live preview.
+- Database schema 6 adds the two magazine fields (backup first; existing mags become Auto). Backups include them, and older zips still restore.
+- The Cease fire summary now matches Range Mode: a dark graphite layout with the session total, time on the line, malfunctions per gun, each gun's new lifetime count, target photo tiles, notes, and Done / Edit counts buttons.
+- Gun photo thumbnails stay visible in dark mode: a lighter placeholder behind photos while they load and a thin outline so dark photos don't disappear into dark cards.
+- Range days started from Range Mode now carry their session start and end times.
+
 ## 1.3.0
 
 - **Range Mode**: start a live session from Home or the Range tab ("Hot range!"), pick the guns you brought and, optionally, an ammo lot for each. Big per-gun cards with one-tap magazine buttons (+15), cartridge quick buttons (+1/+5/+10/−1, configurable per gun or globally), a malfunction counter with type and note, a running count, and Undo. Every tap is saved right away, and the session resumes after a reload. **Cease fire** turns it into today's range day with rounds, ammo, and malfunctions, then shows a summary for target photos and notes.

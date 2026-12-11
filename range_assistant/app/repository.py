@@ -144,7 +144,7 @@ TABLES: dict[str, list[str]] = {
 TABLES.update(
     {
         "app_settings": ["id", "key", "value"],
-        "magazines": ["id", "firearm_id", "capacity", "label", "count", "created_at", "updated_at"],
+        "magazines": ["id", "firearm_id", "capacity", "label", "count", "style", "baseplate", "created_at", "updated_at"],
         "range_sessions": ["id", "status", "started_at", "ended_at", "location", "range_day_id", "created_at"],
         "range_session_guns": ["id", "session_id", "firearm_id", "ammo_id", "sort_order"],
         "range_session_taps": ["id", "session_id", "firearm_id", "kind", "delta", "malfunction_type", "notes", "created_at"],
@@ -182,6 +182,7 @@ ADDED_COLUMNS: dict[str, dict] = {
         "prior_since_cleaning": None,
     },
     "locations": {"kind": "other", "parent_location_id": None},
+    "magazines": {"style": "auto", "baseplate": "auto"},
 }
 
 STATUSES = ("owned", "sold", "transferred", "lost", "stolen")
@@ -1072,6 +1073,12 @@ def _range_day_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
         gun_rows.append(item)
     photos = [photo for photo in list_photos(conn, "range_day", row["id"]) if photo["kind"] == "target"]
     explicit = bool(row["time_explicit"])
+    session_row = conn.execute(
+        "SELECT id, started_at, ended_at, location FROM range_sessions WHERE range_day_id = ? ORDER BY id DESC LIMIT 1",
+        (row["id"],),
+    ).fetchone()
+    for item in gun_rows:
+        item["lifetime_rounds"] = round_stats(conn, item["firearm_id"])["lifetime_rounds"]
     return {
         "id": row["id"],
         "shot_date": row["shot_date"],
@@ -1087,6 +1094,7 @@ def _range_day_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
         "total_rounds": sum(gun["rounds"] for gun in gun_rows),
         "total_malfunctions": sum(len(gun["malfunctions"]) for gun in gun_rows),
         "photos": photos,
+        "session": dict(session_row) if session_row else None,
     }
 
 

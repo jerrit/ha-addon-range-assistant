@@ -22,6 +22,7 @@ from app.repository import (
     get_range_day,
     round_stats,
 )
+from app.mags import MAG_BASEPLATES, MAG_STYLES, gun_profile, resolve
 from app.rounds import local_now_naive
 from app.validate import clean_text, parse_int
 
@@ -44,20 +45,59 @@ def _mag_dict(row: sqlite3.Row) -> dict:
         "capacity": row["capacity"],
         "label": row["label"],
         "count": row["count"],
+        "style": row["style"],
+        "baseplate": row["baseplate"],
     }
+
+
+def _gun_row(conn: sqlite3.Connection, firearm_id: int) -> dict:
+    row = conn.execute("SELECT make, model, firearm_type, caliber FROM firearms WHERE id = ?", (firearm_id,)).fetchone()
+    return dict(row) if row else {}
+
+
+def mag_profile(conn: sqlite3.Connection, firearm_id: int) -> dict:
+    mags = [dict(r) for r in conn.execute("SELECT capacity FROM magazines WHERE firearm_id = ?", (firearm_id,))]
+    return gun_profile(_gun_row(conn, firearm_id), mags)
+
+
+def _with_render(conn: sqlite3.Connection, firearm_id: int, items: list[dict]) -> list[dict]:
+    profile = mag_profile(conn, firearm_id)
+    for item in items:
+        item["render"] = resolve(profile, item["capacity"], item["style"], item["baseplate"])
+    return items
 
 
 def list_magazines(conn: sqlite3.Connection, firearm_id: int) -> list[dict]:
     rows = conn.execute(
         "SELECT * FROM magazines WHERE firearm_id = ? ORDER BY capacity, id", (firearm_id,)
     ).fetchall()
-    return [_mag_dict(row) for row in rows]
+    return _with_render(conn, firearm_id, [_mag_dict(row) for row in rows])
 
 
-def _mag_values(data: dict, current: sqlite3.Row | None) -> tuple[int, str, int]:
+def preview_magazine(conn: sqlite3.Connection, firearm_id: int, data: dict) -> dict:
+    _require_firearm(conn, firearm_id)
+    capacity = parse_int(data.get("capacity") or 1, "Capacity", minimum=1)
+    style = data.get("style") or "auto"
+    baseplate = data.get("baseplate") or "auto"
+    if style not in MAG_STYLES or baseplate not in MAG_BASEPLATES:
+        raise BadInput("Unknown magazine style")
+    return resolve(mag_profile(conn, firearm_id), min(capacity, 200), style, baseplate)
+
+
+def _mag_values(data: dict, current: sqlite3.Row | None) -> tuple:
     capacity = current["capacity"] if current is not None else None
     label = current["label"] if current is not None else ""
     count = current["count"] if current is not None else 1
+    style = current["style"] if current is not None else "auto"
+    baseplate = current["baseplate"] if current is not None else "auto"
+    if "style" in data:
+        style = data.get("style") or "auto"
+        if style not in MAG_STYLES:
+            raise BadInput("Unknown magazine style")
+    if "baseplate" in data:
+        baseplate = data.get("baseplate") or "auto"
+        if baseplate not in MAG_BASEPLATES:
+            raise BadInput("Unknown baseplate")
     if "capacity" in data or current is None:
         capacity = parse_int(data.get("capacity"), "Capacity", minimum=1)
         if capacity > 200:
@@ -68,19 +108,20 @@ def _mag_values(data: dict, current: sqlite3.Row | None) -> tuple[int, str, int]
         count = parse_int(data.get("count"), "Count", minimum=0)
         if count > 999:
             raise BadInput("Count must be 999 or less")
-    return capacity, label, count
+    return capacity, label, count, style, baseplate
 
 
 def create_magazine(conn: sqlite3.Connection, firearm_id: int, data: dict) -> dict:
     _require_firearm(conn, firearm_id)
-    capacity, label, count = _mag_values(data, None)
+    capacity, label, count, style, baseplate = _mag_values(data, None)
     now = utcnow_iso()
     with transaction(conn):
         cursor = conn.execute(
-            "INSERT INTO magazines (firearm_id, capacity, label, count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (firearm_id, capacity, label, count, now, now),
+            "INSERT INTO magazines (firearm_id, capacity, label, count, style, baseplate, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (firearm_id, capacity, label, count, style, baseplate, now, now),
         )
-    return _mag_dict(conn.execute("SELECT * FROM magazines WHERE id = ?", (cursor.lastrowid,)).fetchone())
+    item = _mag_dict(conn.execute("SELECT * FROM magazines WHERE id = ?", (cursor.lastrowid,)).fetchone())
+    return _with_render(conn, firearm_id, [item])[0]
 
 
 def _require_mag(conn: sqlite3.Connection, mag_id: int) -> sqlite3.Row:
@@ -92,13 +133,13 @@ def _require_mag(conn: sqlite3.Connection, mag_id: int) -> sqlite3.Row:
 
 def update_magazine(conn: sqlite3.Connection, mag_id: int, data: dict) -> dict:
     current = _require_mag(conn, mag_id)
-    capacity, label, count = _mag_values(data, current)
+    capacity, label, count, style, baseplate = _mag_values(data, current)
     with transaction(conn):
         conn.execute(
-            "UPDATE magazines SET capacity = ?, label = ?, count = ?, updated_at = ? WHERE id = ?",
-            (capacity, label, count, utcnow_iso(), mag_id),
+            "UPDATE magazines SET capacity = ?, label = ?, count = ?, style = ?, baseplate = ?, updated_at = ? WHERE id = ?",
+            (capacity, label, count, style, baseplate, utcnow_iso(), mag_id),
         )
-    return _mag_dict(_require_mag(conn, mag_id))
+    return _with_render(conn, current["firearm_id"], [_mag_dict(_require_mag(conn, mag_id))])[0]
 
 
 def delete_magazine(conn: sqlite3.Connection, mag_id: int) -> None:

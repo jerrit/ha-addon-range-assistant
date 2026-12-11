@@ -352,6 +352,13 @@ def create_app() -> FastAPI:
     def add_magazine(request: Request, firearm_id: int, payload: dict = Body(...)):
         return _db_touch(request, lambda conn: sessions.create_magazine(conn, firearm_id, payload))
 
+    @app.get("/api/firearms/{firearm_id}/magazine-preview")
+    def magazine_preview(request: Request, firearm_id: int, capacity: int = 15, style: str = "auto", baseplate: str = "auto"):
+        return with_db(
+            request.app.state.settings,
+            lambda conn: sessions.preview_magazine(conn, firearm_id, {"capacity": capacity, "style": style, "baseplate": baseplate}),
+        )
+
     @app.patch("/api/magazines/{mag_id}")
     def edit_magazine(request: Request, mag_id: int, payload: dict = Body(...)):
         return _db_touch(request, lambda conn: sessions.update_magazine(conn, mag_id, payload))
