@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_addon_metadata_and_icons():
     config = (ROOT / "config.yaml").read_text(encoding="utf-8")
-    assert 'version: "1.3.2"' in config
+    assert 'version: "1.3.3"' in config
     assert "ingress: true" in config
     assert "mdi:target" in config
     assert "amd64" in config

@@ -2109,10 +2109,14 @@ const MAG_STYLE_LABELS = {
 };
 const MAG_BASE_LABELS = { auto: "Auto", flush: "Flush", pinky: "Pinky extension", plus: "+ extension" };
 
-function magTile(gun, mag) {
+function rowMagScale(mags) {
+  // One scale per row, so a 15 is visibly shorter than a 17 and a 33 in the same row.
+  return Math.max(MAG_VB_H, ...mags.map((m) => magHeight(m.render || fallbackRender(m.capacity)) + 4));
+}
+function magTile(gun, mag, vbH) {
   const r = mag.render || fallbackRender(mag.capacity);
   const tag = mag.label ? mag.label : r.extended ? (r.baseplate === "plus" ? `+${r.extra || 2}` : "EXT") : "";
-  return `<button type="button" class="mag-btn" data-action="mag" data-gun="${gun.firearm_id}" data-n="${mag.capacity}" aria-label="Add a full ${mag.capacity}-round magazine${mag.label ? ` (${esc(mag.label)})` : ""}">${tag ? `<span class="mag-tag">${esc(tag)}</span>` : ""}<span class="mag-icon">${magSvg(mag)}</span><span class="mag-cap">+${mag.capacity}</span></button>`;
+  return `<button type="button" class="mag-btn" data-action="mag" data-gun="${gun.firearm_id}" data-n="${mag.capacity}" aria-label="Add a full ${mag.capacity}-round magazine${mag.label ? ` (${esc(mag.label)})` : ""}">${tag ? `<span class="mag-tag">${esc(tag)}</span>` : ""}<span class="mag-icon">${magSvg(mag, { vbH })}</span><span class="mag-cap">+${mag.capacity}</span></button>`;
 }
 
 function fallbackRender(capacity) {
@@ -2150,9 +2154,9 @@ function pistolMag(r) {
   const slim = r.slim || r.style === "single_stack";
   const glock = r.glock;
   const w = slim ? 19 : 24;
-  const perRound = slim ? 6.2 : 3.4;
+  const perRound = slim ? 6.4 : 4.4;
   const baseH = r.baseplate === "plus" ? 6 + Math.min(4, Math.max(1, r.extra)) * 2.6 : r.baseplate === "pinky" ? 8.5 : 5.5;
-  const body = (slim ? 24 : 30) + r.body_rounds * perRound;
+  const body = (slim ? 22 : 22) + r.capacity * perRound;
   const cx = 33;
   const yBot = MAG_FLOOR - baseH;
   const yTop = yBot - body;
@@ -2163,8 +2167,8 @@ function pistolMag(r) {
   const bodyPath = `M ${xf + 2} ${yTop} L ${xb - rb} ${yTop} Q ${xb} ${yTop} ${xb} ${yTop + rb} L ${xb} ${yBot} L ${xf - taper} ${yBot} L ${xf} ${yTop + 3} Z`;
   const lips = `<path d="M ${xf + 1.2} ${yTop + 0.5} L ${xf + 3.2} ${yTop - 2.6} L ${xf + 6.5} ${yTop - 2.6} L ${xf + 6} ${yTop + 0.5} Z M ${xb - 1.4} ${yTop + 0.5} L ${xb - 3.4} ${yTop - 2.6} L ${xb - 7} ${yTop - 2.6} L ${xb - 6.5} ${yTop + 0.5} Z" class="m-lip"/>`;
   const seam = glock ? `<path d="M ${cx - 0.6} ${yTop + 3} L ${cx - 1.4} ${yBot - 0.5}" class="m-seam"/>` : `<path d="M ${cx - 3} ${yTop + 6} L ${cx - 3.6} ${yBot - 4}" class="m-rib"/>`;
-  const step = slim ? (r.body_rounds > 8 ? 2 : 1) : r.body_rounds > 20 ? 5 : r.body_rounds > 12 ? 3 : 2;
-  const holes = witness(xb - 2.8, yTop + 2, body - 4, r.body_rounds, step, true);
+  const step = slim ? (r.capacity > 8 ? 2 : 1) : r.capacity > 20 ? 5 : r.capacity > 12 ? 3 : 2;
+  const holes = witness(xb - 2.8, yTop + 2, body - 4, r.capacity, step, true);
   // Baseplates: flush (Glock: flared with a forward lip), pinky hook, or a +N extension.
   const bx0 = xf - taper - (glock ? 2.6 : 1.2);
   const bx1 = xb + (glock ? 1.2 : 0.8);
@@ -2285,7 +2289,7 @@ function magHeight(r) {
   if (["drum", "shotgun", "revolver"].includes(r.style)) return MAG_VB_H - 4;
   const slim = r.slim || r.style === "single_stack";
   const baseH = r.baseplate === "plus" ? 6 + Math.min(4, Math.max(1, r.extra)) * 2.6 : r.baseplate === "pinky" ? 8.5 : 5.5;
-  return (slim ? 24 : 30) + r.body_rounds * (slim ? 6.2 : 3.4) + baseH + 8;
+  return 22 + r.capacity * (slim ? 6.4 : 4.4) + baseH + 8;
 }
 
 function magSvg(mag, opts = {}) {
@@ -2297,7 +2301,7 @@ function magSvg(mag, opts = {}) {
     : r.style === "revolver" ? revolverCylinder(r)
     : pistolMag(r);
   const need = magHeight(r);
-  const vbH = Math.max(MAG_VB_H, need + 4);
+  const vbH = Math.max(MAG_VB_H, need + 4, opts.vbH || 0);
   const vbW = MAG_VB_W * (vbH / MAG_VB_H);
   const vb = `${(MAG_VB_W - vbW) / 2} ${MAG_VB_H - vbH} ${vbW} ${vbH}`;
   return `<svg class="mag-svg${r.glock ? " glock" : ""}" viewBox="${vb}" preserveAspectRatio="xMidYMax meet"${opts.size ? ` width="${opts.size * (MAG_VB_W / MAG_VB_H)}" height="${opts.size}"` : ""} aria-hidden="true" data-style="${r.style}"><g transform="translate(-4 0)">${draw}</g></svg>`;
@@ -2661,7 +2665,7 @@ function paintSession(session, prev) {
         </div>
         <div class="live-count"><b data-counter="${gun.firearm_id}" data-value="${gun.rounds}">${num(gun.rounds)}</b><span>rounds</span></div>
       </header>
-      ${gun.magazines.length ? `<div class="mag-row">${gun.magazines.map((mag) => magTile(gun, mag)).join("")}</div>`
+      ${gun.magazines.length ? `<div class="mag-row">${gun.magazines.map((mag) => magTile(gun, mag, rowMagScale(gun.magazines))).join("")}</div>`
         : `<p class="small muted">Add magazines on the gun's page to get one-tap mag buttons.</p>`}
       <div class="quick-row">
         ${gun.quick_buttons.map((n) => `<button type="button" class="quick-btn${n < 0 ? " neg" : ""}" data-action="quick" data-gun="${gun.firearm_id}" data-n="${n}" aria-label="${n > 0 ? "Add" : "Remove"} ${Math.abs(n)} round${Math.abs(n) === 1 ? "" : "s"}">${roundSvg(n)}<span class="q-num">${n > 0 ? "+" : "−"}${Math.abs(n)}</span></button>`).join("")}
@@ -2691,7 +2695,7 @@ function celebrate(prev, next) {
 function magSection(gun) {
   return `
     <h2 class="section-title">Magazines</h2>
-    ${gun.magazines.length ? `<div class="mag-list">${gun.magazines.map((mag) => `<button type="button" class="mag-chip" data-action="edit-mag" data-id="${mag.id}"><span class="mag-chip-icon">${magSvg(mag)}</span><span><b>${mag.capacity}rd ×${num(mag.count)}</b><small>${esc(mag.label || (MAG_STYLE_LABELS[(mag.render || {}).style] || ""))}</small></span></button>`).join("")}</div>`
+    ${gun.magazines.length ? `<div class="mag-list">${gun.magazines.map((mag) => `<button type="button" class="mag-chip" data-action="edit-mag" data-id="${mag.id}"><span class="mag-chip-icon">${magSvg(mag, { vbH: rowMagScale(gun.magazines) })}</span><span><b>${mag.capacity}rd ×${num(mag.count)}</b><small>${esc(mag.label || (MAG_STYLE_LABELS[(mag.render || {}).style] || ""))}</small></span></button>`).join("")}</div>`
       : `<p class="muted">Add each mag type (capacity and how many you own). Range Mode turns them into one-tap +${"15"} buttons.</p>`}
     <div class="pair">
       <button class="ghost" type="button" data-action="add-mag">Add magazine</button>
@@ -2995,6 +2999,34 @@ function fitText(ctx, text, max) {
   while (out.length > 1 && ctx.measureText(out + "…").width > max) out = out.slice(0, -1);
   return out + "…";
 }
+function fitLines(ctx, text, maxW, weight, size, minSize, condensed, maxLines = 2) {
+  // Shrink toward minSize; if it still doesn't fit, wrap onto up to maxLines.
+  // Names are never cut off with an ellipsis.
+  let s = size;
+  for (; s >= minSize; s -= 2) {
+    ctx.font = shareFont(weight, s, condensed);
+    if (ctx.measureText(text).width <= maxW) return { size: s, lines: [text] };
+  }
+  s = Math.max(minSize, Math.round(size * 0.86));
+  for (; s >= minSize; s -= 2) {
+    ctx.font = shareFont(weight, s, condensed);
+    const lines = wrapWords(ctx, text, maxW);
+    if (lines.length <= maxLines && lines.every((l) => ctx.measureText(l).width <= maxW)) return { size: s, lines };
+  }
+  ctx.font = shareFont(weight, minSize, condensed);
+  return { size: minSize, lines: wrapWords(ctx, text, maxW) };
+}
+function wrapWords(ctx, text, maxW) {
+  const words = String(text).split(/\s+/).filter(Boolean);
+  const lines = [];
+  let line = "";
+  words.forEach((w) => {
+    const next = line ? `${line} ${w}` : w;
+    if (line && ctx.measureText(next).width > maxW) { lines.push(line); line = w; } else line = next;
+  });
+  if (line) lines.push(line);
+  return lines;
+}
 function loadImage(src) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -3062,7 +3094,7 @@ function gunLines(day) {
 function drawBar(ctx, W, H, day, t) {
   const pad = 64;
   const lines = t.guns ? gunLines(day).slice(0, 5) : [];
-  const blockH = 120 + (t.total ? 150 : 0) + lines.length * 58 + (t.counts ? 56 : 0) + (t.notes && day.notes ? 56 : 0) + (t.logo ? 70 : 0);
+  const blockH = 160 + (t.total ? 150 : 0) + lines.length * 80 + (t.counts ? 56 : 0) + (t.notes && day.notes ? 56 : 0) + (t.logo ? 70 : 0);
   const top = Math.max(H * 0.25, H - blockH - pad * 1.4);
   const g = ctx.createLinearGradient(0, top - 240, 0, H);
   g.addColorStop(0, "rgba(10,12,15,0)"); g.addColorStop(0.22, "rgba(10,12,15,0.72)"); g.addColorStop(0.45, "rgba(10,12,15,0.86)"); g.addColorStop(1, "rgba(10,12,15,0.95)");
@@ -3071,8 +3103,10 @@ function drawBar(ctx, W, H, day, t) {
   ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
   const eyebrow = ["RANGE DAY", t.date ? shareDateText(day).toUpperCase() : "", t.place && day.location ? day.location.toUpperCase() : ""].filter(Boolean).join("  ·  ");
   ctx.fillStyle = "#e5483b"; ctx.fillRect(pad, y - 22, 14, 14);
-  ctx.font = shareFont(800, 28, false); spaced(ctx, 4); ctx.fillStyle = "#aeb7c2";
-  ctx.fillText(fitText(ctx, eyebrow, W - pad * 2 - 30), pad + 28, y - 8);
+  spaced(ctx, 4); ctx.fillStyle = "#aeb7c2";
+  const eb = fitLines(ctx, eyebrow, W - pad * 2 - 30, 800, 28, 20, false);
+  eb.lines.forEach((line, i) => { ctx.font = shareFont(800, eb.size, false); ctx.fillText(line, pad + 28, y - 8 + i * eb.size * 1.3); });
+  y += (eb.lines.length - 1) * eb.size * 1.3;
   y += 30;
   if (t.total) {
     ctx.font = shareFont(800, 168, true); spaced(ctx, -3); ctx.fillStyle = "#ffffff";
@@ -3086,23 +3120,38 @@ function drawBar(ctx, W, H, day, t) {
   ctx.strokeStyle = "rgba(255,255,255,0.14)"; ctx.lineWidth = 2;
   if (lines.length) { ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke(); y += 12; }
   lines.forEach(([name, rounds]) => {
-    y += 50;
-    ctx.font = shareFont(600, 38, false); spaced(ctx, 0); ctx.fillStyle = "#e8ebef";
-    ctx.fillText(fitText(ctx, name, W - pad * 2 - 180), pad, y);
-    ctx.font = shareFont(800, 44, true); ctx.textAlign = "right"; ctx.fillStyle = "#ffffff";
-    ctx.fillText(num(rounds), W - pad, y); ctx.textAlign = "left";
+    const fit = fitLines(ctx, name, W - pad * 2 - 170, 600, 38, 28, false);
+    fit.lines.forEach((line, i) => {
+      y += i ? fit.size * 1.15 : 50;
+      ctx.font = shareFont(600, fit.size, false); spaced(ctx, 0); ctx.fillStyle = "#e8ebef";
+      ctx.fillText(line, pad, y);
+      if (i === 0) { ctx.font = shareFont(800, 44, true); ctx.textAlign = "right"; ctx.fillStyle = "#ffffff"; ctx.fillText(num(rounds), W - pad, y); ctx.textAlign = "left"; }
+    });
     y += 8;
   });
   if (t.counts) { y += 52; ctx.font = shareFont(700, 30, false); spaced(ctx, 3); ctx.fillStyle = "#f0b545"; ctx.fillText(shareCountsText(day).toUpperCase(), pad, y); }
-  if (t.notes && day.notes) { y += 54; ctx.font = `italic ${shareFont(500, 34, false)}`; spaced(ctx, 0); ctx.fillStyle = "#d7dde5"; ctx.fillText(fitText(ctx, `“${day.notes.split("\n")[0]}”`, W - pad * 2), pad, y); }
+  if (t.notes && day.notes) {
+    spaced(ctx, 0); ctx.fillStyle = "#d7dde5";
+    const nf = fitLines(ctx, `“${day.notes.split("\n")[0]}”`, W - pad * 2, 500, 34, 24, false, 3);
+    nf.lines.forEach((line, i) => { y += i ? nf.size * 1.3 : 54; ctx.font = `italic ${shareFont(500, nf.size, false)}`; ctx.fillText(line, pad, y); });
+  }
   if (t.logo) drawLogo(ctx, W - pad, H - pad + 14, 46, "right");
 }
 
 function drawCorner(ctx, W, H, day, t) {
   const pad = 56;
   const lines = t.guns ? gunLines(day).slice(0, 4) : [];
-  const bw = Math.min(620, W - pad * 2);
-  const bh = 70 + (t.date || t.place ? 52 : 0) + (t.total ? 150 : 0) + lines.length * 52 + (t.counts ? 56 : 0) + (t.notes && day.notes ? 52 : 0);
+  const bw = W - pad * 2 > 760 ? 760 : W - pad * 2;
+  const inner = bw - 64;
+  const sub = [t.date ? shareDateText(day) : "", t.place ? day.location || "" : ""].filter(Boolean).join(" · ");
+  spaced(ctx, 1);
+  const subFit = sub ? fitLines(ctx, sub, inner, 600, 30, 22, false) : { size: 0, lines: [] };
+  spaced(ctx, 0);
+  const gunFits = lines.map(([name, rounds]) => ({ fit: fitLines(ctx, name, inner - 120, 600, 32, 24, false), rounds }));
+  const notes = t.notes && day.notes ? fitLines(ctx, `“${day.notes.split("\n")[0]}”`, inner, 500, 28, 22, false, 3) : null;
+  const bh = 70 + subFit.lines.length * subFit.size * 1.35 + (t.total ? 150 : 0)
+    + gunFits.reduce((sum, g) => sum + 20 + g.fit.lines.length * g.fit.size * 1.2, 0)
+    + (t.counts ? 56 : 0) + (notes ? 18 + notes.lines.length * notes.size * 1.3 : 0) + 10;
   const x = pad;
   const y = pad;
   ctx.save();
@@ -3115,11 +3164,8 @@ function drawCorner(ctx, W, H, day, t) {
   ctx.textAlign = "left";
   ctx.font = shareFont(800, 28, false); spaced(ctx, 5); ctx.fillStyle = "#e8ebef";
   ctx.fillText("RANGE DAY", x + 32, cy);
-  if (t.date || t.place) {
-    cy += 48;
-    ctx.font = shareFont(600, 30, false); spaced(ctx, 1); ctx.fillStyle = "#aeb7c2";
-    ctx.fillText(fitText(ctx, [t.date ? shareDateText(day) : "", t.place ? day.location || "" : ""].filter(Boolean).join(" · "), bw - 64), x + 32, cy);
-  }
+  spaced(ctx, 1); ctx.fillStyle = "#aeb7c2";
+  subFit.lines.forEach((line, i) => { cy += i ? subFit.size * 1.3 : 48; ctx.font = shareFont(600, subFit.size, false); ctx.fillText(line, x + 32, cy); });
   if (t.total) {
     cy += 140;
     ctx.font = shareFont(800, 132, true); spaced(ctx, -2); ctx.fillStyle = "#fff";
@@ -3129,26 +3175,44 @@ function drawCorner(ctx, W, H, day, t) {
     ctx.font = shareFont(800, 28, false); spaced(ctx, 5); ctx.fillStyle = "#aeb7c2";
     ctx.fillText("ROUNDS", x + 28 + nw + 16, cy - 6);
   }
-  lines.forEach(([name, rounds]) => {
-    cy += 52;
-    ctx.font = shareFont(600, 32, false); spaced(ctx, 0); ctx.fillStyle = "#e8ebef";
-    ctx.fillText(fitText(ctx, name, bw - 200), x + 32, cy);
-    ctx.font = shareFont(800, 36, true); ctx.textAlign = "right"; ctx.fillText(num(rounds), x + bw - 32, cy); ctx.textAlign = "left";
+  spaced(ctx, 0);
+  gunFits.forEach(({ fit, rounds }) => {
+    fit.lines.forEach((line, i) => {
+      cy += i ? fit.size * 1.2 : 20 + fit.size * 1.2;
+      ctx.font = shareFont(600, fit.size, false); ctx.fillStyle = "#e8ebef";
+      ctx.fillText(line, x + 32, cy);
+      if (i === 0) { ctx.font = shareFont(800, 36, true); ctx.textAlign = "right"; ctx.fillText(num(rounds), x + bw - 32, cy); ctx.textAlign = "left"; }
+    });
   });
-  if (t.counts) { cy += 54; ctx.font = shareFont(700, 26, false); spaced(ctx, 3); ctx.fillStyle = "#f0b545"; ctx.fillText(fitText(ctx, shareCountsText(day).toUpperCase(), bw - 64), x + 32, cy); }
-  if (t.notes && day.notes) { cy += 50; ctx.font = `italic ${shareFont(500, 28, false)}`; spaced(ctx, 0); ctx.fillStyle = "#d7dde5"; ctx.fillText(fitText(ctx, `“${day.notes.split("\n")[0]}”`, bw - 64), x + 32, cy); }
+  if (t.counts) {
+    cy += 54; spaced(ctx, 3); ctx.fillStyle = "#f0b545";
+    const c = fitLines(ctx, shareCountsText(day).toUpperCase(), inner, 700, 26, 18, false, 1);
+    ctx.font = shareFont(700, c.size, false); ctx.fillText(c.lines.join(" "), x + 32, cy);
+  }
+  if (notes) {
+    spaced(ctx, 0); ctx.fillStyle = "#d7dde5"; cy += 18;
+    notes.lines.forEach((line) => { cy += notes.size * 1.3; ctx.font = `italic ${shareFont(500, notes.size, false)}`; ctx.fillText(line, x + 32, cy); });
+  }
   if (t.logo) drawLogo(ctx, W - pad, H - pad + 10, 44, "right");
 }
 
 function drawBig(ctx, W, H, day, t) {
-  const g = ctx.createRadialGradient(W / 2, H * 0.62, W * 0.1, W / 2, H * 0.62, Math.max(W, H) * 0.75);
-  g.addColorStop(0, "rgba(10,12,15,0.55)"); g.addColorStop(1, "rgba(10,12,15,0.88)");
+  // Keep the photo visible: darken the top and bottom, leave the middle lighter.
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "rgba(10,12,15,0.62)"); g.addColorStop(0.3, "rgba(10,12,15,0.18)");
+  g.addColorStop(0.5, "rgba(10,12,15,0.38)"); g.addColorStop(1, "rgba(10,12,15,0.9)");
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   ctx.textAlign = "center";
+  ctx.shadowColor = "rgba(0,0,0,0.55)"; ctx.shadowBlur = 18;
   const head = [t.date ? shareDateText(day).toUpperCase() : "", t.place && day.location ? day.location.toUpperCase() : ""].filter(Boolean).join("  ·  ");
-  ctx.font = shareFont(800, 30, false); spaced(ctx, 6); ctx.fillStyle = "#aeb7c2";
-  if (head) ctx.fillText(fitText(ctx, head, W - 120), W / 2, 110);
-  const mid = H * 0.56;
+  if (head) {
+    spaced(ctx, 6); ctx.fillStyle = "#d7dde5";
+    const hf = fitLines(ctx, head, W - 120, 800, 30, 22, false);
+    hf.lines.forEach((line, i) => { ctx.font = shareFont(800, hf.size, false); ctx.fillText(line, W / 2, 110 + i * hf.size * 1.35); });
+  }
+  const lines = t.guns ? gunLines(day).slice(0, 4) : [];
+  const below = (t.total ? 120 : 0) + lines.length * 56 + (t.counts ? 60 : 0) + (t.notes && day.notes ? 110 : 0) + 140;
+  const mid = Math.min(H * 0.62, H - below);
   if (t.total) {
     const n = num(day.total_rounds);
     let size = Math.min(W * 0.5, 460);
@@ -3156,17 +3220,23 @@ function drawBig(ctx, W, H, day, t) {
     while (ctx.measureText(n).width > W - 120 && size > 120) { size -= 10; ctx.font = shareFont(800, size, true); }
     ctx.fillStyle = "#ffffff";
     ctx.fillText(n, W / 2, mid);
-    ctx.font = shareFont(800, 40, false); spaced(ctx, 16); ctx.fillStyle = "#e5483b";
+    ctx.font = shareFont(800, 40, false); spaced(ctx, 16); ctx.fillStyle = "#ff6b5e";
     ctx.fillText("ROUNDS DOWNRANGE", W / 2, mid + 76);
   }
-  let y = mid + 160;
-  if (t.guns) {
-    const text = gunLines(day).slice(0, 4).map(([name, r]) => `${name} ${num(r)}`).join("   ·   ");
-    ctx.font = shareFont(600, 34, false); spaced(ctx, 0); ctx.fillStyle = "#e8ebef";
-    ctx.fillText(fitText(ctx, text, W - 120), W / 2, y); y += 60;
+  let y = mid + (t.total ? 150 : 40);
+  spaced(ctx, 0);
+  lines.forEach(([name, rounds]) => {
+    const fit = fitLines(ctx, `${name}  ${num(rounds)}`, W - 140, 600, 38, 26, false);
+    fit.lines.forEach((line) => { ctx.font = shareFont(600, fit.size, false); ctx.fillStyle = "#f1f3f5"; ctx.fillText(line, W / 2, y); y += fit.size * 1.3; });
+    y += 10;
+  });
+  if (t.counts) { y += 14; spaced(ctx, 4); ctx.fillStyle = "#f0b545"; const c = fitLines(ctx, shareCountsText(day).toUpperCase(), W - 120, 700, 28, 20, false, 1); ctx.font = shareFont(700, c.size, false); ctx.fillText(c.lines.join(" "), W / 2, y); y += 56; }
+  if (t.notes && day.notes) {
+    spaced(ctx, 0); ctx.fillStyle = "#e8ebef";
+    const nf = fitLines(ctx, `“${day.notes.split("\n")[0]}”`, W - 160, 500, 32, 24, false, 3);
+    nf.lines.forEach((line) => { ctx.font = `italic ${shareFont(500, nf.size, false)}`; ctx.fillText(line, W / 2, y); y += nf.size * 1.3; });
   }
-  if (t.counts) { ctx.font = shareFont(700, 28, false); spaced(ctx, 4); ctx.fillStyle = "#f0b545"; ctx.fillText(shareCountsText(day).toUpperCase(), W / 2, y); y += 56; }
-  if (t.notes && day.notes) { ctx.font = `italic ${shareFont(500, 32, false)}`; spaced(ctx, 0); ctx.fillStyle = "#d7dde5"; ctx.fillText(fitText(ctx, `“${day.notes.split("\n")[0]}”`, W - 140), W / 2, y); }
+  ctx.shadowBlur = 0; ctx.shadowColor = "transparent";
   ctx.textAlign = "left";
   if (t.logo) drawLogo(ctx, W / 2 + 190, H - 64, 44, "right");
 }

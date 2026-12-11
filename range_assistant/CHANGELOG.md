@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.3
+
+- Share images: the photo now shows through in the Big count style (lighter overlay, darker only at the top and bottom), and every style fills the frame with the photo.
+- Long gun and range names are never cut off with "…": text shrinks to fit, then wraps to a second line; the corner block is wider. Notes wrap too.
+- Magazine icons in a row now share one scale and the body grows with every round, so a 15, 17, and 33 (or a 6 and 7) are clearly different heights. Tiles stay exactly the same size.
+
 ## 1.3.2
 
 - **Share range day**: a Share button on every range day and on the Cease fire summary opens a share editor. Pick a target photo, one of the guns' photos, a new photo (camera or library), or no photo; drag and pinch (or use the slider) to frame it.
