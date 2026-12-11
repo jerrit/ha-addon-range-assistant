@@ -87,19 +87,26 @@ function toast(message) {
   toast._t = setTimeout(() => { el.hidden = true; }, 1600);
 }
 async function api(path, options = {}) {
-  const response = await fetch(u(path), { ...options, headers: authHeaders(options.headers) });
+  let response;
+  try {
+    response = await fetch(u(path), { ...options, headers: authHeaders(options.headers) });
+  } catch (cause) {
+    // No signal, a dropped connection, or a request that timed out.
+    throw Object.assign(new Error("No connection"), { network: true });
+  }
   if (response.status === 401) {
     let body = {};
     try { body = await response.clone().json(); } catch (err) { /* not json */ }
-    if (body.locked) { showLock(); throw new Error("Locked"); }
+    if (body.locked) { showLock(); throw Object.assign(new Error("Locked"), { status: 401, locked: true }); }
   }
   if (!response.ok) {
     let message = "Something went wrong";
+    let fromApp = false;
     try {
       const body = await response.json();
-      if (typeof body.detail === "string") message = body.detail;
+      if (typeof body.detail === "string") { message = body.detail; fromApp = true; }
     } catch (err) { /* not json */ }
-    throw new Error(message);
+    throw Object.assign(new Error(message), { status: response.status, app: fromApp });
   }
   if (response.status === 204) return null;
   const type = response.headers.get("content-type") || "";
@@ -3215,24 +3222,117 @@ async function renderSessionStart(alive) {
   paint();
 }
 
-let tapQueue = Promise.resolve();
-function queueTap(work) {
-  tapQueue = tapQueue.then(work, work);
-  return tapQueue;
+/* Range Mode keeps every tap on this device first (offline.js), then syncs it. */
+function liveStorage() {
+  try {
+    const probe = "ra-probe";
+    window.localStorage.setItem(probe, "1");
+    window.localStorage.removeItem(probe);
+    return window.localStorage;
+  } catch (err) {
+    const mem = {};
+    return { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; } };
+  }
+}
+async function liveRequest(method, path, body) {
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 12000) : null;
+  try {
+    const options = { method };
+    if (controller) options.signal = controller.signal;
+    if (body !== undefined) { options.headers = { "Content-Type": "application/json" }; options.body = JSON.stringify(body); }
+    return await api(path, options);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+const Live = RangeLive.create({ storage: liveStorage(), request: liveRequest, isOnline: () => navigator.onLine !== false });
+const onSessionPage = () => /^#\/session\/?$/.test(location.hash);
+Live.hooks.onEnded = (day) => {
+  buzz(40);
+  if (onSessionPage()) location.hash = `#/range/${day.id}?done`;
+  else toast("Range day saved");
+};
+Live.hooks.onReject = (message) => toast(message);
+Live.hooks.onGone = () => {
+  toast("That session was already ended elsewhere");
+  if (onSessionPage()) location.hash = "#/range";
+};
+window.addEventListener("online", () => Live.onlineAgain());
+window.addEventListener("offline", () => Live.reload());
+window.addEventListener("storage", (event) => { if (event.key === Live.key) Live.reload(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Live.hasPending()) Live.onlineAgain(); });
+window.addEventListener("pageshow", () => { if (Live.hasPending()) Live.onlineAgain(); });
+
+function syncLabel(st) {
+  if (st.state === "saved") return "Saved";
+  if (st.state === "saving") return "Saving…";
+  if (!st.waiting) return "Offline: changes waiting";
+  return `Offline: ${num(st.waiting)} tap${st.waiting === 1 ? "" : "s"} waiting`;
+}
+function paintSync() {
+  const el = document.getElementById("sync-status");
+  if (!el) return;
+  const st = Live.status();
+  let shown = st.state;
+  // "Saving…" only shows if it lasts; a normal tap round-trips in a blink.
+  if (st.state === "saving") {
+    if (!paintSync.since) paintSync.since = Date.now();
+    if (Date.now() - paintSync.since < 450) {
+      shown = "saved";
+      clearTimeout(paintSync.t);
+      paintSync.t = setTimeout(paintSync, 470);
+    }
+  } else paintSync.since = 0;
+  el.dataset.state = shown;
+  el.querySelector("span").textContent = shown === "saved" && st.state !== "saved" ? "Saved" : syncLabel(st);
+  const hint = document.getElementById("sync-hint");
+  if (hint) {
+    hint.hidden = !(st.state === "offline" && (st.ending || st.auth));
+    hint.textContent = st.ending
+      ? "Cease fire is recorded. The range day saves itself when you're back online."
+      : "Sign-in expired. Reopen Range Assistant and your taps will sync.";
+  }
+  document.body.classList.toggle("session-ending", !!st.ending);
+  const undo = document.getElementById("undo-btn");
+  const end = document.querySelector('[data-action="session-end"]');
+  if (st.ending) {
+    if (undo) undo.disabled = true;
+    if (end) { end.disabled = true; end.textContent = st.state === "offline" ? "Waiting for signal…" : "Saving…"; }
+  }
 }
 
 async function renderSession(alive) {
-  const { session } = await api("api/sessions/active");
+  // The screen is drawn from the local copy. The server copy refreshes it when reachable.
+  let session = null;
+  let offline = false;
+  if (Live.hasPending() && Live.state()) {
+    session = Live.view();
+    Live.flush();
+  } else {
+    try {
+      const reply = await Live.serial(() => api("api/sessions/active"));
+      if (!alive()) return;
+      if (reply.session) { Live.adopt(reply.session); session = Live.view(); }
+    } catch (error) {
+      if (!(error.network || error.status >= 500) || !Live.state()) throw error;
+      offline = true;
+      session = Live.view();
+    }
+    if (!session && !offline) { Live.clear(); location.hash = "#/session/start"; return; }
+  }
   if (!alive()) return;
-  if (!session) { location.hash = "#/session/start"; return; }
   pageData.session = session;
+  const sid = session.id;
   bar({ title: "Range Mode", tab: "range", back: "#/", action: `<button class="text-btn" type="button" data-action="session-menu">More</button>` });
   main.innerHTML = `
     <section class="session-hero hot">
       <div><p class="eyebrow"><span class="hot-tag">HOT</span><span id="session-elapsed" class="tnum">${esc(elapsedLabel(session.started_at))}</span></p>
-      <p class="hero-line">${esc(session.location || "Range session")}</p></div>
+      <p class="hero-line">${esc(session.location || "Range session")}</p>
+      <p class="sync-pill" id="sync-status" data-state="saved" role="status" aria-live="polite"><i></i><span>Saved</span></p></div>
       <div class="hero-total"><b id="session-total" data-value="${session.total_rounds}">${num(session.total_rounds)}</b><span>rounds</span></div>
     </section>
+    <p class="small muted sync-hint" id="sync-hint" hidden></p>
     <div id="session-guns"></div>
     <button class="ghost" type="button" data-action="session-add-gun">Add a gun</button>
     <div class="savebar session-bar">
@@ -3242,43 +3342,36 @@ async function renderSession(alive) {
   `;
   markSave();
   paintSession(session, null);
+  paintSync();
+  const repaint = () => {
+    const next = Live.view();
+    if (!next) return;
+    const prev = pageData.session;
+    pageData.session = next;
+    paintSession(next, prev);
+    paintSync();
+  };
+  const unsubscribe = Live.subscribe(() => {
+    if (!alive()) { unsubscribe(); document.body.classList.remove("session-ending"); return; }
+    repaint();
+  });
   const timer = setInterval(() => {
     const el = document.getElementById("session-elapsed");
     if (!el || !alive()) { clearInterval(timer); return; }
     el.textContent = elapsedLabel(pageData.session.started_at);
   }, 30000);
 
-  const apply = (next, before) => {
-    const prev = pageData.session;
-    pageData.session = next;
-    paintSession(next, prev);
-    celebrate(before, next);
-  };
   const tap = (button, payload, label) => {
+    if (Live.status().ending) return;
     const gunId = Number(button.dataset.gun);
     const gun = pageData.session.guns.find((item) => item.firearm_id === gunId);
     if (payload.delta && gun && gun.rounds + payload.delta < 0) { toast("Already at zero"); return; }
     buzz(payload.delta < 0 ? 25 : 12);
     floatFx(button, label, payload.delta < 0);
-    // Show the new count right away; the server reply is the source of truth.
-    if (payload.delta && gun) {
-      const counter = document.querySelector(`[data-counter="${gunId}"]`);
-      rollCounter(counter, gun.rounds + payload.delta);
-      gun.rounds += payload.delta;
-      rollCounter(document.getElementById("session-total"), pageData.session.total_rounds + payload.delta);
-      pageData.session.total_rounds += payload.delta;
-    }
-    const before = JSON.parse(JSON.stringify(pageData.session));
-    if (payload.delta && gun) { before.total_rounds -= payload.delta; before.guns.find((item) => item.firearm_id === gunId).rounds -= payload.delta; }
-    queueTap(async () => {
-      try {
-        const next = await send(`api/sessions/${session.id}/taps`, "POST", { firearm_id: gunId, ...payload });
-        if (alive()) apply(next, before);
-      } catch (error) {
-        toast(error.message);
-        if (alive()) render();
-      }
-    });
+    const before = pageData.session;
+    // Saved on this device first; the screen updates from that copy, then the queue syncs it.
+    Live.tap(pageData.session, { firearm_id: gunId, ...payload });
+    celebrate(before, pageData.session);
   };
   actions["mag"] = (button) => tap(button, { delta: Number(button.dataset.n), source: "mag" }, `+${button.dataset.n}`);
   actions["quick"] = (button) => {
@@ -3307,14 +3400,10 @@ async function renderSession(alive) {
     toast("Malfunction logged");
   };
   actions["session-undo"] = () => {
-    if (!pageData.session.last_tap) { toast("Nothing to undo"); return; }
+    if (Live.status().ending) return;
+    if (!Live.undo()) { toast("Nothing to undo"); return; }
     buzz(20);
-    queueTap(async () => {
-      try {
-        const next = await send(`api/sessions/${session.id}/undo`, "POST", {});
-        if (alive()) { pageData.session = next; paintSession(next, null); toast("Undone"); }
-      } catch (error) { toast(error.message); }
-    });
+    toast("Undone");
   };
   actions["session-ammo"] = (button) => {
     const gunId = Number(button.dataset.gun);
@@ -3325,19 +3414,19 @@ async function renderSession(alive) {
         <button class="sheet-action" type="button" data-action="session-ammo-pick" data-gun="${gunId}" data-id="">Skip · not tracking</button>
         ${lots.map((line) => `<button class="sheet-action${line.id === gun.ammo_id ? " active" : ""}" type="button" data-action="session-ammo-pick" data-gun="${gunId}" data-id="${line.id}">${esc(line.label)}<br><span class="small muted">${num(line.on_hand)} on hand</span></button>`).join("") || `<p class="muted">No ${esc(gun.caliber || "")} ammo in inventory.</p>`}
         <p class="small muted">Optional. Switching applies to every round on this gun this session.</p>`);
-    });
+    }).catch((error) => toast(error.network ? "Needs a connection. Try again when you're back online." : error.message));
   };
   actions["session-ammo-pick"] = (button) => {
     closeSheet();
-    queueTap(async () => {
+    Live.serial(async () => {
       try {
-        const next = await send(`api/sessions/${session.id}/guns/${button.dataset.gun}`, "PATCH", { ammo_id: button.dataset.id ? Number(button.dataset.id) : null });
-        if (alive()) { pageData.session = next; paintSession(next, null); }
-      } catch (error) { toast(error.message); }
+        Live.adopt(await send(`api/sessions/${sid}/guns/${button.dataset.gun}`, "PATCH", { ammo_id: button.dataset.id ? Number(button.dataset.id) : null }));
+      } catch (error) { toast(error.network ? "Needs a connection. Try again when you're back online." : error.message); }
     });
   };
   actions["session-add-gun"] = async () => {
-    const guns = await api("api/firearms");
+    let guns;
+    try { guns = await api("api/firearms"); } catch (error) { toast(error.network ? "Needs a connection. Try again when you're back online." : error.message); return; }
     const taken = new Set(pageData.session.guns.map((gun) => gun.firearm_id));
     const choices = guns.filter((gun) => !taken.has(gun.id));
     if (!choices.length) { toast("Every gun is already on the line"); return; }
@@ -3345,11 +3434,10 @@ async function renderSession(alive) {
   };
   actions["session-add-pick"] = (button) => {
     closeSheet();
-    queueTap(async () => {
+    Live.serial(async () => {
       try {
-        const next = await send(`api/sessions/${session.id}/guns`, "POST", { firearm_id: Number(button.dataset.id) });
-        if (alive()) { pageData.session = next; paintSession(next, null); }
-      } catch (error) { toast(error.message); }
+        Live.adopt(await send(`api/sessions/${sid}/guns`, "POST", { firearm_id: Number(button.dataset.id) }));
+      } catch (error) { toast(error.network ? "Needs a connection. Try again when you're back online." : error.message); }
     });
   };
   actions["session-note"] = (button) => {
@@ -3364,14 +3452,18 @@ async function renderSession(alive) {
   };
   actions["session-discard"] = async () => {
     if (!confirm("Discard this session? Its taps are deleted and no range day is saved.")) return;
-    await tapQueue;
-    await api(`api/sessions/${session.id}`, { method: "DELETE" });
+    try {
+      await Live.serial(() => api(`api/sessions/${sid}`, { method: "DELETE" }));
+    } catch (error) {
+      toast(error.network ? "Discarding needs a connection. Your taps are safe on this device." : error.message);
+      return;
+    }
+    Live.clear();
     closeSheet();
     toast("Session discarded");
     location.hash = "#/";
   };
   actions["session-end"] = async (button) => {
-    await tapQueue;
     const current = pageData.session;
     if (!current.total_rounds && !current.total_malfunctions) {
       toast("No rounds yet. Log some, or discard the session from More.");
@@ -3379,14 +3471,9 @@ async function renderSession(alive) {
     }
     if (!confirm(`Cease fire? Save ${num(current.total_rounds)} rounds as today's range day?`)) return;
     button.disabled = true;
-    try {
-      const day = await send(`api/sessions/${session.id}/end`, "POST", {});
-      buzz(40);
-      location.hash = `#/range/${day.id}?done`;
-    } catch (error) {
-      toast(error.message);
-      button.disabled = false;
-    }
+    // Marks the session as ending on this device, then finishes as soon as every tap has synced.
+    try { await Live.requestEnd(); } catch (error) { toast(error.message); button.disabled = false; }
+    paintSync();
   };
 }
 
@@ -3869,6 +3956,8 @@ async function start() {
   await loadPrefs();
   if (!location.hash) location.hash = "#/";
   else render();
+  // Taps saved on this device but not yet delivered (the app was closed or offline) go out now.
+  if (Live.hasPending()) Live.flush();
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
 else start();
@@ -4390,6 +4479,7 @@ function showLock(waitSeconds) {
       document.body.classList.remove("locked");
       await loadPrefs();
       if (!location.hash) location.hash = "#/"; else render();
+      if (Live.hasPending()) Live.onlineAgain();
     } catch (err) { say("Could not reach the add-on"); button.disabled = false; }
   };
   const press = (key) => {

@@ -524,6 +524,25 @@ def _add_column(conn: sqlite3.Connection, table: str, column: str, ddl: str) -> 
         conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
 
 
+def _apply_v10(conn: sqlite3.Connection) -> None:
+    """Offline-safe Range Mode: remember each client event id so a retried tap, undo, or end is never applied twice. Additive only."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS range_session_events (
+          id INTEGER PRIMARY KEY,
+          session_id INTEGER NOT NULL REFERENCES range_sessions(id) ON DELETE CASCADE,
+          client_id TEXT NOT NULL UNIQUE,
+          kind TEXT NOT NULL CHECK (kind IN ('tap','undo','end')),
+          tap_id INTEGER,
+          target TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_session_events_session ON range_session_events(session_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_session_events_tap ON range_session_events(tap_id)")
+
+
 def _apply_v9(conn: sqlite3.Connection) -> None:
     """Batteries, recall watch hits, and tracker fields. Additive only."""
     _add_column(conn, "accessories", "battery_type", "TEXT NOT NULL DEFAULT ''")
@@ -577,6 +596,7 @@ MIGRATIONS: list[Migration] = [
     Migration(7, _apply_v7),
     Migration(8, _apply_v8),
     Migration(9, _apply_v9),
+    Migration(10, _apply_v10),
 ]
 
 

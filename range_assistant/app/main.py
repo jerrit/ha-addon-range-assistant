@@ -100,7 +100,7 @@ def _asset_version(version: str) -> str:
     """Version plus a short fingerprint of the CSS and JS, so a webview never keeps stale files."""
     static = Path(__file__).parent / "static"
     stamp = 0
-    for name in ("css/app.css", "js/app.js"):
+    for name in ("css/app.css", "js/app.js", "js/offline.js"):
         try:
             stamp ^= int((static / name).stat().st_mtime)
         except OSError:
@@ -771,8 +771,8 @@ def create_app() -> FastAPI:
         return _db_touch(request, run)
 
     @app.post("/api/sessions/{session_id}/undo")
-    def session_undo(request: Request, session_id: int):
-        return _db_touch(request, lambda conn: sessions.undo_tap(conn, session_id))
+    def session_undo(request: Request, session_id: int, payload: dict = Body(default={})):
+        return _db_touch(request, lambda conn: sessions.undo_tap(conn, session_id, payload or {}))
 
     @app.post("/api/sessions/{session_id}/guns")
     def session_add_gun(request: Request, session_id: int, payload: dict = Body(...)):

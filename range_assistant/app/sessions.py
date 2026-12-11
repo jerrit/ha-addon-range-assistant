@@ -10,6 +10,7 @@ deleting that range day later puts the rounds back automatically.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 
 from app.db import transaction, utcnow_iso
@@ -226,6 +227,46 @@ def _optional_ammo(conn: sqlite3.Connection, raw) -> int | None:
     return ammo_id
 
 
+_CLIENT_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+
+
+def _client_id(raw) -> str | None:
+    """An optional client-made event id (a UUID). It makes a retried request a no-op."""
+    if raw in (None, ""):
+        return None
+    if not isinstance(raw, str) or not _CLIENT_ID.match(raw):
+        raise BadInput("The event id is not valid")
+    return raw
+
+
+def _event(conn: sqlite3.Connection, client_id: str | None) -> sqlite3.Row | None:
+    if not client_id:
+        return None
+    return conn.execute("SELECT * FROM range_session_events WHERE client_id = ?", (client_id,)).fetchone()
+
+
+def _seen_event(conn: sqlite3.Connection, session_id: int, client_id: str | None) -> sqlite3.Row | None:
+    """The stored event for this id, if the request is a retry. An id that belongs to another session is refused."""
+    row = _event(conn, client_id)
+    if row is not None and row["session_id"] != session_id:
+        raise Conflict("That event id belongs to a different session")
+    return row
+
+
+def _record_event(conn: sqlite3.Connection, session_id: int, client_id: str | None, kind: str, tap_id: int | None = None, target: str = "") -> None:
+    if client_id:
+        conn.execute(
+            "INSERT OR IGNORE INTO range_session_events (session_id, client_id, kind, tap_id, target, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (session_id, client_id, kind, tap_id, target, utcnow_iso()),
+        )
+
+
+def _delete_tap(conn: sqlite3.Connection, tap_id: int) -> None:
+    """Remove a tap row. Row ids can be reused by SQLite, so the event that pointed at it forgets the id."""
+    conn.execute("UPDATE range_session_events SET tap_id = NULL WHERE tap_id = ?", (tap_id,))
+    conn.execute("DELETE FROM range_session_taps WHERE id = ?", (tap_id,))
+
+
 def active_session_id(conn: sqlite3.Connection) -> int | None:
     row = conn.execute("SELECT id FROM range_sessions WHERE status = 'active' ORDER BY id DESC LIMIT 1").fetchone()
     return row["id"] if row else None
@@ -294,6 +335,24 @@ def get_session(conn: sqlite3.Connection, session_id: int) -> dict:
             "label": _firearm_label(conn, last["firearm_id"]),
             "malfunction_type": last["malfunction_type"],
         }
+    recent = [
+        {
+            "id": tap["id"],
+            "client_id": tap["client_id"],
+            "firearm_id": tap["firearm_id"],
+            "kind": tap["kind"],
+            "delta": tap["delta"],
+            "malfunction_type": tap["malfunction_type"],
+        }
+        for tap in conn.execute(
+            """
+            SELECT t.*, e.client_id FROM range_session_taps t
+            LEFT JOIN range_session_events e ON e.tap_id = t.id AND e.kind = 'tap'
+            WHERE t.session_id = ? ORDER BY t.id DESC LIMIT 40
+            """,
+            (session_id,),
+        )
+    ]
     return {
         "id": row["id"],
         "status": row["status"],
@@ -306,6 +365,7 @@ def get_session(conn: sqlite3.Connection, session_id: int) -> dict:
         "total_malfunctions": sum(gun["malfunction_count"] for gun in guns),
         "tap_count": conn.execute("SELECT COUNT(*) FROM range_session_taps WHERE session_id = ?", (session_id,)).fetchone()[0],
         "last_tap": last_tap,
+        "recent_taps": recent,
         "malfunction_types": MALFUNCTION_TYPES,
     }
 
@@ -388,12 +448,20 @@ def remove_session_gun(conn: sqlite3.Connection, session_id: int, firearm_id: in
     _require_session(conn, session_id)
     _require_session_gun(conn, session_id, firearm_id)
     with transaction(conn):
+        conn.execute(
+            "UPDATE range_session_events SET tap_id = NULL WHERE tap_id IN (SELECT id FROM range_session_taps WHERE session_id = ? AND firearm_id = ?)",
+            (session_id, firearm_id),
+        )
         conn.execute("DELETE FROM range_session_taps WHERE session_id = ? AND firearm_id = ?", (session_id, firearm_id))
         conn.execute("DELETE FROM range_session_guns WHERE session_id = ? AND firearm_id = ?", (session_id, firearm_id))
     return get_session(conn, session_id)
 
 
 def add_tap(conn: sqlite3.Connection, session_id: int, data: dict) -> dict:
+    """Add a tap. With a client_id the call is idempotent: a retry changes nothing and returns the session."""
+    client_id = _client_id(data.get("client_id"))
+    if _seen_event(conn, session_id, client_id) is not None:
+        return get_session(conn, session_id)
     _require_session(conn, session_id)
     firearm_id = parse_int(data.get("firearm_id"), "Firearm", minimum=1)
     _require_session_gun(conn, session_id, firearm_id)
@@ -424,20 +492,60 @@ def add_tap(conn: sqlite3.Connection, session_id: int, data: dict) -> dict:
     else:
         raise BadInput("Tap kind must be rounds or malfunction")
     with transaction(conn):
-        conn.execute(
-            "INSERT INTO range_session_taps (session_id, firearm_id, kind, delta, malfunction_type, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            values,
-        )
+        # An undo that arrived first (the phone sent them out of order) cancels this tap before it lands.
+        cancelled = client_id and conn.execute(
+            "SELECT 1 FROM range_session_events WHERE session_id = ? AND kind = 'undo' AND target = ?", (session_id, client_id)
+        ).fetchone()
+        if cancelled:
+            _record_event(conn, session_id, client_id, "tap", None)
+        else:
+            cursor = conn.execute(
+                "INSERT INTO range_session_taps (session_id, firearm_id, kind, delta, malfunction_type, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                values,
+            )
+            _record_event(conn, session_id, client_id, "tap", int(cursor.lastrowid))
     return get_session(conn, session_id)
 
 
-def undo_tap(conn: sqlite3.Connection, session_id: int) -> dict:
+def undo_tap(conn: sqlite3.Connection, session_id: int, data: dict | None = None) -> dict:
+    """Remove a tap.
+
+    With no body it removes the newest tap. A phone that may be offline names
+    the tap instead: ``target`` is the client id it gave that tap, ``tap_id`` is
+    a server row id. Naming a tap is idempotent and can arrive before the tap
+    itself (the undo is remembered and the tap never lands).
+    """
+    data = data or {}
+    client_id = _client_id(data.get("client_id"))
+    if _seen_event(conn, session_id, client_id) is not None:
+        return get_session(conn, session_id)
     _require_session(conn, session_id)
+    target = _client_id(data.get("target"))
+    tap_id = data.get("tap_id")
+    if target:
+        with transaction(conn):
+            event = conn.execute(
+                "SELECT * FROM range_session_events WHERE session_id = ? AND client_id = ? AND kind = 'tap'", (session_id, target)
+            ).fetchone()
+            if event is not None and event["tap_id"] is not None:
+                _delete_tap(conn, event["tap_id"])
+            # Always remembered, so a tap that shows up late is dropped instead of counted.
+            _record_event(conn, session_id, client_id or f"undo-{target}", "undo", None, target)
+        return get_session(conn, session_id)
+    if tap_id is not None:
+        tap_id = parse_int(tap_id, "Tap", minimum=1)
+        with transaction(conn):
+            row = conn.execute("SELECT id FROM range_session_taps WHERE id = ? AND session_id = ?", (tap_id, session_id)).fetchone()
+            if row is not None:
+                _delete_tap(conn, row["id"])
+            _record_event(conn, session_id, client_id, "undo", None, "")
+        return get_session(conn, session_id)
     last = conn.execute("SELECT id FROM range_session_taps WHERE session_id = ? ORDER BY id DESC LIMIT 1", (session_id,)).fetchone()
     if last is None:
         raise BadInput("Nothing to undo")
     with transaction(conn):
-        conn.execute("DELETE FROM range_session_taps WHERE id = ?", (last["id"],))
+        _delete_tap(conn, last["id"])
+        _record_event(conn, session_id, client_id, "undo", None, "")
     return get_session(conn, session_id)
 
 
@@ -448,7 +556,16 @@ def discard_session(conn: sqlite3.Connection, session_id: int) -> None:
 
 
 def end_session(conn: sqlite3.Connection, session_id: int, data: dict) -> dict:
-    """Turn the session into a range day. Returns the new range day."""
+    """Turn the session into a range day. Returns the new range day.
+
+    With a client_id a retry (the first reply was lost) returns the same range day.
+    """
+    client_id = _client_id(data.get("client_id"))
+    seen = _seen_event(conn, session_id, client_id)
+    if seen is not None:
+        done = conn.execute("SELECT range_day_id FROM range_sessions WHERE id = ?", (session_id,)).fetchone()
+        if done is not None and done["range_day_id"]:
+            return get_range_day(conn, done["range_day_id"])
     session = get_session(conn, session_id)
     if session["status"] != "active":
         raise Conflict("This range session has already ended")
@@ -477,6 +594,7 @@ def end_session(conn: sqlite3.Connection, session_id: int, data: dict) -> dict:
             "UPDATE range_sessions SET status = 'ended', ended_at = ?, range_day_id = ? WHERE id = ? AND status = 'active'",
             (local_now_naive(), day_id, session_id),
         )
+        _record_event(conn, session_id, client_id, "end")
 
     day = create_range_day(conn, payload, also=finish)
     return get_range_day(conn, day["id"])

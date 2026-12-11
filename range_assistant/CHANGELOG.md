@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.10.0
+
+- **Range Mode works through bad signal.** Every tap is now saved on your phone first (local storage, one record per tap with its own random id) and the screen updates from that copy, so a mag tap is counted the instant you press it, online or not. A background queue then sends the taps to the add-on in order and retries with backoff (about 1, 2, 4, 8, 15, then every 30 seconds), and again as soon as the phone reports it is online, the app comes back to the foreground, or you unlock the app.
+- **A small status line in Range Mode:** "Saved", "Saving…" (only if a save takes longer than a blink), or "Offline: N taps waiting". It is one calm line under the range name, with no banners or pop-ups. If the sign-in has expired it adds a hint to reopen the app.
+- **Nothing counts twice.** The add-on remembers the id of every tap, undo and end it has handled, so a retry (for example after a reply was lost) changes nothing, and two phones on the same session cannot double count. This needs a small additive migration (**schema v10**, one new table, `range_session_events`); the add-on copies the database to `pre-migrate-v9-*.db` before it runs, as for every migration. The table is part of export and restore, and backups from earlier versions restore unchanged.
+- **Closing or losing the app mid-session is safe.** The unsent taps stay on the phone. Reopening Range Mode restores the local session and delivers the queue, and the queue also runs at app start from any page.
+- **Undo works offline.** It takes back the newest tap as you see it (a waiting tap, or one the server already has) and is delivered in order. An undo that reaches the server before its tap cancels it.
+- **Cease fire while offline** marks the session as ending. The screen says the range day will save itself when you are back online, and once every tap has been delivered the range day is created exactly once, even if the first reply was lost.
+- Adding a gun, changing ammo and discarding a session still need a connection; they say so instead of failing quietly, and discarding never deletes your waiting taps unless it succeeds.
+- Fix: the rolling digit in the big round counters had shrunk to label size after the first tap; it now keeps the size of the number.
+- No service worker, on purpose (see DOCS, "Range Mode and bad signal").
+- Tests: server idempotency, dedupe, pending end, migration and restore; the queue logic in Node; and an end-to-end test in headless Chrome that cuts the connection, taps, reloads the page offline, reconnects and checks the exact counts.
+
 ## 1.9.1
 
 - **A stopped add-on always leaves a recent database copy behind.** In 1.9.0 the consistent copy was only written just before a Home Assistant backup, and that step is skipped when the add-on is stopped, so a backup taken then could have had no database. The copy in `/data/ha-backup` is now also written when the add-on starts (after migrations), when it stops cleanly, and every 6 hours while it runs if the database changed. The pre-backup step is unchanged.

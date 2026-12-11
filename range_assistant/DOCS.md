@@ -36,7 +36,7 @@ Live round counting at the range, built for one thumb and gloves.
 2. Each gun gets a card. Tap a **magazine** button to add a full mag (+15), or the cartridge buttons for **+1 / +5 / +10 / −1**. **Undo** reverses the last tap. The wrench logs a **malfunction** (FTF, FTE, double feed, light strike, other, with an optional note). **✎ note** adds a dated note to that gun.
 3. Tap **Cease fire**. The session becomes today's range day (start time, rounds and ammo per gun, malfunctions). Add target photos and notes on the summary screen.
 
-Every tap is saved to the add-on immediately, so locking the phone or reloading never loses the count; Range Mode reopens the running session. Editing or deleting that range day later puts ammo back exactly like any other range day. Ammo is never required: with no lot chosen, rounds still count for the gun. If a lot runs out, it stops at 0 and shows "count may be off" (record a count on the ammo page to fix it).
+Every tap is saved on your phone first and then sent to the add-on right away (see **Range Mode and bad signal** below), so locking the phone or reloading never loses the count; Range Mode reopens the running session. Editing or deleting that range day later puts ammo back exactly like any other range day. Ammo is never required: with no lot chosen, rounds still count for the gun. If a lot runs out, it stops at 0 and shows "count may be off" (record a count on the ammo page to fix it).
 
 **Share a range day**: tap **Share range day** on the Cease fire summary or any range day. Pick a photo (a target, a gun photo, or take a new one), choose a style and size (1:1, 4:5, 9:16 story), and toggle what's shown. Serials, values, and license details are never included, and the range name is off by default. If your phone's share sheet isn't available (the Home Assistant app often doesn't offer it), use **Save image**, or **Open full-screen** and long-press the image to save it.
 
@@ -57,6 +57,32 @@ Every tap is saved to the add-on immediately, so locking the phone or reloading 
 On a phone, **Take photo** uses the camera (`capture`). **Choose from library** picks an existing picture. Receipts and documents can be a photo or a PDF.
 
 **Photo location data.** From 1.1.0, photos have their GPS location and camera details (EXIF, XMP, IPTC) removed when they are saved. JPEG, PNG, and WebP pictures are not re-encoded, so the picture is unchanged; JPEG keeps only its rotation tag. iPhone HEIC photos are re-saved at high quality without metadata. PDFs are stored exactly as uploaded. Photos saved by 1.0.x can be cleaned once from **More → Photo location data**. That page counts the photos that still carry location data. When you confirm, every original that will change is first copied to `/data/backups/location-originals-<time>/` (with a `manifest.json`) and the copies are checked; only then are the photos replaced. To undo, copy a file from that folder back into `/data/files`. That folder still contains the location data, so delete it once you are happy.
+
+### Range Mode and bad signal
+
+Range Mode is built for an indoor range with one bar of signal. Every tap is written to your phone's local storage first, with its own random id, and the screen is drawn from that copy, so the count moves the moment you tap. A queue then sends the taps to the add-on one at a time and retries with a growing delay (about 1, 2, 4, 8, 15, then every 30 seconds). It also tries again when the phone says it is back online, when the app returns to the foreground, and when you unlock the app.
+
+The line under the range name tells you where things stand:
+
+- **Saved**: everything is on the add-on.
+- **Saving…**: a save is taking longer than a moment.
+- **Offline: N taps waiting**: the taps are safe on this phone and will be sent when the connection returns. If your Home Assistant sign-in has expired, the line adds a hint; reopen the app and they go out.
+
+What is safe:
+
+- **Retries never double count.** The add-on remembers each tap, undo and end by its id, so a resend, or two phones on the same session, cannot add a tap twice.
+- **Close the app, or let iOS kill it, mid-session.** The waiting taps are still on the phone. Reopen the app and Range Mode shows your local count again and sends the queue; the queue also runs at app start from any page.
+- **Undo while offline** takes back the newest tap you can see. Taps and undos are sent in order.
+- **Cease fire while offline** marks the session as ending. When the taps have been delivered the range day is created, once. Until then the screen says it is waiting for signal and the buttons are paused.
+
+Limits:
+
+- Starting a session, adding a gun, changing a gun's ammo and discarding a session need a connection. They tell you so, and your waiting taps are never deleted by a failed attempt.
+- If the page cannot load at all (the app is closed and Home Assistant itself is unreachable), there is nothing to show until Home Assistant answers; the saved taps wait on the phone and go out on the next successful open. This is the one thing a service worker could soften, see below.
+- The waiting taps live in the browser storage of the app on that phone. Clearing the app's data, or reinstalling the Home Assistant app before they have been sent, loses them. Taps for a session that was ended or discarded on another device are refused by the add-on, and the app says so.
+- Two phones on one session never double count, but the screen on each phone shows the other phone's taps only after its next sync.
+
+**Why no service worker?** A service worker could keep the app itself loadable with no signal, but it is not practical here. The Home Assistant iOS app shows add-ons in a WKWebView, which has no service workers (Apple supports them only for registered "app-bound domains", which the Home Assistant app does not use), and the add-on is served under an ingress address that carries a session token, which makes a cached copy of the app awkward to keep valid. Local storage plus a queue works in that webview and in any other browser, so that is what Range Mode uses.
 
 ## Features
 

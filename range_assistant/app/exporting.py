@@ -243,6 +243,14 @@ def validate_backup(manifest: dict, data: dict, files: dict[str, bytes]) -> None
             raise BadInput("A range session tap is invalid")
         if row["kind"] not in ("rounds", "malfunction") or not _is_int(row["delta"]):
             raise BadInput("A range session tap is invalid")
+    seen_events: set[str] = set()
+    for row in data["range_session_events"]:
+        client_id = row.get("client_id")
+        if row.get("session_id") not in ids["range_sessions"] or not isinstance(client_id, str) or not client_id or client_id in seen_events:
+            raise BadInput("A range session event is invalid")
+        if row.get("kind") not in ("tap", "undo", "end"):
+            raise BadInput("A range session event is invalid")
+        seen_events.add(client_id)
     for row in data["malfunctions"]:
         if row["range_day_id"] not in ids["range_days"] or row["firearm_id"] not in ids["firearms"]:
             raise BadInput("A malfunction points at a missing range day or firearm")
