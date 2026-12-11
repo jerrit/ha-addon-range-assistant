@@ -1784,6 +1784,7 @@ def needs_attention(firearms: list[dict], licenses: list[dict], ammo: list[dict]
                     "title": " ".join(part for part in (gun["make"], gun["model"]) if part) or "Firearm",
                     "subtitle": gun["caliber"] or "",
                     "cover_photo_id": gun["cover_photo_id"],
+                    "firearm_type": gun.get("firearm_type") or "",
                     "urgent": urgent,
                     "missing": missing,
                     "rank": 0 if urgent else 2,

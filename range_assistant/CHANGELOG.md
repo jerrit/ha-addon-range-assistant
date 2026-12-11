@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.2
+
+- The **Firearms** tab in the bottom bar now shows a clean semi-auto pistol in side profile: slide, trigger guard, angled grip, rear serrations and ejection port. It uses the same outline weight, size and colors as the Home, Range and More icons, and reads clearly at 24px. The old icon looked like a squiggle.
+- A firearm with no photo now gets a graphite placeholder: a dark tile with a subtle gradient and a muted silhouette, instead of the first letter of the make. The silhouette follows the firearm type: pistol, revolver, rifle, or shotgun. It appears in the Firearms list, Needs attention on Home, the gun page (where there are no photos yet, still with "Add a photo"), and the Range Mode gun picker, which now shows each gun's photo or placeholder.
+
 ## 1.5.1
 
 - The center **+** button in the bottom bar is now a perfect circle. It measured 74 × 64 px because the browser's default button padding (1px 6px) was added on top of `box-sizing: content-box` and the 3px border. The nav's grid was not squashing it. It is now a fixed 60 × 60 px at every width (`aspect-ratio: 1`, `flex-shrink: 0`, no padding, `border-box`).

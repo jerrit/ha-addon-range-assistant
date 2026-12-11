@@ -529,11 +529,29 @@ function rangeModeButton(session) {
   }
   return `<button class="range-mode-btn" type="button" data-href="#/session/start"><span class="grow"><b>Range Mode</b><span>Count every mag live at the range</span></span><span class="go">Start</span></button>`;
 }
+// 1.5.2: placeholder for a firearm with no photo. Side-profile silhouettes by type.
+const GUN_SHAPES = {
+  pistol: `<path d="M3 9h28.5a1 1 0 0 1 1 1v5.6h-8.2l-3.6.3c-.4 1.9-2 3.1-4 3.1-2 0-3.4-1.3-3.6-3.2H8.2l-1.5 9.3a1.3 1.3 0 0 1-1.3 1.1H3.6a1 1 0 0 1-1-1.1l.4-15a1 1 0 0 1 1-1z"/><path d="M5 11v3.4M7 11v3.4M9 11v3.4" stroke="#1a2028" stroke-opacity=".55" stroke-width="1"/><rect x="19" y="10.4" width="5.4" height="3" rx=".5" fill="#1a2028" fill-opacity=".5"/><path d="M24.2 9v6.6" stroke="#1a2028" stroke-opacity=".45" stroke-width=".8"/>`,
+  revolver: `<path d="M2.5 10h31v3.6h-9.2v1.6h-4.6c-.4 1.7-1.9 2.8-3.7 2.8h-3.2l-2.3 7.4a1.4 1.4 0 0 1-1.3 1H6.4a1 1 0 0 1-1-1.2l1.3-7.2H5.2l-1.2-3.2H2.5z"/><circle cx="17.2" cy="13.4" r="4.6"/><path d="M16 10.4h2.4M14.2 13.4h2.4M17.8 13.4h2.4" stroke="#1a2028" stroke-opacity=".55" stroke-width=".9"/><path d="M2.5 11.8h9" stroke="#1a2028" stroke-opacity=".4" stroke-width=".7"/>`,
+  rifle: `<path d="M1.5 13.2h20.5v-1.6h3.2l2.2 1.6H36v2.4h-6.2l-1.6 2.2h-4.8l-.8 1.6h-3.2l-1.4-1.6H9.6l-2.4 4.6a1 1 0 0 1-.9.5H2.6a1 1 0 0 1-1-1.2l.6-3.9H1.5z"/><path d="M22.5 9.4h4.2v1.6h-4.2z"/><path d="M23.4 11v.8M25.8 11v.8" stroke="#1a2028" stroke-opacity=".6" stroke-width=".8"/><path d="M12.8 13.2v2.4h6.4" fill="none" stroke="#1a2028" stroke-opacity=".5" stroke-width=".8"/>`,
+  shotgun: `<path d="M1.5 12.6h27v3h-5.2l-1.4 2.2h-3.6l-1-1.2H9.8l-2.6 5.2a1 1 0 0 1-.9.5H2.7a1 1 0 0 1-1-1.2l.6-4.4H1.5z"/><path d="M28.5 13.4H36v1.6h-7.5z"/><path d="M23.3 15.6h4.4v1.8h-4.4z" fill="#1a2028" fill-opacity=".45"/><circle cx="35.4" cy="12.6" r=".6"/>`,
+};
+function gunShapeKind(gun) {
+  const t = `${(gun && (gun.firearm_type || gun.type_hint)) || ""} ${(gun && gun.make) || ""} ${(gun && gun.model) || ""}`.toLowerCase();
+  if (/revolver|\bwheel\s?gun\b/.test(t)) return "revolver";
+  if (/shotgun|gauge|\bga\b/.test(t) || /shotgun/i.test((gun && gun.caliber) || "")) return "shotgun";
+  if (/rifle|carbine|\bar\b|ar-?15|lever|bolt/.test(t)) return "rifle";
+  return "pistol";
+}
+function gunPlaceholder(gun, extra = "") {
+  const kind = gunShapeKind(gun || {});
+  return `<div class="ph gun-ph ${extra}" aria-hidden="true"><svg viewBox="0 0 38 30" fill="currentColor">${GUN_SHAPES[kind]}</svg></div>`;
+}
 function gunCard(gun) {
   const name = `${gun.make} ${gun.model}`.trim() || "Firearm";
   const thumb = gun.cover_photo_id
     ? `<img class="thumb" alt="" src="${esc(u("api/photos/" + gun.cover_photo_id + "/thumb"))}">`
-    : `<div class="ph">${esc((gun.make || "RA").slice(0, 1))}</div>`;
+    : gunPlaceholder(gun);
   return `<button class="row list-button" type="button" data-href="#/firearms/${gun.id}">
     ${thumb}
     <span class="grow">
@@ -550,7 +568,7 @@ const ACCESSORY_KINDS = ["Optic", "Light", "Magazine", "Suppressor", "Sling", "H
 function attentionRow(item) {
   const href = item.type === "firearm" ? `#/firearms/${item.id}` : item.type === "license" ? `#/more/licenses/${item.id}` : `#/more/ammo/${item.id}`;
   const icon = item.type === "firearm"
-    ? (item.cover_photo_id ? `<img class="thumb thumb-sm" alt="" src="${esc(u("api/photos/" + item.cover_photo_id + "/thumb"))}">` : `<div class="ph thumb-sm">${esc((item.title || "F").slice(0, 1))}</div>`)
+    ? (item.cover_photo_id ? `<img class="thumb thumb-sm" alt="" src="${esc(u("api/photos/" + item.cover_photo_id + "/thumb"))}">` : gunPlaceholder({ firearm_type: item.firearm_type, make: item.title }, "thumb-sm"))
     : `<div class="ph thumb-sm ${item.type === "license" ? "ph-license" : "ph-ammo"}">${item.type === "license" ? "ID" : "AM"}</div>`;
   const badges = item.urgent.map((text) => `<span class="badge">${esc(text)}</span>`)
     .concat(item.missing.map((text) => `<span class="badge info">${esc(text)}</span>`)).join("");
@@ -683,7 +701,7 @@ async function renderFirearm(id, alive) {
   const gallery = gun.photos.gallery;
   const slides = gallery.length
     ? `<div class="carousel" id="carousel">${gallery.map((photo) => `<button class="slide" type="button" data-action="zoom" data-url="${esc(u(photo.url))}"><img alt="${esc(photo.caption || "Firearm photo")}" src="${esc(u(photo.thumb_url))}"></button>`).join("")}</div><div class="dots" id="dots">${gallery.map((_, index) => `<span class="dot${index === 0 ? " on" : ""}"></span>`).join("")}</div>`
-    : `<button class="empty-photo" type="button" data-action="add-kind" data-kind="gallery">Add a photo</button>`;
+    : `<button class="empty-photo gun-empty" type="button" data-action="add-kind" data-kind="gallery">${gunPlaceholder(gun, "gun-ph-hero")}<span>Add a photo</span></button>`;
   const due = gun.cleaning_due ? `<span class="badge">Cleaning due${gun.cleaning_due_reason ? ` · ${esc(gun.cleaning_due_reason)}` : ""}</span>` : "";
   const every = [gun.cleaning_interval ? `${num(gun.cleaning_interval)} rounds` : "", gun.cleaning_interval_days ? `${num(gun.cleaning_interval_days)} days` : ""].filter(Boolean).join(" or ");
   const interval = (every ? `Clean every ${every}` : "No cleaning interval set") + (gun.days_since_cleaning != null ? ` · ${num(gun.days_since_cleaning)} day${gun.days_since_cleaning === 1 ? "" : "s"} since ${gun.last_cleaned ? "cleaning" : "first logged fire"}` : "");
@@ -2457,6 +2475,7 @@ async function renderSessionStart(alive) {
         return `<div class="pick-card${on ? " on" : ""}">
           <button type="button" class="pick-toggle" data-action="session-toggle" data-id="${gun.id}" aria-pressed="${on}">
             <span class="pick-check">${on ? "✓" : ""}</span>
+            ${gun.cover_photo_id ? `<img class="thumb thumb-sm pick-thumb" alt="" src="${esc(u("api/photos/" + gun.cover_photo_id + "/thumb"))}">` : gunPlaceholder(gun, "thumb-sm pick-thumb")}
             <span class="grow"><span class="title">${esc(gun.make)} ${esc(gun.model)}</span><span class="small muted">${esc(gun.caliber || "Caliber not set")}</span></span>
           </button>
           ${on && ammo.length ? `<label class="small">Ammo lot <span class="muted">(optional)</span>
