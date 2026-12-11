@@ -496,3 +496,35 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; transition: none !important; }
 }
+
+/* 1.1.0: needs attention, ammo */
+.badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.count-pill {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--brand-mid);
+  color: #ffffff;
+  font-size: 11px;
+  letter-spacing: 0;
+}
+.thumb-sm { width: 48px; height: 48px; border-radius: 10px; font-size: 13px; }
+.ph-ammo { background: var(--brand-grad); }
+.ph-license { background: linear-gradient(160deg, #5b6b82, #2c3a4f); }
+.qty {
+  align-self: center;
+  font-size: 22px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: var(--accent-ink);
+  text-align: right;
+  white-space: nowrap;
+}
+.qty small { display: block; font-size: 11px; font-weight: 650; color: var(--muted); letter-spacing: 0.04em; }
+.qty.warn-text { color: var(--warn); }
+.shortcut { align-items: center; background: linear-gradient(150deg, var(--card) 40%, var(--accent-soft)); }
+.chev { font-size: 26px; color: var(--primary); line-height: 1; }
+.attn .title { font-size: 15px; }

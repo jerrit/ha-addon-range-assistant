@@ -1,4 +1,9 @@
-"""Photo and document files. Originals stay byte-for-byte under /data/files."""
+"""Photo and document files under /data/files.
+
+Photos have location and camera metadata removed when they are saved (see
+app.metadata). The pixels are not re-encoded except for HEIC. PDFs are kept
+byte-for-byte.
+"""
 
 from __future__ import annotations
 
@@ -11,6 +16,7 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 from app.errors import BadInput
+from app.metadata import strip_metadata
 from app.settings import Settings
 
 try:
@@ -101,6 +107,8 @@ def store_upload(settings: Settings, raw: bytes, kind: str, content_type: str | 
     else:
         raise BadInput("Attach a photo or a PDF")
 
+    if image is not None:
+        raw = strip_metadata(raw, image.format)
     filename = uuid.uuid4().hex + ext
     if not SAFE_FILENAME.match(filename):
         raise BadInput("Could not store that file")

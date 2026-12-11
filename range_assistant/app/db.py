@@ -189,9 +189,54 @@ def _apply_v2(conn: sqlite3.Connection) -> None:
     )
 
 
+def _apply_v3(conn: sqlite3.Connection) -> None:
+    """Ammo inventory.
+
+    On-hand is the sum of adjustments minus the rounds that range days say
+    came from that ammo line, so editing or deleting a range day puts the
+    rounds back on its own.
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS ammo (
+          id INTEGER PRIMARY KEY,
+          caliber TEXT NOT NULL DEFAULT '',
+          brand TEXT NOT NULL DEFAULT '',
+          load TEXT NOT NULL DEFAULT '',
+          cost_per_round_cents INTEGER,
+          location_id INTEGER REFERENCES locations(id) ON DELETE RESTRICT,
+          low_stock_threshold INTEGER CHECK (low_stock_threshold IS NULL OR low_stock_threshold >= 0),
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS ammo_adjustments (
+          id INTEGER PRIMARY KEY,
+          ammo_id INTEGER NOT NULL REFERENCES ammo(id) ON DELETE CASCADE,
+          delta INTEGER NOT NULL,
+          reason TEXT NOT NULL DEFAULT 'adjust',
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        )
+        """
+    )
+    if "ammo_id" not in _column_names(conn, "range_day_firearms"):
+        conn.execute(
+            "ALTER TABLE range_day_firearms ADD COLUMN ammo_id INTEGER REFERENCES ammo(id) ON DELETE SET NULL"
+        )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_ammo_adj ON ammo_adjustments(ammo_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_rdf_ammo ON range_day_firearms(ammo_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_ammo_location ON ammo(location_id)")
+
+
 MIGRATIONS: list[Migration] = [
     Migration(1, _apply_v1),
     Migration(2, _apply_v2),
+    Migration(3, _apply_v3),
 ]
 
 

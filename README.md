@@ -6,19 +6,25 @@
 
 Home Assistant add-on for documenting firearms and logging range days, with photos. The database, serial numbers, and photo files stay on the Home Assistant host under the add-on's `/data` directory. Nothing in the app calls out to the internet.
 
-
 ## Screenshots
 
 Built for a phone in the Home Assistant companion app. These use demo data, not a real collection.
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/home-light.png" alt="Home screen, light mode" width="240"><br><sub>Home</sub></td>
+    <td align="center"><img src="docs/screenshots/home-light.png" alt="Home screen with collection stats and a Needs attention list" width="240"><br><sub>Home with Needs attention</sub></td>
     <td align="center"><img src="docs/screenshots/home-dark.png" alt="Home screen, dark mode" width="240"><br><sub>Home (dark mode)</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="docs/screenshots/firearm-detail.png" alt="Firearm detail with rounds since cleaning and serial number" width="240"><br><sub>Firearm detail</sub></td>
     <td align="center"><img src="docs/screenshots/firearms-dark.png" alt="Firearms list filtered by storage location, dark mode" width="240"><br><sub>Firearms list (dark mode)</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/ammo-list.png" alt="Ammo inventory with rounds on hand and low-stock badges" width="240"><br><sub>Ammo inventory</sub></td>
+    <td align="center"><img src="docs/screenshots/ammo-detail-dark.png" alt="Ammo line detail with on-hand count and range-day usage, dark mode" width="240"><br><sub>Ammo detail (dark mode)</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/range-day-ammo.png" alt="Range day form with an ammo picker per firearm" width="240"><br><sub>Range day with ammo used</sub></td>
   </tr>
 </table>
 
@@ -44,7 +50,7 @@ Everything the app writes lives in `/data` on the add-on:
 | Path | Contents |
 | --- | --- |
 | `/data/range_assistant.db` | SQLite database (firearms, serials, range days, licenses, locations) |
-| `/data/files/` | Original photos and PDFs, unchanged |
+| `/data/files/` | Photos (location metadata removed on save) and PDFs |
 | `/data/thumbs/` | Generated previews |
 | `/data/backups/` | Automatic copies taken before a migration or a restore |
 | `/data/options.json` | Add-on options, written by the Supervisor |

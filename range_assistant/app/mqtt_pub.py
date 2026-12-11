@@ -1,7 +1,7 @@
 """MQTT discovery for Home Assistant.
 
 Serial numbers, license numbers, holder names, notes, purchase details,
-and per-gun storage locations are never put on a topic. Location names
+ammo cost and storage, and per-gun storage locations are never put on a topic. Location names
 appear only on the optional per-location gun-count sensor.
 """
 
@@ -18,7 +18,7 @@ import paho.mqtt.client as mqtt
 
 from app.db import connect
 from app.lock import data_lock
-from app.repository import dashboard, list_firearms, list_licenses, list_locations
+from app.repository import dashboard, list_ammo, list_firearms, list_licenses, list_locations
 from app.settings import APP_VERSION, Settings
 
 log = logging.getLogger(__name__)
@@ -71,7 +71,19 @@ def collect_snapshot(conn, today, warning_days: int) -> dict:
             }
         )
     home = dashboard(conn, today, warning_days)
+    ammo = [
+        {
+            "id": line["id"],
+            "caliber": line["caliber"],
+            "brand": line["brand"],
+            "load": line["load"],
+            "on_hand": line["on_hand"],
+            "low_stock": line["low_stock"],
+        }
+        for line in list_ammo(conn)
+    ]
     return {
+        "ammo": ammo,
         "firearms": firearms,
         "licenses": licenses,
         "locations": [
@@ -84,6 +96,8 @@ def collect_snapshot(conn, today, warning_days: int) -> dict:
             "total_rounds": home["total_rounds"],
             "days_since_range": home["days_since_range"],
             "range_days_this_year": home["range_days_this_year"],
+            "needs_attention": len(home["needs_attention"]),
+            "ammo_on_hand": home["ammo_on_hand"],
         },
     }
 
@@ -206,6 +220,54 @@ def build_messages(snapshot: dict, prefix: str = "homeassistant") -> list[tuple[
         state_class="measurement",
         icon="mdi:target",
     )
+    add_sensor(
+        collection,
+        "ra_needs_attention",
+        "Needs attention",
+        "range_assistant/collection/needs_attention",
+        str(stats.get("needs_attention", 0)),
+        state_class="measurement",
+        icon="mdi:alert-circle-outline",
+    )
+    add_sensor(
+        collection,
+        "ra_ammo_on_hand",
+        "Ammo on hand",
+        "range_assistant/collection/ammo_on_hand",
+        str(stats.get("ammo_on_hand", 0)),
+        state_class="measurement",
+        unit_of_measurement="rounds",
+        icon="mdi:ammunition",
+    )
+    for line in snapshot.get("ammo", []):
+        label = _one_line(" ".join(part for part in (line["caliber"], line["brand"], line["load"]) if part)) or "Ammo"
+        device = {
+            "identifiers": [f"ra_ammo_{line['id']}"],
+            "name": f"Ammo {label}",
+            "manufacturer": _one_line(line["brand"]) or "Range Assistant",
+            "model": "Ammo",
+            "via_device": "ra_collection",
+        }
+        base = f"range_assistant/ammo/{line['id']}"
+        add_sensor(
+            device,
+            f"ra_ammo_{line['id']}_quantity",
+            "Quantity",
+            f"{base}/quantity",
+            str(line["on_hand"]),
+            state_class="measurement",
+            unit_of_measurement="rounds",
+            icon="mdi:ammunition",
+        )
+        add_binary(
+            device,
+            f"ra_ammo_{line['id']}_low_stock",
+            "Low stock",
+            f"{base}/low_stock",
+            "on" if line["low_stock"] else "off",
+            device_class="problem",
+            icon="mdi:ammunition",
+        )
     for loc in snapshot["locations"]:
         add_sensor(
             collection,

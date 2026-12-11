@@ -74,8 +74,9 @@ def test_migration_is_idempotent_and_backs_up_before_the_next_one(tmp_path):
         VALUES (1, '2024-06-01', '', '2024-06-01T09:00:00+00:00')
         """
     )
-    extra = Migration(3, lambda db: db.execute("ALTER TABLE locations ADD COLUMN note TEXT"))
-    assert migrate(connection, backups, migrations=[*_all_migrations(), extra]) == 3
+    nxt = max(step.version for step in _all_migrations()) + 1
+    extra = Migration(nxt, lambda db: db.execute("ALTER TABLE locations ADD COLUMN note TEXT"))
+    assert migrate(connection, backups, migrations=[*_all_migrations(), extra]) == nxt
 
     copies = list(backups.glob("pre-migrate-v1-*.db"))
     assert len(copies) == 1
@@ -96,7 +97,7 @@ def test_migration_is_idempotent_and_backs_up_before_the_next_one(tmp_path):
     assert get_firearm(connection, 1)["rounds_since_cleaning"] == 0
     live_columns = [row[1] for row in connection.execute("PRAGMA table_info(locations)")]
     assert "note" in live_columns
-    assert migrate(connection, backups) == 3
+    assert migrate(connection, backups) == nxt
     connection.close()
 
 

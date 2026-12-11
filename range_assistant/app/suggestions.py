@@ -128,7 +128,45 @@ FIELDS = {
     "range_location",
     "serial_label",
     "license_type",
+    "ammo_brand",
+    "ammo_load",
 }
+
+AMMO_BRANDS = [
+    "Federal",
+    "Winchester",
+    "Remington",
+    "Hornady",
+    "CCI",
+    "Speer",
+    "Blazer",
+    "PMC",
+    "Fiocchi",
+    "Sellier & Bellot",
+    "Magtech",
+    "Aguila",
+    "Norma",
+    "Underwood",
+    "Wolf",
+    "Tula",
+]
+
+AMMO_LOADS = [
+    "115gr FMJ",
+    "124gr FMJ",
+    "147gr FMJ",
+    "124gr JHP",
+    "230gr FMJ",
+    "40gr LRN",
+    "55gr FMJ",
+    "62gr green tip",
+    "77gr OTM",
+    "123gr FMJ",
+    "168gr BTHP",
+    "00 Buck",
+    "#8 shot",
+    "1 oz slug",
+]
 
 
 def _merge(seed: list[str], extra: list[str]) -> list[str]:
@@ -163,4 +201,8 @@ def suggestions(conn: sqlite3.Connection, field: str) -> list[str]:
         )
     if field == "serial_label":
         return _merge(SERIAL_LABELS, _distinct(conn, "SELECT DISTINCT label FROM firearm_serials"))
+    if field == "ammo_brand":
+        return _merge(AMMO_BRANDS, _distinct(conn, "SELECT DISTINCT brand FROM ammo"))
+    if field == "ammo_load":
+        return _merge(AMMO_LOADS, _distinct(conn, "SELECT DISTINCT load FROM ammo"))
     return list(LICENSE_TYPES)

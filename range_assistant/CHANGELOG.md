@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0
+
+- **Ammo inventory** (More → Ammo, also linked from the Range tab): caliber, brand, load, cost per round, storage location, and a low-stock alert. Add rounds, record a count, and see the full history.
+- Range days can say which ammo each firearm used. Those rounds come off the inventory, and go back automatically when you edit or delete the range day.
+- **Needs attention** on Home: cleaning due, licenses expiring, low ammo, then firearms missing a serial, photo, value, or receipt.
+- New photos have GPS location and camera metadata removed when saved, without re-encoding JPEG, PNG, or WebP.
+- More → Photo location data: a one-time, opt-in cleanup for photos saved by 1.0.x. Originals are copied to `/data/backups/location-originals-…` and verified first.
+- MQTT: `sensor.ra_ammo_<id>_quantity`, `binary_sensor.ra_ammo_<id>_low_stock`, `sensor.ra_needs_attention`, `sensor.ra_ammo_on_hand`. No cost or storage location is published.
+- Database schema 3 (adds ammo tables and an optional ammo link on range-day rows). The database is copied to `/data/backups` before the upgrade. Backups now include ammo; 1.0.x backup zips still restore.
+
 ## 1.0.2
 
 - Show the Range Assistant logo in the app header, and use it as the favicon and home-screen icon.

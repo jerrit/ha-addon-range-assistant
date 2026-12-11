@@ -389,6 +389,11 @@ function route() {
     [/^#\/range\/(\d+)$/, "range-detail", "range"],
     [/^#\/range$/, "range", "range"],
     [/^#\/more\/locations$/, "locations", "more"],
+    [/^#\/more\/ammo\/new$/, "ammo-form", "more"],
+    [/^#\/more\/ammo\/(\d+)\/edit$/, "ammo-form", "more"],
+    [/^#\/more\/ammo\/(\d+)$/, "ammo-detail", "more"],
+    [/^#\/more\/ammo$/, "ammo", "more"],
+    [/^#\/more\/photos$/, "photo-cleanup", "more"],
     [/^#\/more\/licenses\/new$/, "license-form", "more"],
     [/^#\/more\/licenses\/(\d+)\/edit$/, "license-form", "more"],
     [/^#\/more\/licenses\/(\d+)$/, "license", "more"],
@@ -426,6 +431,10 @@ async function render() {
     else if (current.name === "license") await renderLicense(current.id, alive);
     else if (current.name === "license-form") await renderLicenseForm(current.id, alive);
     else if (current.name === "backup") await renderBackup(alive);
+    else if (current.name === "ammo") await renderAmmo(alive);
+    else if (current.name === "ammo-detail") await renderAmmoDetail(current.id, alive);
+    else if (current.name === "ammo-form") await renderAmmoForm(current.id, alive);
+    else if (current.name === "photo-cleanup") await renderPhotoCleanup(alive);
     if (!alive()) return;
     markSave();
   } catch (error) {
@@ -448,10 +457,9 @@ async function renderHome(alive) {
       <article class="stat"><b>${num(data.total_rounds)}</b><span>Lifetime rounds</span></article>
       <article class="stat"><b>${esc(since)}</b><span>Since the range</span></article>
     </section>
-    <p class="muted small">${num(data.range_days_this_year)} range days this year</p>
-    <h2 class="section-title">Due for cleaning</h2>
-    ${data.due_for_cleaning.length ? data.due_for_cleaning.map(gunCard).join("") : `<p class="empty">Nothing is due for cleaning.</p>`}
-    ${data.expiring_licenses.length ? `<h2 class="section-title">Expiring documents</h2>` + data.expiring_licenses.map(licenseRow).join("") : ""}
+    <p class="muted small">${num(data.range_days_this_year)} range days this year · <button class="linkish" type="button" data-href="#/more/ammo">${num(data.ammo_on_hand)} rounds of ammo on hand</button></p>
+    <h2 class="section-title">Needs attention${data.needs_attention.length ? ` <span class="count-pill">${data.needs_attention.length}</span>` : ""}</h2>
+    ${data.needs_attention.length ? data.needs_attention.map(attentionRow).join("") : `<p class="empty">All caught up. Nothing needs attention.</p>`}
     <h2 class="section-title">Recent range days</h2>
     ${data.recent_range_days.length ? data.recent_range_days.map(rangeRow).join("") : `<p class="empty">No range days yet.</p>`}
   `;
@@ -471,6 +479,33 @@ function gunCard(gun) {
       <span class="small muted">${esc(gun.location_name || "Unassigned")} · ${num(gun.rounds_since_cleaning)} since cleaning</span>
       ${gun.cleaning_due ? `<span class="badge">Cleaning due</span>` : ""}
     </span>
+  </button>`;
+}
+function attentionRow(item) {
+  const href = item.type === "firearm" ? `#/firearms/${item.id}` : item.type === "license" ? `#/more/licenses/${item.id}` : `#/more/ammo/${item.id}`;
+  const icon = item.type === "firearm"
+    ? (item.cover_photo_id ? `<img class="thumb thumb-sm" alt="" src="${esc(u("api/photos/" + item.cover_photo_id + "/thumb"))}">` : `<div class="ph thumb-sm">${esc((item.title || "F").slice(0, 1))}</div>`)
+    : `<div class="ph thumb-sm ${item.type === "license" ? "ph-license" : "ph-ammo"}">${item.type === "license" ? "ID" : "AM"}</div>`;
+  const badges = item.urgent.map((text) => `<span class="badge">${esc(text)}</span>`)
+    .concat(item.missing.map((text) => `<span class="badge info">${esc(text)}</span>`)).join("");
+  return `<button class="row list-button attn" type="button" data-href="${href}">
+    ${icon}
+    <span class="grow">
+      <span class="title">${esc(item.title)}</span>
+      ${item.subtitle ? `<span class="small muted">${esc(item.subtitle)}</span>` : ""}
+      <span class="badges">${badges}</span>
+    </span>
+  </button>`;
+}
+function ammoRow(line) {
+  return `<button class="row list-button" type="button" data-href="#/more/ammo/${line.id}">
+    <div class="ph thumb-sm ph-ammo">${esc((line.caliber || "AM").slice(0, 4))}</div>
+    <span class="grow">
+      <span class="title">${esc(line.label)}</span>
+      <span class="small muted">${line.location_name ? esc(line.location_name) + " · " : ""}${line.cost_per_round != null ? money(line.cost_per_round) + "/rd" : "No cost set"}</span>
+      ${line.low_stock ? `<span class="badge">Low stock</span>` : ""}
+    </span>
+    <span class="qty ${line.low_stock ? "warn-text" : ""}">${num(line.on_hand)}<small>rds</small></span>
   </button>`;
 }
 function rangeRow(day) {
@@ -853,7 +888,8 @@ async function renderRange(alive) {
   bar({ title: "Range days", tab: "range", action: `<button class="text-btn" type="button" data-href="#/range/new">Log</button>` });
   const days = await api("api/range-days");
   if (!alive()) return;
-  main.innerHTML = days.length ? days.map(rangeRow).join("") : `<p class="empty">No range days yet. Use the + button to log one.</p>`;
+  main.innerHTML = `<button class="row list-button shortcut" type="button" data-href="#/more/ammo"><span class="grow"><span class="title">Ammo inventory</span><span class="small muted">Rounds on hand, low stock, what each range day used</span></span><span class="chev">›</span></button>`
+    + (days.length ? days.map(rangeRow).join("") : `<p class="empty">No range days yet. Use the + button to log one.</p>`);
 }
 
 async function renderRangeDetail(id, alive) {
@@ -908,6 +944,7 @@ function paintDetailGuns() {
     <div class="card">
       <p class="title">${esc(gun.make)} ${esc(gun.model)}</p>
       <p class="small mono">${esc(gun.serial || "")}</p>
+      ${gun.ammo_label ? `<p class="small"><span class="badge info">Ammo</span> ${esc(gun.ammo_label)}</p>` : ""}
       <div class="stepper">
         <button type="button" data-step="-1" data-index="${index}" aria-label="Fewer rounds">−</button>
         <input data-rounds="${index}" inputmode="numeric" value="${gun.rounds}" aria-label="Rounds">
@@ -935,11 +972,13 @@ function queueRoundSave() {
 }
 
 async function renderRangeForm(id, alive) {
-  const [guns, places, weather] = await Promise.all([
+  const [guns, places, weather, ammo] = await Promise.all([
     api("api/firearms"),
     suggest("range_location"),
     suggest("weather"),
+    api("api/ammo"),
   ]);
+  pageData.ammo = ammo;
   if (!alive()) return;
   const existing = id ? await api("api/range-days/" + id) : null;
   if (!alive()) return;
@@ -981,7 +1020,7 @@ async function renderRangeForm(id, alive) {
     if (Array.isArray(draft.values.guns)) {
       pageData.guns = draft.values.guns.map((gun) => {
         const known = guns.find((item) => item.id === gun.firearm_id);
-        return known ? { ...known, firearm_id: known.id, rounds: gun.rounds } : null;
+        return known ? { ...known, firearm_id: known.id, rounds: gun.rounds, ammo_id: gun.ammo_id ?? null } : null;
       }).filter(Boolean);
     }
     document.getElementById("draft-banner").hidden = false;
@@ -990,7 +1029,7 @@ async function renderRangeForm(id, alive) {
     document.getElementById("place-chips").innerHTML = chipButtons("location", places, form.location.value);
     document.getElementById("weather-chips").innerHTML = chipButtons("weather", weather, form.weather.value);
   };
-  const read = () => ({ ...readForm(form), guns: pageData.guns.map((gun) => ({ firearm_id: gun.firearm_id, rounds: Number(gun.rounds) || 0 })) });
+  const read = () => ({ ...readForm(form), guns: pageData.guns.map((gun) => ({ firearm_id: gun.firearm_id, rounds: Number(gun.rounds) || 0, ammo_id: gun.ammo_id ?? null })) });
   armDraft(key, read, id ? {} : { defaults: { shot_date: todayISO(), shot_time: defaultTime } });
   form.addEventListener("input", () => { paintChips(); flushDraft(); });
   paintChips();
@@ -1005,7 +1044,8 @@ async function renderRangeForm(id, alive) {
   actions["add-gun"] = (button) => {
     const gun = guns.find((item) => String(item.id) === button.dataset.id);
     if (!gun) return;
-    pageData.guns.push({ firearm_id: gun.id, rounds: 0, make: gun.make, model: gun.model, serial: gun.serial, caliber: gun.caliber });
+    const match = (pageData.ammo || []).filter((line) => line.caliber && gun.caliber && line.caliber.toLowerCase() === gun.caliber.toLowerCase());
+    pageData.guns.push({ firearm_id: gun.id, rounds: 0, make: gun.make, model: gun.model, serial: gun.serial, caliber: gun.caliber, ammo_id: match.length === 1 ? match[0].id : null });
     closeSheet();
     paintFormGuns();
     flushDraft();
@@ -1024,7 +1064,7 @@ async function renderRangeForm(id, alive) {
       location: current.location.value,
       weather: current.weather.value,
       notes: current.notes.value,
-      guns: pageData.guns.map((gun) => ({ firearm_id: gun.firearm_id, rounds: Number(gun.rounds) || 0 })),
+      guns: pageData.guns.map((gun) => ({ firearm_id: gun.firearm_id, rounds: Number(gun.rounds) || 0, ammo_id: gun.ammo_id ? Number(gun.ammo_id) : null })),
     };
     try {
       const saved = await send(id ? "api/range-days/" + id : "api/range-days", id ? "PATCH" : "POST", payload);
@@ -1038,6 +1078,18 @@ async function renderRangeForm(id, alive) {
     }
   };
 }
+function ammoPicker(gun, index) {
+  const lines = pageData.ammo || [];
+  if (!lines.length) return "";
+  const caliber = String(gun.caliber || "").toLowerCase();
+  const sorted = lines.slice().sort((a, b) => Number(String(b.caliber).toLowerCase() === caliber) - Number(String(a.caliber).toLowerCase() === caliber));
+  return `<label class="small">Ammo used <span class="muted">(deducts from inventory)</span>
+    <select data-ammo="${index}">
+      <option value="">Don't deduct</option>
+      ${sorted.map((line) => `<option value="${line.id}"${String(gun.ammo_id || "") === String(line.id) ? " selected" : ""}>${esc(line.label)} · ${num(line.on_hand)} on hand</option>`).join("")}
+    </select>
+  </label>`;
+}
 function paintFormGuns() {
   const host = document.getElementById("gun-rows");
   if (!host) return;
@@ -1045,6 +1097,7 @@ function paintFormGuns() {
     <div class="card">
       <p class="title">${esc(gun.make)} ${esc(gun.model)}</p>
       <p class="small mono">${esc(gun.serial || "")}</p>
+      ${ammoPicker(gun, index)}
       <div class="stepper">
         <button type="button" data-step="-1" data-index="${index}" aria-label="Fewer rounds">−</button>
         <input data-rounds="${index}" inputmode="numeric" value="${gun.rounds}" aria-label="Rounds for ${esc(gun.make)} ${esc(gun.model)}">
@@ -1062,8 +1115,10 @@ async function renderMore(alive) {
   main.innerHTML = `
     <p class="muted">Serials, photos, and documents stay in this add-on's data folder. Version ${esc(health.version)}.</p>
     <button class="primary" type="button" id="quick-export">Download full backup</button>
+    <button class="row list-button" type="button" data-href="#/more/ammo"><span class="grow"><span class="title">Ammo</span><span class="small muted">Inventory, low-stock alerts, range-day usage</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/locations"><span class="grow"><span class="title">Locations</span><span class="small muted">Safes, vehicles, loaned out</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/licenses"><span class="grow"><span class="title">Licenses & documents</span><span class="small muted">Carry licenses, stamps, expiration</span></span></button>
+    <button class="row list-button" type="button" data-href="#/more/photos"><span class="grow"><span class="title">Photo location data</span><span class="small muted">Remove GPS from photos saved before 1.1.0</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/backup"><span class="grow"><span class="title">Restore and insurance report</span><span class="small muted">Zip import, printable collection</span></span></button>
     <section class="card">
       <p>Home Assistant backups include everything under <span class="mono">/data</span>. The in-app zip is the copy you can keep somewhere else: the database plus every photo.</p>
@@ -1079,6 +1134,209 @@ async function renderMore(alive) {
     } catch (error) { toast(error.message); }
     button.disabled = false;
     button.textContent = "Download full backup";
+  };
+}
+
+async function renderAmmo(alive) {
+  bar({ title: "Ammo", tab: "more", back: "#/more", action: `<button class="text-btn" type="button" data-href="#/more/ammo/new">Add</button>` });
+  const lines = await api("api/ammo");
+  if (!alive()) return;
+  const total = lines.reduce((sum, line) => sum + Math.max(0, line.on_hand), 0);
+  const value = lines.reduce((sum, line) => sum + (line.value || 0), 0);
+  const low = lines.filter((line) => line.low_stock).length;
+  main.innerHTML = `
+    <section class="stats">
+      <article class="stat"><b>${num(total)}</b><span>Rounds on hand</span></article>
+      <article class="stat"><b>${low ? num(low) : "0"}</b><span>Low stock</span></article>
+    </section>
+    ${value ? `<p class="muted small">Inventory value ${money(value)}</p>` : ""}
+    ${lines.length ? lines.map(ammoRow).join("") : `<p class="empty">No ammo yet. Add each caliber and load you keep, with a low-stock level if you want an alert.</p>`}
+  `;
+}
+
+async function renderAmmoDetail(id, alive) {
+  const line = await api("api/ammo/" + id);
+  if (!alive()) return;
+  bar({ title: line.label, tab: "more", back: "#/more/ammo", action: `<button class="text-btn" type="button" data-href="#/more/ammo/${id}/edit">Edit</button>` });
+  const reasons = { initial: "Starting count", purchase: "Added", count: "Counted", adjust: "Adjusted", import: "Imported" };
+  main.innerHTML = `
+    <section class="card">
+      <p class="eyebrow">On hand</p>
+      <p class="rounds-value ${line.low_stock ? "warn-text" : ""}">${num(line.on_hand)}</p>
+      ${line.low_stock_threshold != null ? meter(Math.min(line.on_hand, line.low_stock_threshold * 2), line.low_stock_threshold * 2) : ""}
+      <p class="muted">${line.low_stock_threshold != null ? `Low-stock alert at ${num(line.low_stock_threshold)}` : "No low-stock alert set"} · ${num(line.rounds_used)} used at the range</p>
+      ${line.low_stock ? `<span class="badge">Low stock</span>` : ""}
+    </section>
+    <div class="pair">
+      <button class="primary" type="button" data-action="ammo-add">Add rounds</button>
+      <button class="ghost" type="button" data-action="ammo-count" style="margin-bottom:12px">Record a count</button>
+    </div>
+    <section class="card kv">
+      <span>Caliber</span><b>${esc(line.caliber || "—")}</b>
+      <span>Brand</span><b>${esc(line.brand || "—")}</b>
+      <span>Load</span><b>${esc(line.load || "—")}</b>
+      <span>Cost</span><b>${line.cost_per_round != null ? money(line.cost_per_round) + " per round" : "—"}</b>
+      <span>Value</span><b>${money(line.value)}</b>
+      <span>Stored</span><b>${esc(line.location_name || "Unassigned")}</b>
+    </section>
+    ${line.notes ? `<section class="card notes">${esc(line.notes)}</section>` : ""}
+    <h2 class="section-title">Used on range days</h2>
+    ${line.range_days.length ? line.range_days.map((item) => `<button class="row list-button" type="button" data-href="#/range/${item.range_day_id}"><span class="grow"><span class="title">${esc(prettyDate(item.shot_date))} · ${num(item.rounds)} rounds</span><span class="small muted">${esc(item.firearm)}${item.location ? " · " + esc(item.location) : ""}</span></span></button>`).join("") : `<p class="muted">Pick this ammo on a range day and those rounds come off the count automatically. Edit or delete the range day and they go back.</p>`}
+    <h2 class="section-title">History</h2>
+    ${line.adjustments.length ? line.adjustments.map((item) => `<p class="small">${esc(prettyDate(item.created_at))}: ${esc(reasons[item.reason] || item.reason)} <b class="${item.delta < 0 ? "warn-text" : ""}">${item.delta > 0 ? "+" : ""}${num(item.delta)}</b>${item.notes ? " · " + esc(item.notes) : ""}</p>`).join("") : `<p class="muted">No changes yet.</p>`}
+    <button class="danger" type="button" data-action="ammo-delete">Delete this ammo</button>
+  `;
+  const sheet = (mode) => {
+    openSheet(`
+      <h2>${mode === "add" ? "Add rounds" : "Record a count"}</h2>
+      <form id="ammo-adjust">
+        ${mode === "add"
+          ? `<label>Rounds <input name="delta" inputmode="numeric" required placeholder="50"></label>
+             <div class="chips">${[20, 50, 100, 250, 500, 1000].map((n) => `<button type="button" class="chip" data-action="fill" data-field="delta" data-value="${n}">+${n}</button>`).join("")}</div>
+             <label class="small"><input type="checkbox" name="remove" style="width:auto"> Remove these rounds instead (gave away, lost, damaged)</label>`
+          : `<label>Rounds you counted <input name="count" inputmode="numeric" required value="${line.on_hand}"></label>`}
+        <label>Note <input name="notes" maxlength="500"></label>
+        <p class="form-error" hidden></p>
+        <button class="primary" type="submit">Save</button>
+      </form>
+    `);
+    stashSubmit();
+    actions.submit = async (form) => {
+      const payload = { notes: form.notes.value };
+      if (mode === "add") {
+        const amount = parseInt(form.delta.value, 10);
+        if (!amount || amount < 0) return fail(form, new Error("Enter a number of rounds"));
+        payload.delta = form.remove.checked ? -amount : amount;
+        payload.reason = form.remove.checked ? "adjust" : "purchase";
+      } else payload.count = form.count.value;
+      try {
+        await send(`api/ammo/${id}/adjust`, "POST", payload);
+        closeSheet();
+        toast("Saved");
+        render();
+      } catch (error) { fail(form, error); }
+    };
+  };
+  actions["ammo-add"] = () => sheet("add");
+  actions["ammo-count"] = () => sheet("count");
+  actions["ammo-delete"] = async () => {
+    if (!confirm("Delete this ammo line and its history?")) return;
+    try {
+      await api("api/ammo/" + id, { method: "DELETE" });
+      toast("Deleted");
+      location.hash = "#/more/ammo";
+    } catch (error) { toast(error.message); }
+  };
+}
+
+async function renderAmmoForm(id, alive) {
+  const [calibers, brands, loads, locations, existing] = await Promise.all([
+    suggest("caliber"), suggest("ammo_brand"), suggest("ammo_load"), api("api/locations"),
+    id ? api("api/ammo/" + id) : Promise.resolve(null),
+  ]);
+  if (!alive()) return;
+  const key = id ? "ammo:" + id : "ammo:new";
+  const draft = Drafts.load(key);
+  const useDraft = draft && (!existing || draft.savedAt >= Date.parse(existing.updated_at || 0));
+  const source = existing || {};
+  bar({ title: id ? "Edit ammo" : "Add ammo", tab: "more", back: id ? `#/more/ammo/${id}` : "#/more/ammo" });
+  main.innerHTML = `
+    <form id="editor">
+      <div class="banner" id="draft-banner" hidden>Draft restored <button type="button" data-action="discard-draft">Discard</button></div>
+      <label>Caliber <input name="caliber" maxlength="80" value="${esc(source.caliber || "")}"></label>
+      <div class="chips" id="caliber-chips"></div>
+      <label>Brand <input name="brand" maxlength="80" value="${esc(source.brand || "")}"></label>
+      <div class="chips" id="brand-chips"></div>
+      <label>Load <input name="load" maxlength="120" placeholder="115gr FMJ" value="${esc(source.load || "")}"></label>
+      <div class="chips" id="load-chips"></div>
+      ${id ? "" : `<label>Rounds on hand now <input name="quantity" inputmode="numeric" placeholder="500"></label>`}
+      <div class="pair">
+        <label>Cost per round <input name="cost_per_round" inputmode="decimal" placeholder="0.30" value="${source.cost_per_round ?? ""}"></label>
+        <label>Low-stock alert at <input name="low_stock_threshold" inputmode="numeric" placeholder="200" value="${source.low_stock_threshold ?? ""}"></label>
+      </div>
+      <label>Stored in
+        <select name="location_id">
+          <option value="">Unassigned</option>
+          ${locations.map((loc) => `<option value="${loc.id}"${String(source.location_id) === String(loc.id) ? " selected" : ""}>${esc(loc.name)}</option>`).join("")}
+        </select>
+      </label>
+      <label>Notes <textarea name="notes">${esc(source.notes || "")}</textarea></label>
+      <div class="savebar">
+        <p class="form-error" hidden></p>
+        <button class="primary" type="submit">Save ammo</button>
+      </div>
+    </form>
+  `;
+  const form = document.getElementById("editor");
+  if (useDraft) { writeForm(form, draft.values); document.getElementById("draft-banner").hidden = false; }
+  const paint = () => {
+    document.getElementById("caliber-chips").innerHTML = chipButtons("caliber", calibers, form.caliber.value);
+    document.getElementById("brand-chips").innerHTML = chipButtons("brand", brands, form.brand.value);
+    document.getElementById("load-chips").innerHTML = chipButtons("load", loads, form.load.value);
+  };
+  paint();
+  armDraft(key, () => readForm(form));
+  form.addEventListener("input", () => { paint(); flushDraft(); });
+  actions["discard-draft"] = () => { Drafts.clear(key); flushDraft = null; render(); };
+  actions.submit = async (current) => {
+    const button = current.querySelector("[type=submit]");
+    button.disabled = true;
+    const payload = {
+      caliber: current.caliber.value,
+      brand: current.brand.value,
+      load: current.load.value,
+      cost_per_round: current.cost_per_round.value === "" ? null : current.cost_per_round.value,
+      low_stock_threshold: current.low_stock_threshold.value === "" ? null : current.low_stock_threshold.value,
+      location_id: current.location_id.value || null,
+      notes: current.notes.value,
+    };
+    if (!id) payload.quantity = current.quantity.value || 0;
+    try {
+      const saved = await send(id ? "api/ammo/" + id : "api/ammo", id ? "PATCH" : "POST", payload);
+      Drafts.clear(key);
+      flushDraft = null;
+      toast("Saved");
+      location.hash = "#/more/ammo/" + saved.id;
+    } catch (error) {
+      fail(current, error);
+      button.disabled = false;
+    }
+  };
+}
+
+async function renderPhotoCleanup(alive) {
+  bar({ title: "Photo location data", tab: "more", back: "#/more" });
+  const status = await api("api/photo-cleanup");
+  if (!alive()) return;
+  const last = status.last_run && status.last_run.ran_at;
+  main.innerHTML = `
+    <section class="card">
+      <p>Since 1.1.0, new photos have their GPS location and camera details removed when they are saved. The picture itself is not changed.</p>
+      <p>Photos saved before that may still carry location data.</p>
+    </section>
+    <section class="stats">
+      <article class="stat"><b>${num(status.photos_with_location)}</b><span>With GPS location</span></article>
+      <article class="stat"><b>${num(status.photos_with_metadata)}</b><span>With any camera data</span></article>
+    </section>
+    ${last ? `<p class="muted small">Last run ${esc(prettyDate(last))}: ${num(status.last_run.changed)} photos cleaned. Originals are in <span class="mono">${esc(status.last_run.backup_folder || "")}</span>.</p>` : ""}
+    ${status.photos_with_metadata ? `
+      <form id="cleanup-form">
+        <p class="muted">Before anything changes, each original is copied to <span class="mono">/data/backups/location-originals-…</span>, and the copies are checked. Home Assistant backups include that folder, so you can undo it.</p>
+        <label class="small"><input type="checkbox" name="sure" style="width:auto"> Copy the originals to the backup folder, then remove location data</label>
+        <p class="form-error" hidden></p>
+        <button class="primary" type="submit">Remove location from ${num(status.photos_with_metadata)} photos</button>
+      </form>` : `<p class="empty">No photos carry location or camera data.</p>`}
+  `;
+  actions.submit = async (form) => {
+    if (!form.sure.checked) return fail(form, new Error("Tick the box to confirm"));
+    const button = form.querySelector("[type=submit]");
+    button.disabled = true;
+    button.textContent = "Working…";
+    try {
+      const result = await send("api/photo-cleanup", "POST", { confirm: true });
+      toast(`Cleaned ${result.changed} photos`);
+      render();
+    } catch (error) { fail(form, error); button.disabled = false; }
   };
 }
 
@@ -1372,6 +1630,13 @@ document.body.addEventListener("pointerdown", (event) => {
 document.addEventListener("pointerup", stopRepeat);
 document.addEventListener("pointercancel", stopRepeat);
 document.body.addEventListener("change", (event) => {
+  const picker = event.target.closest("[data-ammo]");
+  if (picker && pageData.guns) {
+    const gun = pageData.guns[Number(picker.dataset.ammo)];
+    if (gun) gun.ammo_id = picker.value ? Number(picker.value) : null;
+    if (flushDraft) flushDraft();
+    return;
+  }
   const input = event.target.closest("[data-rounds]");
   if (!input || !pageData.guns) return;
   const index = Number(input.dataset.rounds);

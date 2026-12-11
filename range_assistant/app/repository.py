@@ -49,7 +49,7 @@ TABLES: dict[str, list[str]] = {
         "created_at",
         "updated_at",
     ],
-    "range_day_firearms": ["id", "range_day_id", "firearm_id", "rounds"],
+    "range_day_firearms": ["id", "range_day_id", "firearm_id", "rounds", "ammo_id"],
     "cleanings": ["id", "firearm_id", "cleaned_at", "time_explicit", "notes", "created_at"],
     "licenses": [
         "id",
@@ -85,10 +85,32 @@ TABLES: dict[str, list[str]] = {
         "caption",
         "created_at",
     ],
+    "ammo": [
+        "id",
+        "caliber",
+        "brand",
+        "load",
+        "cost_per_round_cents",
+        "location_id",
+        "low_stock_threshold",
+        "notes",
+        "created_at",
+        "updated_at",
+    ],
+    "ammo_adjustments": ["id", "ammo_id", "delta", "reason", "notes", "created_at"],
+}
+
+# Tables and columns added after the first backup format. Older zips that lack
+# them still restore; the missing values get these defaults.
+ADDED_TABLES = {"ammo", "ammo_adjustments"}
+ADDED_COLUMNS: dict[str, dict] = {
+    "range_day_firearms": {"ammo_id": None},
 }
 
 IMPORT_ORDER = [
     "locations",
+    "ammo",
+    "ammo_adjustments",
     "firearms",
     "firearm_serials",
     "range_days",
@@ -216,6 +238,13 @@ def _firearm_summary(conn: sqlite3.Connection, row: sqlite3.Row, location_name: 
         """,
         (row["id"],),
     ).fetchone()
+    receipt_count = conn.execute(
+        """
+        SELECT COUNT(*) FROM photos
+        WHERE owner_type = 'firearm' AND owner_id = ? AND kind = 'receipt'
+        """,
+        (row["id"],),
+    ).fetchone()[0]
     return {
         "id": row["id"],
         "make": row["make"],
@@ -235,6 +264,7 @@ def _firearm_summary(conn: sqlite3.Connection, row: sqlite3.Row, location_name: 
         "updated_at": row["updated_at"],
         "cover_photo_id": cover[0] if cover else None,
         "serial_photo_id": serial_photo[0] if serial_photo else None,
+        "receipt_count": int(receipt_count),
         "cleaning_due": bool(interval) and stats["rounds_since_cleaning"] >= interval,
         **stats,
     }
@@ -692,7 +722,8 @@ def list_locations(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
         """
         SELECT l.*,
-               (SELECT COUNT(*) FROM firearms f WHERE f.location_id = l.id) AS gun_count
+               (SELECT COUNT(*) FROM firearms f WHERE f.location_id = l.id) AS gun_count,
+               (SELECT COUNT(*) FROM ammo a WHERE a.location_id = l.id) AS ammo_count
         FROM locations l
         ORDER BY l.sort_order, l.name COLLATE NOCASE
         """
@@ -736,6 +767,12 @@ def delete_location(conn: sqlite3.Connection, location_id: int) -> None:
     ).fetchone()[0]
     if used:
         raise Conflict("Move the firearms out of this location before deleting it")
+    ammo_used = conn.execute(
+        "SELECT COUNT(*) FROM ammo WHERE location_id = ?",
+        (location_id,),
+    ).fetchone()[0]
+    if ammo_used:
+        raise Conflict("Move the ammo out of this location before deleting it")
     with transaction(conn):
         conn.execute("DELETE FROM locations WHERE id = ?", (location_id,))
 
@@ -757,22 +794,45 @@ def _parse_guns(conn: sqlite3.Connection, raw) -> list[dict]:
         seen.add(firearm_id)
         if conn.execute("SELECT 1 FROM firearms WHERE id = ?", (firearm_id,)).fetchone() is None:
             raise BadInput("One of the selected firearms no longer exists")
-        guns.append({"firearm_id": firearm_id, "rounds": rounds})
+        entry = {"firearm_id": firearm_id, "rounds": rounds}
+        if "ammo_id" in item:
+            raw_ammo = item.get("ammo_id")
+            if raw_ammo in (None, ""):
+                entry["ammo_id"] = None
+            else:
+                ammo_id = parse_int(raw_ammo, "Ammo", minimum=1)
+                if conn.execute("SELECT 1 FROM ammo WHERE id = ?", (ammo_id,)).fetchone() is None:
+                    raise BadInput("The selected ammo no longer exists")
+                entry["ammo_id"] = ammo_id
+        guns.append(entry)
     return guns
 
 
 def _range_day_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
     guns = conn.execute(
         """
-        SELECT rdf.firearm_id, rdf.rounds, f.make, f.model, f.caliber, f.serial
+        SELECT rdf.firearm_id, rdf.rounds, rdf.ammo_id, f.make, f.model, f.caliber, f.serial,
+               a.caliber AS ammo_caliber, a.brand AS ammo_brand, a.load AS ammo_load
         FROM range_day_firearms rdf
         JOIN firearms f ON f.id = rdf.firearm_id
+        LEFT JOIN ammo a ON a.id = rdf.ammo_id
         WHERE rdf.range_day_id = ?
         ORDER BY f.make COLLATE NOCASE, f.model COLLATE NOCASE, f.id
         """,
         (row["id"],),
     ).fetchall()
-    gun_rows = [dict(gun) for gun in guns]
+    gun_rows = []
+    for gun in guns:
+        item = dict(gun)
+        item["ammo_label"] = (
+            ammo_label({"caliber": item.pop("ammo_caliber"), "brand": item.pop("ammo_brand"), "load": item.pop("ammo_load")})
+            if item["ammo_id"] is not None
+            else None
+        )
+        item.pop("ammo_caliber", None)
+        item.pop("ammo_brand", None)
+        item.pop("ammo_load", None)
+        gun_rows.append(item)
     photos = [photo for photo in list_photos(conn, "range_day", row["id"]) if photo["kind"] == "target"]
     explicit = bool(row["time_explicit"])
     return {
@@ -841,14 +901,23 @@ def get_range_day(conn: sqlite3.Connection, day_id: int) -> dict:
 
 
 def _write_guns(conn: sqlite3.Connection, day_id: int, guns: list[dict]) -> None:
+    """Replace the day's gun rows. An entry without an ammo_id key keeps the ammo it had."""
+    previous = {
+        row["firearm_id"]: row["ammo_id"]
+        for row in conn.execute(
+            "SELECT firearm_id, ammo_id FROM range_day_firearms WHERE range_day_id = ?",
+            (day_id,),
+        )
+    }
     conn.execute("DELETE FROM range_day_firearms WHERE range_day_id = ?", (day_id,))
     for gun in guns:
+        ammo_id = gun["ammo_id"] if "ammo_id" in gun else previous.get(gun["firearm_id"])
         conn.execute(
             """
-            INSERT INTO range_day_firearms (range_day_id, firearm_id, rounds)
-            VALUES (?, ?, ?)
+            INSERT INTO range_day_firearms (range_day_id, firearm_id, rounds, ammo_id)
+            VALUES (?, ?, ?, ?)
             """,
-            (day_id, gun["firearm_id"], gun["rounds"]),
+            (day_id, gun["firearm_id"], gun["rounds"], ammo_id),
         )
 
 
@@ -1122,7 +1191,13 @@ def dashboard(conn: sqlite3.Connection, today: date, window: int) -> dict:
         "SELECT COUNT(*) FROM range_days WHERE shot_date >= ? AND shot_date <= ?",
         (f"{year}-01-01", f"{year}-12-31"),
     ).fetchone()[0]
+    ammo = list_ammo(conn)
+    all_licenses = list_licenses(conn, today, window)
+    attention = needs_attention(firearms, all_licenses, ammo)
     return {
+        "needs_attention": attention,
+        "ammo_on_hand": sum(max(0, line["on_hand"]) for line in ammo),
+        "ammo_low_count": sum(1 for line in ammo if line["low_stock"]),
         "firearm_count": len(firearms),
         "total_value": total_value,
         "total_rounds": sum(gun["lifetime_rounds"] for gun in firearms),
@@ -1132,6 +1207,255 @@ def dashboard(conn: sqlite3.Connection, today: date, window: int) -> dict:
         "recent_range_days": recent,
         "expiring_licenses": expiring[:6],
     }
+
+
+# --- Ammo inventory -------------------------------------------------------
+
+AMMO_REASONS = {"initial", "purchase", "count", "adjust", "import"}
+
+
+def ammo_label(row) -> str:
+    parts = [row["caliber"], row["brand"], row["load"]]
+    return " · ".join(part for part in parts if part) or "Ammo"
+
+
+def _ammo_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
+    added = int(
+        conn.execute(
+            "SELECT COALESCE(SUM(delta), 0) FROM ammo_adjustments WHERE ammo_id = ?",
+            (row["id"],),
+        ).fetchone()[0]
+    )
+    used = int(
+        conn.execute(
+            "SELECT COALESCE(SUM(rounds), 0) FROM range_day_firearms WHERE ammo_id = ?",
+            (row["id"],),
+        ).fetchone()[0]
+    )
+    on_hand = added - used
+    threshold = row["low_stock_threshold"]
+    location = None
+    if row["location_id"] is not None:
+        found = conn.execute("SELECT name FROM locations WHERE id = ?", (row["location_id"],)).fetchone()
+        location = found["name"] if found else None
+    cost = cents_to_dollars(row["cost_per_round_cents"])
+    return {
+        "id": row["id"],
+        "caliber": row["caliber"],
+        "brand": row["brand"],
+        "load": row["load"],
+        "label": ammo_label(row),
+        "cost_per_round": cost,
+        "location_id": row["location_id"],
+        "location_name": location,
+        "low_stock_threshold": threshold,
+        "notes": row["notes"],
+        "on_hand": on_hand,
+        "rounds_used": used,
+        "low_stock": threshold is not None and on_hand <= threshold,
+        "value": round(on_hand * cost, 2) if cost is not None and on_hand > 0 else None,
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def list_ammo(conn: sqlite3.Connection) -> list[dict]:
+    rows = conn.execute(
+        "SELECT * FROM ammo ORDER BY caliber COLLATE NOCASE, brand COLLATE NOCASE, load COLLATE NOCASE, id"
+    ).fetchall()
+    return [_ammo_dict(conn, row) for row in rows]
+
+
+def _require_ammo(conn: sqlite3.Connection, ammo_id: int) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM ammo WHERE id = ?", (ammo_id,)).fetchone()
+    if row is None:
+        raise NotFound("Ammo not found")
+    return row
+
+
+def get_ammo(conn: sqlite3.Connection, ammo_id: int) -> dict:
+    row = _require_ammo(conn, ammo_id)
+    data = _ammo_dict(conn, row)
+    data["adjustments"] = [
+        dict(item)
+        for item in conn.execute(
+            "SELECT id, delta, reason, notes, created_at FROM ammo_adjustments WHERE ammo_id = ? ORDER BY created_at DESC, id DESC",
+            (ammo_id,),
+        )
+    ]
+    data["range_days"] = [
+        {
+            "range_day_id": item["range_day_id"],
+            "shot_date": item["shot_date"],
+            "location": item["location"],
+            "rounds": item["rounds"],
+            "firearm": " ".join(part for part in (item["make"], item["model"]) if part),
+        }
+        for item in conn.execute(
+            """
+            SELECT rdf.range_day_id, rdf.rounds, rd.shot_date, rd.location, f.make, f.model
+            FROM range_day_firearms rdf
+            JOIN range_days rd ON rd.id = rdf.range_day_id
+            JOIN firearms f ON f.id = rdf.firearm_id
+            WHERE rdf.ammo_id = ?
+            ORDER BY rd.shot_at DESC, rdf.id DESC
+            """,
+            (ammo_id,),
+        )
+    ]
+    return data
+
+
+def _ammo_columns(conn: sqlite3.Connection, data: dict, partial: bool) -> dict:
+    columns: dict = {}
+    for key, label, limit in (("caliber", "Caliber", 80), ("brand", "Brand", 80), ("load", "Load", 120), ("notes", "Notes", 5000)):
+        if not partial or key in data:
+            columns[key] = clean_text(data.get(key), label, limit)
+    if not partial or "cost_per_round" in data:
+        columns["cost_per_round_cents"] = dollars_to_cents(data.get("cost_per_round"), "Cost per round")
+    if not partial or "location_id" in data:
+        columns["location_id"] = _optional_location(conn, data.get("location_id"))
+    if not partial or "low_stock_threshold" in data:
+        columns["low_stock_threshold"] = parse_int(
+            data.get("low_stock_threshold"), "Low-stock threshold", minimum=0, required=False
+        )
+    return columns
+
+
+def _add_adjustment(conn: sqlite3.Connection, ammo_id: int, delta: int, reason: str, notes: str) -> None:
+    if delta == 0:
+        return
+    conn.execute(
+        "INSERT INTO ammo_adjustments (ammo_id, delta, reason, notes, created_at) VALUES (?, ?, ?, ?, ?)",
+        (ammo_id, delta, reason, notes, utcnow_iso()),
+    )
+
+
+def create_ammo(conn: sqlite3.Connection, data: dict) -> dict:
+    columns = _ammo_columns(conn, data, partial=False)
+    if not columns["caliber"] and not columns["brand"]:
+        raise BadInput("Enter a caliber or a brand")
+    quantity = parse_int(data.get("quantity", 0) or 0, "Quantity", minimum=0)
+    now = utcnow_iso()
+    columns["created_at"] = now
+    columns["updated_at"] = now
+    keys = list(columns)
+    with transaction(conn):
+        cursor = conn.execute(
+            f"INSERT INTO ammo ({', '.join(keys)}) VALUES ({', '.join('?' for _ in keys)})",
+            [columns[key] for key in keys],
+        )
+        ammo_id = int(cursor.lastrowid)
+        _add_adjustment(conn, ammo_id, quantity, "initial", "")
+    return get_ammo(conn, ammo_id)
+
+
+def update_ammo(conn: sqlite3.Connection, ammo_id: int, data: dict) -> dict:
+    current = _require_ammo(conn, ammo_id)
+    columns = _ammo_columns(conn, data, partial=True)
+    caliber = columns.get("caliber", current["caliber"])
+    brand = columns.get("brand", current["brand"])
+    if not caliber and not brand:
+        raise BadInput("Enter a caliber or a brand")
+    columns["updated_at"] = utcnow_iso()
+    assignments = ", ".join(f"{key} = ?" for key in columns)
+    with transaction(conn):
+        conn.execute(
+            f"UPDATE ammo SET {assignments} WHERE id = ?",
+            [columns[key] for key in columns] + [ammo_id],
+        )
+    return get_ammo(conn, ammo_id)
+
+
+def adjust_ammo(conn: sqlite3.Connection, ammo_id: int, data: dict) -> dict:
+    """Add or remove rounds (`delta`), or record a physical count (`count`)."""
+    _require_ammo(conn, ammo_id)
+    notes = clean_text(data.get("notes"), "Notes", 500)
+    if data.get("count") not in (None, ""):
+        target = parse_int(data.get("count"), "Count", minimum=0)
+        on_hand = _ammo_dict(conn, _require_ammo(conn, ammo_id))["on_hand"]
+        delta, reason = target - on_hand, "count"
+    else:
+        delta = parse_int(data.get("delta"), "Rounds", minimum=-10_000_000)
+        reason = data.get("reason") or ("purchase" if delta > 0 else "adjust")
+        if reason not in AMMO_REASONS:
+            raise BadInput("Unknown adjustment reason")
+    with transaction(conn):
+        _add_adjustment(conn, ammo_id, delta, reason, notes)
+    return get_ammo(conn, ammo_id)
+
+
+def delete_ammo(conn: sqlite3.Connection, ammo_id: int) -> None:
+    _require_ammo(conn, ammo_id)
+    used = conn.execute("SELECT COUNT(*) FROM range_day_firearms WHERE ammo_id = ?", (ammo_id,)).fetchone()[0]
+    if used:
+        raise Conflict(
+            "Range days use this ammo. Record a count of 0 instead, or remove it from those range days first."
+        )
+    with transaction(conn):
+        conn.execute("DELETE FROM ammo WHERE id = ?", (ammo_id,))
+
+
+def needs_attention(firearms: list[dict], licenses: list[dict], ammo: list[dict]) -> list[dict]:
+    """Records that are missing something or need action, most urgent first."""
+    items: list[dict] = []
+    for gun in firearms:
+        urgent = []
+        missing = []
+        if gun["cleaning_due"]:
+            urgent.append("Cleaning due")
+        if not gun["serial"]:
+            missing.append("No serial")
+        if not gun["cover_photo_id"]:
+            missing.append("No photo")
+        if gun["current_value"] is None:
+            missing.append("No value")
+        if not gun.get("receipt_count"):
+            missing.append("No receipt")
+        if urgent or missing:
+            items.append(
+                {
+                    "type": "firearm",
+                    "id": gun["id"],
+                    "title": " ".join(part for part in (gun["make"], gun["model"]) if part) or "Firearm",
+                    "subtitle": gun["caliber"] or "",
+                    "cover_photo_id": gun["cover_photo_id"],
+                    "urgent": urgent,
+                    "missing": missing,
+                    "rank": 0 if urgent else 2,
+                }
+            )
+    for item in licenses:
+        if not item["expiring_soon"]:
+            continue
+        days = item["days_until_expiration"]
+        text = "Expired" if item["expired"] else f"Expires in {days} days"
+        items.append(
+            {
+                "type": "license",
+                "id": item["id"],
+                "title": f"{item['doc_type']} {item['issuing_state']}".strip(),
+                "subtitle": item["expiration_date"] or "",
+                "urgent": [text],
+                "missing": [],
+                "rank": 0 if item["expired"] or (days is not None and days <= 30) else 1,
+            }
+        )
+    for line in ammo:
+        if line["low_stock"]:
+            items.append(
+                {
+                    "type": "ammo",
+                    "id": line["id"],
+                    "title": line["label"],
+                    "subtitle": f"{line['on_hand']} on hand",
+                    "urgent": [f"Low stock: {line['on_hand']} left"],
+                    "missing": [],
+                    "rank": 1,
+                }
+            )
+    items.sort(key=lambda entry: (entry["rank"], entry["title"].casefold()))
+    return items
 
 
 def dump_all(conn: sqlite3.Connection) -> dict:

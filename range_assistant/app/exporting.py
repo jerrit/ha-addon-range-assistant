@@ -23,7 +23,7 @@ from app.errors import BadInput, Conflict
 from app.lock import data_lock
 from app.photos import SAFE_FILENAME, open_image
 from app.photos import _write_thumb
-from app.repository import IMPORT_ORDER, TABLES, dump_all, load_dump
+from app.repository import ADDED_COLUMNS, ADDED_TABLES, IMPORT_ORDER, TABLES, dump_all, load_dump
 from app.settings import Settings
 
 log = logging.getLogger(__name__)
@@ -63,7 +63,22 @@ def _optional_int(value, label: str) -> None:
 
 
 def prepare_dump(data: dict) -> dict:
-    """Fill timestamps on backups written before range days stored a clock time."""
+    """Bring older backups up to the current format.
+
+    Fills timestamps on backups written before range days stored a clock
+    time, and gives tables or columns added in later versions an empty or
+    default value so an older zip still restores.
+    """
+    if not isinstance(data, dict):
+        return data
+    for table in ADDED_TABLES:
+        if table not in data:
+            data[table] = []
+    for table, defaults in ADDED_COLUMNS.items():
+        for row in data.get(table) or []:
+            if isinstance(row, dict):
+                for column, value in defaults.items():
+                    row.setdefault(column, value)
     for row in data.get("range_days") or []:
         if not isinstance(row, dict):
             continue
@@ -139,6 +154,21 @@ def validate_backup(manifest: dict, data: dict, files: dict[str, bytes]) -> None
     for row in data["cleanings"]:
         if row["firearm_id"] not in ids["firearms"]:
             raise BadInput("A cleaning points at a missing firearm")
+    for row in data["ammo"]:
+        _optional_int(row["location_id"], "Ammo points at a missing location")
+        if row["location_id"] is not None and row["location_id"] not in ids["locations"]:
+            raise BadInput("Ammo points at a missing location")
+        _optional_int(row["cost_per_round_cents"], "An ammo cost is invalid")
+        _optional_int(row["low_stock_threshold"], "An ammo threshold is invalid")
+    for row in data["ammo_adjustments"]:
+        if row["ammo_id"] not in ids["ammo"]:
+            raise BadInput("An ammo adjustment points at missing ammo")
+        if not _is_int(row["delta"]):
+            raise BadInput("An ammo adjustment is invalid")
+    for row in data["range_day_firearms"]:
+        _optional_int(row["ammo_id"], "A range day points at missing ammo")
+        if row["ammo_id"] is not None and row["ammo_id"] not in ids["ammo"]:
+            raise BadInput("A range day points at missing ammo")
     for row in data["licenses"]:
         _optional_int(row["firearm_id"], "A license points at a missing firearm")
         if row["firearm_id"] is not None and row["firearm_id"] not in ids["firearms"]:

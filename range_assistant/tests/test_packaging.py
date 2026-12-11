@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_addon_metadata_and_icons():
     config = (ROOT / "config.yaml").read_text(encoding="utf-8")
-    assert 'version: "1.0.2"' in config
+    assert 'version: "1.1.0"' in config
     assert "ingress: true" in config
     assert "mdi:target" in config
     assert "amd64" in config
@@ -39,7 +39,9 @@ def test_ingress_base_and_shell(client):
     assert 'base href="/"' in page.text
     health = http.get("/api/health")
     assert health.status_code == 200
-    assert health.json()["schema"] == 2
+    from app.db import MIGRATIONS
+
+    assert health.json()["schema"] == max(step.version for step in MIGRATIONS)
     ingress = http.get("/", headers={"X-Ingress-Path": "/api/hassio_ingress/abc"})
     assert 'base href="/api/hassio_ingress/abc/"' in ingress.text
     assert 'content="/api/hassio_ingress/abc"' in ingress.text

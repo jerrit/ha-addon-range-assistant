@@ -24,7 +24,13 @@ Records that only have a date — including ones saved before times existed — 
 
 **Licenses & documents** (under More) cover carry licenses (LTC, CHL, CCW), C&R, FFL, NFA tax stamps, and Form 4. Each one has type, issuing state, license number, holder, issue date, expiration, notes, and front/back photos. A stamp or Form 4 can be linked to one firearm. You can keep more than one.
 
+**Ammo** (More → Ammo, or the shortcut at the top of the Range tab) is one line per caliber and load: caliber, brand, load, cost per round, where it is stored, and an optional **low-stock alert** level. **Add rounds** when you buy more; **Record a count** when you count what is on the shelf (the app stores the difference, so history adds up). On a range day, each firearm has an optional **Ammo used** picker. Those rounds come off that ammo line. Editing the rounds, switching the ammo, or deleting the range day puts them back automatically, because on-hand is always worked out from the history rather than stored as one number.
+
+**Needs attention** on Home lists what needs action first (cleaning due, licenses expiring or expired, ammo at or under its alert level), then firearms missing a serial number, a photo, a current value, or a receipt. Tap a row to fix it.
+
 On a phone, **Take photo** uses the camera (`capture`). **Choose from library** picks an existing picture. Receipts and documents can be a photo or a PDF.
+
+**Photo location data.** From 1.1.0, photos have their GPS location and camera details (EXIF, XMP, IPTC) removed when they are saved. JPEG, PNG, and WebP pictures are not re-encoded, so the picture is unchanged; JPEG keeps only its rotation tag. iPhone HEIC photos are re-saved at high quality without metadata. PDFs are stored exactly as uploaded. Photos saved by 1.0.x can be cleaned once from **More → Photo location data**. That page counts the photos that still carry location data. When you confirm, every original that will change is first copied to `/data/backups/location-originals-<time>/` (with a `manifest.json`) and the copies are checked; only then are the photos replaced. To undo, copy a file from that folder back into `/data/files`. That folder still contains the location data, so delete it once you are happy.
 
 ## Backups and export
 
@@ -33,7 +39,7 @@ Home Assistant backups include this add-on's `/data` directory:
 - `range_assistant.db` — the database
 - `files/` — original photos and PDFs
 - `thumbs/` — previews only
-- `backups/` — safety copies
+- `backups/` — safety copies (and `location-originals-…` if you ran the photo location cleanup)
 - `options.json` — these add-on options
 
 Do not exclude `/data` from backups. That folder is the collection.
@@ -76,6 +82,15 @@ Collection device **Range Assistant**:
 | `sensor.ra_days_since_range` | Days since the latest range day |
 | `sensor.ra_range_days_this_year` | Range days in the current year |
 | `sensor.ra_location_<id>_gun_count` | Guns in that storage location. The friendly name is the location name. |
+| `sensor.ra_needs_attention` | Number of rows in Needs attention on Home |
+| `sensor.ra_ammo_on_hand` | All ammo on hand, in rounds |
+
+Each ammo line is a device named from caliber, brand, and load. Cost, notes, and where it is stored are not published:
+
+| Entity | Meaning |
+| --- | --- |
+| `sensor.ra_ammo_<id>_quantity` | Rounds on hand |
+| `binary_sensor.ra_ammo_<id>_low_stock` | On when on-hand is at or under the low-stock alert |
 
 Each license that has an expiration date:
 
@@ -120,6 +135,22 @@ actions:
       message: >-
         {{ trigger.to_state.name }} —
         {{ states('sensor.ra_license_1_days_until_expiration') }} days.
+```
+
+Low ammo, added to a to-do list:
+
+```yaml
+alias: Ammo low
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.ra_ammo_1_low_stock
+    to: "on"
+actions:
+  - action: todo.add_item
+    target:
+      entity_id: todo.shopping_list
+    data:
+      item: "Ammo: {{ device_attr(device_id(trigger.entity_id), 'name') }}"
 ```
 
 `notify.notify` has to be a notify service you actually have, such as the companion app. The sensors only change state; Home Assistant sends the notification.

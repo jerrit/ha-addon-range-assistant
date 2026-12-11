@@ -18,8 +18,15 @@ from app.lock import data_lock
 from app.mqtt_pub import MqttPublisher
 from app.photos import resolve_stored, store_upload, thumb_or_original, unlink_stored
 from app.report import build_html, build_pdf
+from app.photo_cleanup import cleanup_status, strip_existing
 from app.repository import (
     add_cleaning,
+    adjust_ammo,
+    create_ammo,
+    delete_ammo,
+    get_ammo,
+    list_ammo,
+    update_ammo,
     add_owner_photo,
     add_serial,
     create_firearm,
@@ -282,6 +289,46 @@ def create_app() -> FastAPI:
         for name in names:
             unlink_stored(settings, name)
         _touch(request)
+
+    @app.get("/api/ammo")
+    def ammo_list(request: Request):
+        return with_db(request.app.state.settings, list_ammo)
+
+    @app.post("/api/ammo", status_code=201)
+    def create_ammo_route(request: Request, payload: dict = Body(...)):
+        result = with_db(request.app.state.settings, lambda conn: create_ammo(conn, payload))
+        _touch(request)
+        return result
+
+    @app.get("/api/ammo/{ammo_id}")
+    def ammo_detail(request: Request, ammo_id: int):
+        return with_db(request.app.state.settings, lambda conn: get_ammo(conn, ammo_id))
+
+    @app.patch("/api/ammo/{ammo_id}")
+    def update_ammo_route(request: Request, ammo_id: int, payload: dict = Body(...)):
+        result = with_db(request.app.state.settings, lambda conn: update_ammo(conn, ammo_id, payload))
+        _touch(request)
+        return result
+
+    @app.post("/api/ammo/{ammo_id}/adjust")
+    def adjust_ammo_route(request: Request, ammo_id: int, payload: dict = Body(...)):
+        result = with_db(request.app.state.settings, lambda conn: adjust_ammo(conn, ammo_id, payload))
+        _touch(request)
+        return result
+
+    @app.delete("/api/ammo/{ammo_id}", status_code=204)
+    def delete_ammo_route(request: Request, ammo_id: int):
+        with_db(request.app.state.settings, lambda conn: delete_ammo(conn, ammo_id))
+        _touch(request)
+
+    @app.get("/api/photo-cleanup")
+    def photo_cleanup_status(request: Request):
+        return cleanup_status(request.app.state.settings)
+
+    @app.post("/api/photo-cleanup")
+    def photo_cleanup_run(request: Request, payload: dict = Body(...)):
+        result = strip_existing(request.app.state.settings, bool(payload.get("confirm")))
+        return result
 
     @app.get("/api/licenses")
     def licenses(request: Request):
