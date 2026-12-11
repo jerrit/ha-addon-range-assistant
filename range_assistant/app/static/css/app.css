@@ -976,15 +976,25 @@ body.locked { overflow: hidden; }
 /* 1.5.2: firearm placeholder when there is no photo */
 .gun-ph {
   background: linear-gradient(155deg, #2c3542 0%, #1d242e 55%, #141920 100%);
-  color: #8f9bab;
+  color: #b8c3d1;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
   outline: 1px solid var(--line);
   outline-offset: -1px;
   overflow: hidden;
 }
-.gun-ph svg { display: block; width: 74%; height: auto; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.35)); }
-.gun-ph.thumb-sm svg { width: 76%; }
+.gun-ph svg { display: block; width: 70%; height: auto; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.35)); }
+.gun-ph.thumb-sm svg { width: 72%; }
 .pick-thumb { width: 44px; height: 44px; border-radius: 9px; }
 .gun-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
 .gun-ph-hero { width: 132px; height: 96px; border-radius: 12px; }
 .gun-ph-hero svg { width: 70%; }
+
+/* 1.5.3: brighter, larger placeholder silhouettes */
+.gun-ph svg { width: 72%; }
+.gun-ph.thumb-sm svg { width: 74%; }
+.gun-ph-hero svg { width: 68%; }
+
+/* 1.5.3: inside Home Assistant (iframe / ingress) HA's own toolbar already clears the
+   status bar, so the top safe-area inset would be counted twice. Bottom inset stays. */
+html.embedded .topbar { min-height: 56px; padding-top: 0; }
+html.embedded .lightbox-close { top: 12px; }

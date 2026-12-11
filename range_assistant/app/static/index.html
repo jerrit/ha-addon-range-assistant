@@ -3,6 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <script>
+    // Mark the page when it runs inside Home Assistant's panel iframe.
+    try { if (window.self !== window.top) document.documentElement.classList.add("embedded"); } catch (e) { document.documentElement.classList.add("embedded"); }
+  </script>
   <meta name="color-scheme" content="light dark">
   <meta name="robots" content="noindex, nofollow">
   <meta name="ingress-base" content="__INGRESS_BASE__">
@@ -35,7 +39,7 @@
         Home
       </button>
       <button class="tab" type="button" data-tab="firearms" data-href="#/firearms">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M2.4 5.2h18.8a.6.6 0 0 1 .6.6v4.1a.6.6 0 0 1-.6.6h-5.9l-3.1.1c-.3 1.6-1.5 2.6-3 2.6-1.5 0-2.6-1.1-2.8-2.7H5.1l-1 7.3a1 1 0 0 1-1 .9H2.5a.8.8 0 0 1-.8-.9l.7-12a.6.6 0 0 1 .6-.6z"/><path d="M9.2 10.5v1.3" stroke-width="1.3"/><path d="M3.8 6.6v2.6M5.2 6.6v2.6M6.6 6.6v2.6" stroke-width="1.2"/><path d="M13 6.2h3.6v2.2H13z" stroke-width="1.1"/></g></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path fill-rule="evenodd" d="M5.2 4.8h15.6c.45 0 .8.35.8.8v3.2c0 .45-.35.8-.8.8h-1v1.1h-3.5l-.1.8c-.15 1.9-1.55 3-3.4 3h-2.05l-1.95 5.1a1 1 0 0 1-.95.65H4.3a.9.9 0 0 1-.85-1.2L5.3 13.1c.15-.4.05-.8-.2-1.15l-.7-1.05H3.3a.8.8 0 0 1-.8-.8V5.6c0-.45.35-.8.8-.8zM11.4 10.7h2.6c.7 0 1.15.5 1.15 1.15v.2c0 .8-.6 1.35-1.35 1.35h-1.15c-1.05 0-1.8-.8-1.8-1.75v-.4c0-.3.25-.55.55-.55z"/><path d="M12.35 11.3c.05.9.5 1.3 1.1 1.35" fill="none" stroke="currentColor" stroke-width=".9" stroke-linecap="round"/></svg>
         Firearms
       </button>
       <button class="fab" type="button" data-action="open-create" aria-label="Add"><svg class="fab-head" viewBox="0 0 64 64" aria-hidden="true" focusable="false">

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.3
+
+- The **Firearms** tab icon is redrawn as a filled modern striker-fired pistol in side profile: a slide with a small step down at the muzzle, a dust cover under the front, a grip angled back with a slight beavertail, and a cut-out rounded trigger guard with a short trigger. It replaces the 1.5.2 outline, which read as a blocky L.
+- **No-photo placeholders** use the same pistol shape, plus redrawn revolver, rifle (with scope and magazine) and shotgun (with pump forend) silhouettes. They are larger (about 72% of the tile width) and brighter, while still muted.
+- **Top gap in the Home Assistant iOS app**: inside HA's panel the app added the iPhone's top safe-area inset to its header, even though HA's toolbar already clears the status bar, which left an empty band above the header. When the app runs inside HA's iframe it now skips the top inset. The bottom inset for the nav bar is unchanged.
+
 ## 1.5.2
 
 - The **Firearms** tab in the bottom bar now shows a clean semi-auto pistol in side profile: slide, trigger guard, angled grip, rear serrations and ejection port. It uses the same outline weight, size and colors as the Home, Range and More icons, and reads clearly at 24px. The old icon looked like a squiggle.

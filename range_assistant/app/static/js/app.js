@@ -531,10 +531,10 @@ function rangeModeButton(session) {
 }
 // 1.5.2: placeholder for a firearm with no photo. Side-profile silhouettes by type.
 const GUN_SHAPES = {
-  pistol: `<path d="M3 9h28.5a1 1 0 0 1 1 1v5.6h-8.2l-3.6.3c-.4 1.9-2 3.1-4 3.1-2 0-3.4-1.3-3.6-3.2H8.2l-1.5 9.3a1.3 1.3 0 0 1-1.3 1.1H3.6a1 1 0 0 1-1-1.1l.4-15a1 1 0 0 1 1-1z"/><path d="M5 11v3.4M7 11v3.4M9 11v3.4" stroke="#1a2028" stroke-opacity=".55" stroke-width="1"/><rect x="19" y="10.4" width="5.4" height="3" rx=".5" fill="#1a2028" fill-opacity=".5"/><path d="M24.2 9v6.6" stroke="#1a2028" stroke-opacity=".45" stroke-width=".8"/>`,
-  revolver: `<path d="M2.5 10h31v3.6h-9.2v1.6h-4.6c-.4 1.7-1.9 2.8-3.7 2.8h-3.2l-2.3 7.4a1.4 1.4 0 0 1-1.3 1H6.4a1 1 0 0 1-1-1.2l1.3-7.2H5.2l-1.2-3.2H2.5z"/><circle cx="17.2" cy="13.4" r="4.6"/><path d="M16 10.4h2.4M14.2 13.4h2.4M17.8 13.4h2.4" stroke="#1a2028" stroke-opacity=".55" stroke-width=".9"/><path d="M2.5 11.8h9" stroke="#1a2028" stroke-opacity=".4" stroke-width=".7"/>`,
-  rifle: `<path d="M1.5 13.2h20.5v-1.6h3.2l2.2 1.6H36v2.4h-6.2l-1.6 2.2h-4.8l-.8 1.6h-3.2l-1.4-1.6H9.6l-2.4 4.6a1 1 0 0 1-.9.5H2.6a1 1 0 0 1-1-1.2l.6-3.9H1.5z"/><path d="M22.5 9.4h4.2v1.6h-4.2z"/><path d="M23.4 11v.8M25.8 11v.8" stroke="#1a2028" stroke-opacity=".6" stroke-width=".8"/><path d="M12.8 13.2v2.4h6.4" fill="none" stroke="#1a2028" stroke-opacity=".5" stroke-width=".8"/>`,
-  shotgun: `<path d="M1.5 12.6h27v3h-5.2l-1.4 2.2h-3.6l-1-1.2H9.8l-2.6 5.2a1 1 0 0 1-.9.5H2.7a1 1 0 0 1-1-1.2l.6-4.4H1.5z"/><path d="M28.5 13.4H36v1.6h-7.5z"/><path d="M23.3 15.6h4.4v1.8h-4.4z" fill="#1a2028" fill-opacity=".45"/><circle cx="35.4" cy="12.6" r=".6"/>`,
+  pistol: `<g transform="translate(8 0)"><path fill-rule="evenodd" d="M5.2 4.8h15.6c.45 0 .8.35.8.8v3.2c0 .45-.35.8-.8.8h-1v1.1h-3.5l-.1.8c-.15 1.9-1.55 3-3.4 3h-2.05l-1.95 5.1a1 1 0 0 1-.95.65H4.3a.9.9 0 0 1-.85-1.2L5.3 13.1c.15-.4.05-.8-.2-1.15l-.7-1.05H3.3a.8.8 0 0 1-.8-.8V5.6c0-.45.35-.8.8-.8zM11.4 10.7h2.6c.7 0 1.15.5 1.15 1.15v.2c0 .8-.6 1.35-1.35 1.35h-1.15c-1.05 0-1.8-.8-1.8-1.75v-.4c0-.3.25-.55.55-.55z"/><path d="M12.35 11.3c.05.9.5 1.3 1.1 1.35" fill="none" stroke="currentColor" stroke-width=".9" stroke-linecap="round"/><path d="M16.6 9.3h3.2v.55h-3.2z" fill="currentColor" opacity=".0"/></g>`,
+  revolver: `<g transform="translate(8 0)"><path fill-rule="evenodd" d="M2.4 6.2h19.9c.4 0 .7.3.7.7v2.6c0 .4-.3.7-.7.7h-5.6l-.3 1.1c-.5 1.8-1.9 2.7-3.6 2.7h-.9l-2 5.3a1 1 0 0 1-.95.65H5.1a.85.85 0 0 1-.8-1.1l1.5-5.6c-.9-.3-1.5-1-1.7-2H2.4a.6.6 0 0 1-.6-.6V6.8c0-.35.25-.6.6-.6zM12.2 14h1.6c.55 0 .95.42.95.95v.1c0 .65-.5 1.1-1.1 1.1h-.55c-.8 0-1.4-.6-1.4-1.35v-.3c0-.28.22-.5.5-.5z"/><circle cx="9.6" cy="9.6" r="3.3"/><path d="M8.6 7.4h2M7.2 9.6h2M9.9 9.6h2M8.6 11.8h2" stroke="#161b22" stroke-opacity=".6" stroke-width=".8" stroke-linecap="round"/><path d="M14.4 6.2v4" stroke="#161b22" stroke-opacity=".5" stroke-width=".7"/></g>`,
+  rifle: `<path d="M0.8 11.4h2.4v-1h1.6v1h12l1.6-1.2h4.6l1.2 1.2h8.2l4.2 5.4c.4.5.1 1.2-.6 1.2h-2.6l-4-3.6h-5.2l-1.2 3.2a.8.8 0 0 1-.75.5h-2a.7.7 0 0 1-.68-.9l.6-2.75h-3.2l-1.1-1.45h-4.2l-.5.75h-2.2l-3.2 3.1a1 1 0 0 1-.7.28H1.4a.8.8 0 0 1-.8-.95l.7-4.1H0.8a.5.5 0 0 1-.5-.5v-1.25c0-.28.22-.5.5-.5z"/><path d="M16.6 6.9h6.6c.55 0 1 .45 1 1v1.1c0 .55-.45 1-1 1h-6.6c-.55 0-1-.45-1-1V7.9c0-.55.45-1 1-1z"/><path d="M17.4 10h1.2v1.3h-1.2zM21.2 10h1.2v1.3h-1.2z"/><path d="M15.6 7.6h1v1.6h-1zM23.2 7.6h1v1.6h-1z" opacity=".85"/>`,
+  shotgun: `<path d="M0.6 10.4h25.2l1.2-1h1.8l.6 1h5.2l4.4 5.6c.35.5 0 1.2-.65 1.2h-2.7l-4.1-3.6h-5.2l-1.5 2.3h-3.2l-.9-1.2h-4.5v-2.3H0.6a.5.5 0 0 1-.5-.5v-1.55c0-.28.22-.5.5-.5z"/><path d="M0.6 12.6h13.6" stroke="currentColor" stroke-width="1.3"/><rect x="14.6" y="12.2" width="6.6" height="2.9" rx=".8"/><path d="M16 12.4v2.5M17.3 12.4v2.5M18.6 12.4v2.5M19.9 12.4v2.5" stroke="#161b22" stroke-opacity=".65" stroke-width=".6"/><path d="M26.4 10.4v2.9" stroke="#161b22" stroke-opacity=".45" stroke-width=".6"/>`,
 };
 function gunShapeKind(gun) {
   const t = `${(gun && (gun.firearm_type || gun.type_hint)) || ""} ${(gun && gun.make) || ""} ${(gun && gun.model) || ""}`.toLowerCase();
@@ -545,7 +545,7 @@ function gunShapeKind(gun) {
 }
 function gunPlaceholder(gun, extra = "") {
   const kind = gunShapeKind(gun || {});
-  return `<div class="ph gun-ph ${extra}" aria-hidden="true"><svg viewBox="0 0 38 30" fill="currentColor">${GUN_SHAPES[kind]}</svg></div>`;
+  return `<div class="ph gun-ph ${extra}" aria-hidden="true"><svg viewBox="0 0 40 24" fill="currentColor">${GUN_SHAPES[kind]}</svg></div>`;
 }
 function gunCard(gun) {
   const name = `${gun.make} ${gun.model}`.trim() || "Firearm";
