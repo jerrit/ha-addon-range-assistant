@@ -389,6 +389,7 @@ function route() {
     [/^#\/session$/, "session", "range"],
     [/^#\/range\/new$/, "range-form", null],
     [/^#\/range\/(\d+)\/edit$/, "range-form", "range"],
+    [/^#\/range\/(\d+)\/share$/, "share", "range"],
     [/^#\/range\/(\d+)$/, "range-detail", "range"],
     [/^#\/range$/, "range", "range"],
     [/^#\/more\/locations$/, "locations", "more"],
@@ -425,7 +426,9 @@ async function render() {
   pageData = { suggest: pageData.suggest };
   flushDraft = null;
   try {
-    document.body.classList.toggle("range-mode", current.name === "session" || current.name === "session-start" || (current.name === "range-detail" && /[?&]done\b/.test(location.hash)));
+    document.body.classList.toggle("range-mode", current.name === "session" || current.name === "session-start" || (current.name === "range-detail" && /[?&]done\b/.test(location.hash)) || current.name === "share");
+    const viewer = document.getElementById("share-viewer");
+    if (viewer) viewer.remove();
     ensureSvgDefs();
     if (current.name === "home") await renderHome(alive);
     else if (current.name === "firearms") await renderFirearms(alive);
@@ -433,6 +436,7 @@ async function render() {
     else if (current.name === "firearm-form") await renderFirearmForm(current.id, alive);
     else if (current.name === "range") await renderRange(alive);
     else if (current.name === "range-detail") await renderRangeDetail(current.id, alive);
+    else if (current.name === "share") await renderShare(current.id, alive);
     else if (current.name === "range-form") await renderRangeForm(current.id, alive);
     else if (current.name === "more") await renderMore(alive);
     else if (current.name === "locations") await renderLocations(alive);
@@ -1139,6 +1143,7 @@ async function renderRangeDetail(id, alive) {
       ${day.photos.map((photo) => `<button type="button" data-action="zoom" data-url="${esc(u(photo.url))}"><img alt="${esc(photo.caption || "Target")}" src="${esc(u(photo.thumb_url))}"></button>`).join("")}
     </div>
     <button class="ghost" type="button" data-action="add-target">Add target photo</button>
+    <button class="primary" type="button" data-href="#/range/${id}/share">Share range day</button>
     <button class="danger" type="button" data-action="delete-day">Delete range day</button>
   `;
   }
@@ -1217,6 +1222,7 @@ function summaryView(day, malfTotal) {
       <textarea name="notes" aria-label="Notes" placeholder="How did it go? Groups, drills, what to work on.">${esc(day.notes || "")}</textarea>
       <button class="ghost" type="submit">Save notes</button>
     </form>
+    <button class="share-btn" type="button" data-href="#/range/${day.id}/share">Share range day</button>
     <div class="sum-actions">
       <button class="primary" type="button" data-href="#/">Done</button>
       <button class="ghost" type="button" data-href="#/range/${day.id}">Edit counts</button>
@@ -2506,7 +2512,7 @@ async function renderSession(alive) {
       }
     });
   };
-  actions["mag"] = (button) => tap(button, { delta: Number(button.dataset.n) }, `+${button.dataset.n}`);
+  actions["mag"] = (button) => tap(button, { delta: Number(button.dataset.n), source: "mag" }, `+${button.dataset.n}`);
   actions["quick"] = (button) => {
     const n = Number(button.dataset.n);
     tap(button, { delta: n }, `${n > 0 ? "+" : "−"}${Math.abs(n)}`);
@@ -2965,3 +2971,413 @@ function start() {
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
 else start();
+
+// --- Share range day (1.3.2) ------------------------------------------------
+// Everything renders client-side on a <canvas>: no server round trip, and a
+// canvas export carries no EXIF (no GPS, no camera serial). Serial numbers,
+// values, and license details are never drawn; the range name is off by default.
+const SHARE_SIZES = { "1:1": [1080, 1080], "4:5": [1080, 1350], "9:16": [1080, 1920] };
+const SHARE_TEMPLATES = { bar: "Bottom bar", corner: "Corner", big: "Big count" };
+const SHARE_TOGGLES = [
+  ["date", "Date", true], ["place", "Range name", false], ["total", "Total rounds", true],
+  ["guns", "Rounds per gun", true], ["counts", "Mags · malfunctions", true], ["notes", "Notes line", false], ["logo", "Logo", true],
+];
+let share = null;
+let shareLogo = null;
+
+function shareFont(weight, size, condensed) {
+  return `${weight} ${size}px ${condensed ? '"Roboto Condensed", "Arial Narrow", ' : ""}system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+}
+function spaced(ctx, px) { if ("letterSpacing" in ctx) ctx.letterSpacing = `${px}px`; }
+function fitText(ctx, text, max) {
+  if (ctx.measureText(text).width <= max) return text;
+  let out = text;
+  while (out.length > 1 && ctx.measureText(out + "…").width > max) out = out.slice(0, -1);
+  return out + "…";
+}
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.decoding = "async";
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Couldn't load that photo"));
+    img.src = src;
+  });
+}
+function shareDateText(day) {
+  const d = new Date((day.shot_date || "") + "T12:00:00");
+  return Number.isNaN(d.getTime()) ? (day.shot_date || "") : d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+function shareCountsText(day) {
+  const parts = [];
+  const guns = day.guns.length;
+  parts.push(`${guns} gun${guns === 1 ? "" : "s"}`);
+  if (day.total_mags) parts.push(`${day.total_mags} mag${day.total_mags === 1 ? "" : "s"}`);
+  const m = day.total_malfunctions || 0;
+  parts.push(m ? `${m} malfunction${m === 1 ? "" : "s"}` : "zero malfunctions");
+  return parts.join(" · ");
+}
+
+function drawPhoto(ctx, W, H) {
+  const img = share.image;
+  if (!img) {
+    const g = ctx.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, "#22272e"); g.addColorStop(1, "#0f1215");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = "rgba(255,255,255,0.035)"; ctx.lineWidth = 2;
+    for (let x = -H; x < W; x += 36) { ctx.beginPath(); ctx.moveTo(x, H); ctx.lineTo(x + H, 0); ctx.stroke(); }
+    return;
+  }
+  const cover = Math.max(W / img.naturalWidth, H / img.naturalHeight) * share.zoom;
+  const dw = img.naturalWidth * cover;
+  const dh = img.naturalHeight * cover;
+  const maxX = Math.max(0, (dw - W) / 2);
+  const maxY = Math.max(0, (dh - H) / 2);
+  share.offX = Math.max(-maxX, Math.min(maxX, share.offX));
+  share.offY = Math.max(-maxY, Math.min(maxY, share.offY));
+  ctx.drawImage(img, (W - dw) / 2 + share.offX, (H - dh) / 2 + share.offY, dw, dh);
+}
+
+function drawLogo(ctx, x, y, size, align) {
+  ctx.save();
+  ctx.globalAlpha = 0.9;
+  ctx.font = shareFont(800, size * 0.42, false);
+  spaced(ctx, size * 0.06);
+  const label = "RANGE ASSISTANT";
+  const tw = ctx.measureText(label).width;
+  const total = size + 12 + tw;
+  const x0 = align === "right" ? x - total : x;
+  if (shareLogo) ctx.drawImage(shareLogo, x0, y - size, size, size);
+  ctx.fillStyle = "rgba(255,255,255,0.82)";
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  ctx.fillText(label, x0 + size + 12, y - size / 2);
+  ctx.restore();
+}
+
+function gunLines(day) {
+  return day.guns.filter((g) => g.rounds > 0).map((g) => [`${g.make} ${g.model}`.trim(), g.rounds]);
+}
+
+function drawBar(ctx, W, H, day, t) {
+  const pad = 64;
+  const lines = t.guns ? gunLines(day).slice(0, 5) : [];
+  const blockH = 120 + (t.total ? 150 : 0) + lines.length * 58 + (t.counts ? 56 : 0) + (t.notes && day.notes ? 56 : 0) + (t.logo ? 70 : 0);
+  const top = Math.max(H * 0.25, H - blockH - pad * 1.4);
+  const g = ctx.createLinearGradient(0, top - 240, 0, H);
+  g.addColorStop(0, "rgba(10,12,15,0)"); g.addColorStop(0.22, "rgba(10,12,15,0.72)"); g.addColorStop(0.45, "rgba(10,12,15,0.86)"); g.addColorStop(1, "rgba(10,12,15,0.95)");
+  ctx.fillStyle = g; ctx.fillRect(0, top - 240, W, H - top + 240);
+  let y = top;
+  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  const eyebrow = ["RANGE DAY", t.date ? shareDateText(day).toUpperCase() : "", t.place && day.location ? day.location.toUpperCase() : ""].filter(Boolean).join("  ·  ");
+  ctx.fillStyle = "#e5483b"; ctx.fillRect(pad, y - 22, 14, 14);
+  ctx.font = shareFont(800, 28, false); spaced(ctx, 4); ctx.fillStyle = "#aeb7c2";
+  ctx.fillText(fitText(ctx, eyebrow, W - pad * 2 - 30), pad + 28, y - 8);
+  y += 30;
+  if (t.total) {
+    ctx.font = shareFont(800, 168, true); spaced(ctx, -3); ctx.fillStyle = "#ffffff";
+    const n = num(day.total_rounds);
+    ctx.fillText(n, pad - 6, y + 138);
+    const nw = ctx.measureText(n).width;
+    ctx.font = shareFont(800, 34, false); spaced(ctx, 6); ctx.fillStyle = "#aeb7c2";
+    ctx.fillText("ROUNDS", pad + nw + 18, y + 136);
+    y += 170;
+  }
+  ctx.strokeStyle = "rgba(255,255,255,0.14)"; ctx.lineWidth = 2;
+  if (lines.length) { ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke(); y += 12; }
+  lines.forEach(([name, rounds]) => {
+    y += 50;
+    ctx.font = shareFont(600, 38, false); spaced(ctx, 0); ctx.fillStyle = "#e8ebef";
+    ctx.fillText(fitText(ctx, name, W - pad * 2 - 180), pad, y);
+    ctx.font = shareFont(800, 44, true); ctx.textAlign = "right"; ctx.fillStyle = "#ffffff";
+    ctx.fillText(num(rounds), W - pad, y); ctx.textAlign = "left";
+    y += 8;
+  });
+  if (t.counts) { y += 52; ctx.font = shareFont(700, 30, false); spaced(ctx, 3); ctx.fillStyle = "#f0b545"; ctx.fillText(shareCountsText(day).toUpperCase(), pad, y); }
+  if (t.notes && day.notes) { y += 54; ctx.font = `italic ${shareFont(500, 34, false)}`; spaced(ctx, 0); ctx.fillStyle = "#d7dde5"; ctx.fillText(fitText(ctx, `“${day.notes.split("\n")[0]}”`, W - pad * 2), pad, y); }
+  if (t.logo) drawLogo(ctx, W - pad, H - pad + 14, 46, "right");
+}
+
+function drawCorner(ctx, W, H, day, t) {
+  const pad = 56;
+  const lines = t.guns ? gunLines(day).slice(0, 4) : [];
+  const bw = Math.min(620, W - pad * 2);
+  const bh = 70 + (t.date || t.place ? 52 : 0) + (t.total ? 150 : 0) + lines.length * 52 + (t.counts ? 56 : 0) + (t.notes && day.notes ? 52 : 0);
+  const x = pad;
+  const y = pad;
+  ctx.save();
+  ctx.fillStyle = "rgba(20,23,28,0.86)";
+  ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.lineWidth = 2;
+  ctx.beginPath(); (ctx.roundRect ? ctx.roundRect(x, y, bw, bh, 14) : ctx.rect(x, y, bw, bh)); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#e5483b"; ctx.fillRect(x, y + 24, 6, 40);
+  ctx.restore();
+  let cy = y + 58;
+  ctx.textAlign = "left";
+  ctx.font = shareFont(800, 28, false); spaced(ctx, 5); ctx.fillStyle = "#e8ebef";
+  ctx.fillText("RANGE DAY", x + 32, cy);
+  if (t.date || t.place) {
+    cy += 48;
+    ctx.font = shareFont(600, 30, false); spaced(ctx, 1); ctx.fillStyle = "#aeb7c2";
+    ctx.fillText(fitText(ctx, [t.date ? shareDateText(day) : "", t.place ? day.location || "" : ""].filter(Boolean).join(" · "), bw - 64), x + 32, cy);
+  }
+  if (t.total) {
+    cy += 140;
+    ctx.font = shareFont(800, 132, true); spaced(ctx, -2); ctx.fillStyle = "#fff";
+    const n = num(day.total_rounds);
+    ctx.fillText(n, x + 28, cy);
+    const nw = ctx.measureText(n).width;
+    ctx.font = shareFont(800, 28, false); spaced(ctx, 5); ctx.fillStyle = "#aeb7c2";
+    ctx.fillText("ROUNDS", x + 28 + nw + 16, cy - 6);
+  }
+  lines.forEach(([name, rounds]) => {
+    cy += 52;
+    ctx.font = shareFont(600, 32, false); spaced(ctx, 0); ctx.fillStyle = "#e8ebef";
+    ctx.fillText(fitText(ctx, name, bw - 200), x + 32, cy);
+    ctx.font = shareFont(800, 36, true); ctx.textAlign = "right"; ctx.fillText(num(rounds), x + bw - 32, cy); ctx.textAlign = "left";
+  });
+  if (t.counts) { cy += 54; ctx.font = shareFont(700, 26, false); spaced(ctx, 3); ctx.fillStyle = "#f0b545"; ctx.fillText(fitText(ctx, shareCountsText(day).toUpperCase(), bw - 64), x + 32, cy); }
+  if (t.notes && day.notes) { cy += 50; ctx.font = `italic ${shareFont(500, 28, false)}`; spaced(ctx, 0); ctx.fillStyle = "#d7dde5"; ctx.fillText(fitText(ctx, `“${day.notes.split("\n")[0]}”`, bw - 64), x + 32, cy); }
+  if (t.logo) drawLogo(ctx, W - pad, H - pad + 10, 44, "right");
+}
+
+function drawBig(ctx, W, H, day, t) {
+  const g = ctx.createRadialGradient(W / 2, H * 0.62, W * 0.1, W / 2, H * 0.62, Math.max(W, H) * 0.75);
+  g.addColorStop(0, "rgba(10,12,15,0.55)"); g.addColorStop(1, "rgba(10,12,15,0.88)");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = "center";
+  const head = [t.date ? shareDateText(day).toUpperCase() : "", t.place && day.location ? day.location.toUpperCase() : ""].filter(Boolean).join("  ·  ");
+  ctx.font = shareFont(800, 30, false); spaced(ctx, 6); ctx.fillStyle = "#aeb7c2";
+  if (head) ctx.fillText(fitText(ctx, head, W - 120), W / 2, 110);
+  const mid = H * 0.56;
+  if (t.total) {
+    const n = num(day.total_rounds);
+    let size = Math.min(W * 0.5, 460);
+    ctx.font = shareFont(800, size, true); spaced(ctx, -6);
+    while (ctx.measureText(n).width > W - 120 && size > 120) { size -= 10; ctx.font = shareFont(800, size, true); }
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(n, W / 2, mid);
+    ctx.font = shareFont(800, 40, false); spaced(ctx, 16); ctx.fillStyle = "#e5483b";
+    ctx.fillText("ROUNDS DOWNRANGE", W / 2, mid + 76);
+  }
+  let y = mid + 160;
+  if (t.guns) {
+    const text = gunLines(day).slice(0, 4).map(([name, r]) => `${name} ${num(r)}`).join("   ·   ");
+    ctx.font = shareFont(600, 34, false); spaced(ctx, 0); ctx.fillStyle = "#e8ebef";
+    ctx.fillText(fitText(ctx, text, W - 120), W / 2, y); y += 60;
+  }
+  if (t.counts) { ctx.font = shareFont(700, 28, false); spaced(ctx, 4); ctx.fillStyle = "#f0b545"; ctx.fillText(shareCountsText(day).toUpperCase(), W / 2, y); y += 56; }
+  if (t.notes && day.notes) { ctx.font = `italic ${shareFont(500, 32, false)}`; spaced(ctx, 0); ctx.fillStyle = "#d7dde5"; ctx.fillText(fitText(ctx, `“${day.notes.split("\n")[0]}”`, W - 140), W / 2, y); }
+  ctx.textAlign = "left";
+  if (t.logo) drawLogo(ctx, W / 2 + 190, H - 64, 44, "right");
+}
+
+function paintShare() {
+  const canvas = document.getElementById("share-canvas");
+  if (!canvas || !share) return;
+  const [W, H] = SHARE_SIZES[share.aspect];
+  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+  const ctx = canvas.getContext("2d");
+  ctx.save();
+  ctx.clearRect(0, 0, W, H);
+  drawPhoto(ctx, W, H);
+  const t = share.toggles;
+  if (share.template === "corner") drawCorner(ctx, W, H, share.day, t);
+  else if (share.template === "big") drawBig(ctx, W, H, share.day, t);
+  else drawBar(ctx, W, H, share.day, t);
+  ctx.restore();
+}
+
+function shareSourceTiles() {
+  const tiles = share.sources.map((src, i) => `<button type="button" class="share-src${share.sourceIndex === i ? " on" : ""}" data-action="share-src" data-i="${i}" aria-label="${esc(src.label)}"><img alt="" src="${esc(u(src.thumb))}"><span>${esc(src.kind)}</span></button>`).join("");
+  return `${tiles}
+    <button type="button" class="share-src add${share.sourceIndex === "upload" ? " on" : ""}" data-action="share-upload"><b>＋</b><span>Photo</span></button>
+    <input id="share-file" type="file" accept="image/*" hidden>
+    <button type="button" class="share-src plain${share.sourceIndex === null ? " on" : ""}" data-action="share-src" data-i="none"><b>▦</b><span>No photo</span></button>`;
+}
+
+async function renderShare(id, alive) {
+  bar({ title: "Share range day", tab: "range", back: `#/range/${id}` });
+  const day = await api("api/range-days/" + id);
+  if (!alive()) return;
+  // Photo sources: this day's target photos, then each gun's gallery photos.
+  // Serial and receipt photos are never offered.
+  const sources = day.photos.map((p) => ({ url: p.url, thumb: p.thumb_url, kind: "Target", label: "Target photo" }));
+  const guns = await Promise.all(day.guns.map((g) => api("api/firearms/" + g.firearm_id).catch(() => null)));
+  if (!alive()) return;
+  guns.filter(Boolean).forEach((gun) => ((gun.photos && gun.photos.gallery) || []).forEach((p) => sources.push({ url: p.url, thumb: p.thumb_url, kind: gun.model || "Gun", label: `${gun.make} ${gun.model} photo` })));
+  share = {
+    day, sources, aspect: "4:5", template: "bar", zoom: 1, offX: 0, offY: 0, image: null, sourceIndex: null,
+    toggles: Object.fromEntries(SHARE_TOGGLES.map(([key, , on]) => [key, on])),
+    blob: null, saved: false,
+  };
+  if (!shareLogo) loadImage(u("static/logo-mark.png")).then((img) => { shareLogo = img; paintShare(); }).catch(() => {});
+  main.innerHTML = `
+    <div class="share-stage"><canvas id="share-canvas" aria-label="Share image preview"></canvas></div>
+    <p class="share-hint">Drag to move the photo. Pinch or use the slider to zoom.</p>
+    <input type="range" id="share-zoom" min="1" max="3" step="0.01" value="1" aria-label="Zoom">
+    <p class="sum-label">Photo</p>
+    <div class="share-sources" id="share-sources">${shareSourceTiles()}</div>
+    <p class="sum-label">Style</p>
+    <div class="seg-row share-seg">${Object.entries(SHARE_TEMPLATES).map(([key, label]) => `<button type="button" class="seg${key === share.template ? " on" : ""}" data-action="share-template" data-key="${key}">${label}</button>`).join("")}</div>
+    <div class="seg-row share-seg">${Object.keys(SHARE_SIZES).map((key) => `<button type="button" class="seg${key === share.aspect ? " on" : ""}" data-action="share-aspect" data-key="${key}">${key === "9:16" ? "9:16 story" : key}</button>`).join("")}</div>
+    <p class="sum-label">Show</p>
+    <div class="share-toggles">${SHARE_TOGGLES.map(([key, label]) => `<label class="share-toggle"><input type="checkbox" data-toggle="${key}"${share.toggles[key] ? " checked" : ""}> <span>${label}</span></label>`).join("")}</div>
+    <p class="small muted">Serial numbers, values, and license details are never included. The image is made on this phone and carries no location data.</p>
+    <div class="share-actions" id="share-actions">
+      <button class="primary" type="button" data-action="share-go" id="share-go">Share</button>
+      <button class="ghost" type="button" data-action="share-save">Save image</button>
+      <button class="ghost" type="button" data-action="share-open">Open full-screen</button>
+      <button class="ghost" type="button" data-action="share-keep">Add to this range day's photos</button>
+    </div>
+  `;
+  // Default photo: the first target photo, else the first gun photo.
+  if (sources.length) await pickShareSource(0);
+  paintShare();
+  bindShareGestures();
+  document.getElementById("share-zoom").oninput = (event) => { share.zoom = Number(event.target.value); share.blob = null; paintShare(); };
+  main.querySelectorAll("[data-toggle]").forEach((box) => { box.onchange = () => { share.toggles[box.dataset.toggle] = box.checked; share.blob = null; paintShare(); }; });
+  const fileInput = document.getElementById("share-file");
+  fileInput.onchange = async (event) => {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    try {
+      share.image = await loadImage(url);
+      share.sourceIndex = "upload"; share.zoom = 1; share.offX = 0; share.offY = 0; share.blob = null;
+      document.getElementById("share-zoom").value = "1";
+      document.getElementById("share-sources").innerHTML = shareSourceTiles();
+      paintShare();
+    } catch (error) { toast(error.message); }
+  };
+  actions["share-upload"] = () => fileInput.click();
+  actions["share-src"] = async (button) => { await pickShareSource(button.dataset.i === "none" ? null : Number(button.dataset.i)); paintShare(); };
+  actions["share-template"] = (button) => { share.template = button.dataset.key; share.blob = null; segOn(button); paintShare(); };
+  actions["share-aspect"] = (button) => { share.aspect = button.dataset.key; share.blob = null; segOn(button); paintShare(); };
+  actions["share-go"] = () => shareOut("share");
+  actions["share-save"] = () => shareOut("save");
+  actions["share-open"] = () => shareOut("open");
+  actions["share-keep"] = () => shareOut("keep");
+  if (!canShareFiles()) {
+    const go = document.getElementById("share-go");
+    go.textContent = "Save image";
+    go.dataset.action = "share-save";
+    main.querySelector('.share-actions [data-action="share-save"]:not(#share-go)').remove();
+  }
+}
+function segOn(button) {
+  button.parentElement.querySelectorAll(".seg").forEach((b) => b.classList.toggle("on", b === button));
+}
+async function pickShareSource(index) {
+  share.blob = null; share.zoom = 1; share.offX = 0; share.offY = 0;
+  const zoom = document.getElementById("share-zoom");
+  if (zoom) zoom.value = "1";
+  if (index === null) { share.image = null; share.sourceIndex = null; }
+  else {
+    try { share.image = await loadImage(u(share.sources[index].url)); share.sourceIndex = index; }
+    catch (error) { toast(error.message); }
+  }
+  const host = document.getElementById("share-sources");
+  if (host) host.innerHTML = shareSourceTiles();
+}
+function bindShareGestures() {
+  const canvas = document.getElementById("share-canvas");
+  const pts = new Map();
+  let start = null;
+  const scale = () => canvas.width / canvas.getBoundingClientRect().width;
+  canvas.style.touchAction = "none";
+  canvas.addEventListener("pointerdown", (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    start = { pts: new Map([...pts].map(([k, v]) => [k, { ...v }])), offX: share.offX, offY: share.offY, zoom: share.zoom };
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!pts.has(e.pointerId) || !start || !share.image) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const k = scale();
+    const now = [...pts.values()];
+    const was = [...start.pts.values()];
+    if (now.length >= 2 && was.length >= 2) {
+      const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+      share.zoom = Math.max(1, Math.min(3, start.zoom * (d(now[0], now[1]) / Math.max(1, d(was[0], was[1])))));
+      document.getElementById("share-zoom").value = String(share.zoom);
+    } else {
+      const p0 = start.pts.get(e.pointerId);
+      if (!p0) return;
+      share.offX = start.offX + (e.clientX - p0.x) * k;
+      share.offY = start.offY + (e.clientY - p0.y) * k;
+    }
+    share.blob = null;
+    paintShare();
+  });
+  const end = (e) => { pts.delete(e.pointerId); start = pts.size ? { pts: new Map([...pts].map(([k, v]) => [k, { ...v }])), offX: share.offX, offY: share.offY, zoom: share.zoom } : null; };
+  canvas.addEventListener("pointerup", end);
+  canvas.addEventListener("pointercancel", end);
+  canvas.addEventListener("wheel", (e) => { if (!share.image) return; e.preventDefault(); share.zoom = Math.max(1, Math.min(3, share.zoom * (e.deltaY < 0 ? 1.06 : 0.94))); document.getElementById("share-zoom").value = String(share.zoom); share.blob = null; paintShare(); }, { passive: false });
+}
+function canShareFiles() {
+  try {
+    const probe = new File([new Uint8Array([0])], "probe.jpg", { type: "image/jpeg" });
+    return !!(navigator.canShare && navigator.share && navigator.canShare({ files: [probe] }));
+  } catch (error) { return false; }
+}
+function shareFileName() {
+  return `range-day-${share.day.shot_date || share.day.id}.jpg`;
+}
+async function shareBlob() {
+  if (share.blob) return share.blob;
+  paintShare();
+  const canvas = document.getElementById("share-canvas");
+  share.blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+  return share.blob;
+}
+async function shareOut(mode) {
+  let blob;
+  try { blob = await shareBlob(); } catch (error) { blob = null; }
+  if (!blob) {
+    // A photo from another origin can taint the canvas; ours are same-origin, but stay safe.
+    toast("Couldn't make the image. Try another photo.");
+    return;
+  }
+  const file = new File([blob], shareFileName(), { type: "image/jpeg" });
+  if (mode === "share") {
+    if (canShareFiles()) {
+      try { await navigator.share({ files: [file], title: "Range day" }); return; }
+      catch (error) { if (error && error.name === "AbortError") return; }
+    }
+    mode = "save";
+  }
+  if (mode === "keep") {
+    try {
+      await upload(`api/range-days/${share.day.id}/photos`, file, { caption: "Share card" });
+      toast("Added to the range day's photos");
+    } catch (error) { toast(error.message); }
+    return;
+  }
+  if (mode === "save") {
+    try {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = shareFileName(); a.rel = "noopener";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      toast("Saved. If nothing downloaded, use Open full-screen and long-press the image.");
+    } catch (error) { mode = "open"; }
+    if (mode === "save") return;
+  }
+  openShareViewer(blob);
+}
+function openShareViewer(blob) {
+  // Last-resort path for webviews without Web Share or downloads (the HA
+  // companion app): a plain full-screen <img> the user can long-press to save.
+  const reader = new FileReader();
+  reader.onload = () => {
+    const view = document.createElement("div");
+    view.className = "share-viewer";
+    view.id = "share-viewer";
+    view.innerHTML = `<img alt="Range day image" src="${reader.result}"><p>Long-press the image to save or share it.</p><button type="button" class="ghost" id="share-viewer-close">Close</button>`;
+    document.body.appendChild(view);
+    document.getElementById("share-viewer-close").onclick = () => view.remove();
+  };
+  reader.readAsDataURL(blob);
+}

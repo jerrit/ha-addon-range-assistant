@@ -412,7 +412,9 @@ def add_tap(conn: sqlite3.Connection, session_id: int, data: dict) -> dict:
         ).fetchone()[0]
         if current + delta < 0:
             raise BadInput("Rounds can't go below zero")
-        values = (session_id, firearm_id, "rounds", delta, "", "", now)
+        # A full-magazine tap is marked so a range day can say "6 mags".
+        source = "source:mag" if data.get("source") == "mag" and delta > 0 else ""
+        values = (session_id, firearm_id, "rounds", delta, "", source, now)
     elif kind == "malfunction":
         mtype = data.get("type") or "other"
         if mtype not in MALFUNCTION_TYPES:

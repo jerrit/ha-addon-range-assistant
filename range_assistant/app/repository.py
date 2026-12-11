@@ -1079,6 +1079,14 @@ def _range_day_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
     ).fetchone()
     for item in gun_rows:
         item["lifetime_rounds"] = round_stats(conn, item["firearm_id"])["lifetime_rounds"]
+        item["mags"] = (
+            conn.execute(
+                "SELECT COUNT(*) FROM range_session_taps WHERE session_id = ? AND firearm_id = ? AND kind = 'rounds' AND notes = 'source:mag'",
+                (session_row["id"], item["firearm_id"]),
+            ).fetchone()[0]
+            if session_row
+            else None
+        )
     return {
         "id": row["id"],
         "shot_date": row["shot_date"],
@@ -1095,6 +1103,7 @@ def _range_day_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
         "total_malfunctions": sum(len(gun["malfunctions"]) for gun in gun_rows),
         "photos": photos,
         "session": dict(session_row) if session_row else None,
+        "total_mags": sum(gun["mags"] or 0 for gun in gun_rows) if session_row else None,
     }
 
 

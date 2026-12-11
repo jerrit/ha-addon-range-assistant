@@ -20,6 +20,10 @@ Built for a phone in the Home Assistant companion app. These use demo data, not 
     <td align="center"><img src="docs/screenshots/home-light.png" alt="Home screen with round stats and a Needs attention list" width="240"><br><sub>Home with Needs attention</sub></td>
   </tr>
   <tr>
+    <td align="center"><img src="docs/screenshots/share-editor.png" alt="Share editor with photo picker, styles, sizes and stat toggles" width="240"><br><sub>Share a range day</sub></td>
+    <td align="center"><img src="docs/screenshots/share-card.png" alt="Generated share image: rounds per gun over a target photo" width="240"><br><sub>Share image (4:5)</sub></td>
+  </tr>
+  <tr>
     <td align="center"><img src="docs/screenshots/home-dark.png" alt="Home screen, dark mode" width="240"><br><sub>Home (dark mode)</sub></td>
     <td align="center"><img src="docs/screenshots/firearm-detail.png" alt="Firearm detail with lifetime rounds, Adjust count, serials and magazines" width="240"><br><sub>Firearm detail</sub></td>
   </tr>

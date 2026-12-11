@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.2
+
+- **Share range day**: a Share button on every range day and on the Cease fire summary opens a share editor. Pick a target photo, one of the guns' photos, a new photo (camera or library), or no photo; drag and pinch (or use the slider) to frame it.
+- Three styles in the graphite look (bottom bar, corner block, big count) and three sizes: 1:1, 4:5, and 9:16 story. Toggle each line: date, range name, total rounds, rounds per gun, mags and malfunctions, a notes line, and the logo.
+- Privacy: serial numbers, values, and license details are never drawn, and only gallery photos are offered (never serial or receipt photos). The range name is off until you turn it on. The image is drawn on your phone, so it carries no EXIF or location data.
+- Output: the phone's share sheet when the browser supports sharing files; otherwise **Save image**, and **Open full-screen** to long-press and save (for the Home Assistant app's web view). You can also add the image to the range day's photos.
+- Range Mode now records which taps were full-magazine buttons, so a range day can say "7 mags".
+
 ## 1.3.1
 
 - **Equal mag tiles**: every magazine tile and quick button in a row is exactly the same size, with the icon in a fixed, bottom-aligned area and the label on a fixed baseline. Labels like "Extended" or "+2" sit in a small corner tag instead of changing the tile height. Measured in a headless browser: identical top and height, widths within 0.02 px.
