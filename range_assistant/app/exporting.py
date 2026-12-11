@@ -187,6 +187,12 @@ def validate_backup(manifest: dict, data: dict, files: dict[str, bytes]) -> None
 
         if row["firearm_id"] not in ids["firearms"] or not isinstance(row["body"], str):
             raise BadInput("A firearm note is invalid")
+    for row in data["parts"]:
+        if row["firearm_id"] not in ids["firearms"] or not isinstance(row["name"], str):
+            raise BadInput("A part is invalid")
+    for row in data["part_installs"]:
+        if row["part_id"] not in ids["parts"] or not _is_int(row["installed_at_rounds"]) or row["installed_at_rounds"] < 0:
+            raise BadInput("A part history entry is invalid")
     for row in data["magazines"]:
         if row["firearm_id"] not in ids["firearms"] or not _is_int(row["capacity"]) or row["capacity"] < 1:
             raise BadInput("A magazine is invalid")

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0
+
+- **Maintenance**: edit or delete cleanings (rounds since cleaning are recounted). Cleaning intervals by days as well as rounds; due when either is reached, with the reason shown.
+- **Parts** with round-count replacement intervals (recoil spring every 5,000, and so on), counted on lifetime rounds including rounds before tracking and adjustments. Replacing a part keeps its history and how long each one lasted; history entries can be edited. Parts past their interval show in Needs attention.
+- **Weather autofill**: set the new `weather_entity` option to a Home Assistant weather entity. Range days for today, and Range Mode sessions when you end them, get the current conditions if the weather field is empty; the range day form has **Fill from Home Assistant**. Read through the Supervisor's Home Assistant API (the add-on now asks for `homeassistant_api`). If anything fails, the range day saves without weather.
+- **Range nudge**: new `sensor.ra_range_nudge` with a ready-to-send message and attributes, plus a documented zone automation in DOCS that offers Range Mode when you arrive at the range. Only counts and make/model are published, never where a gun is stored.
+- Database schema 7 adds the days interval and the parts tables (backup first). Backups include parts and their history; older zips still restore.
+
 ## 1.3.3
 
 - Share images: the photo now shows through in the Big count style (lighter overlay, darker only at the top and bottom), and every style fills the frame with the photo.

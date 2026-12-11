@@ -14,7 +14,7 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-APP_VERSION = "1.3.3"
+APP_VERSION = "1.4.0"
 
 
 @dataclass
@@ -31,6 +31,7 @@ class Settings:
     mqtt_password: str
     mqtt_discovery_prefix: str
     expiration_warning_days: int
+    weather_entity: str = ""
     version: str = APP_VERSION
 
     def ensure_dirs(self) -> None:
@@ -108,4 +109,5 @@ def load_settings() -> Settings:
         mqtt_password=str(pick("MQTT_PASSWORD", "mqtt_password", "") or ""),
         mqtt_discovery_prefix=prefix,
         expiration_warning_days=warning,
+        weather_entity=str(pick("WEATHER_ENTITY", "weather_entity", "") or "").strip(),
     )

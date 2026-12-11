@@ -148,7 +148,7 @@ def test_v4_database_upgrades_to_v5_with_backup(tmp_path):
     migrate(conn, backups, migrations=[step for step in MIGRATIONS if step.version <= 4])
     conn.execute("INSERT INTO firearms (make, model, created_at, updated_at) VALUES ('CZ', 'P-10', 'now', 'now')")
     conn.commit()
-    assert migrate(conn, backups) == 6
+    assert migrate(conn, backups) == MIGRATIONS[-1].version
     assert list(backups.glob("pre-migrate-v4-*.db"))
     row = conn.execute("SELECT make, status, quick_buttons FROM firearms").fetchone()
     assert tuple(row) == ("CZ", "owned", None)

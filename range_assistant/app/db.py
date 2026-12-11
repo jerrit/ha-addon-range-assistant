@@ -430,6 +430,40 @@ def _apply_v6(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE magazines ADD COLUMN baseplate TEXT NOT NULL DEFAULT 'auto'")
 
 
+def _apply_v7(conn: sqlite3.Connection) -> None:
+    """Maintenance: cleaning interval in days, parts with replacement history."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(firearms)")}
+    if "cleaning_interval_days" not in columns:
+        conn.execute("ALTER TABLE firearms ADD COLUMN cleaning_interval_days INTEGER CHECK (cleaning_interval_days >= 1)")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS parts (
+          id INTEGER PRIMARY KEY,
+          firearm_id INTEGER NOT NULL REFERENCES firearms(id) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          interval_rounds INTEGER CHECK (interval_rounds >= 1),
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS part_installs (
+          id INTEGER PRIMARY KEY,
+          part_id INTEGER NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+          installed_on TEXT NOT NULL,
+          installed_at_rounds INTEGER NOT NULL DEFAULT 0 CHECK (installed_at_rounds >= 0),
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_parts_firearm ON parts(firearm_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_part_installs_part ON part_installs(part_id)")
+
+
 MIGRATIONS: list[Migration] = [
     Migration(1, _apply_v1),
     Migration(2, _apply_v2),
@@ -437,6 +471,7 @@ MIGRATIONS: list[Migration] = [
     Migration(4, _apply_v4),
     Migration(5, _apply_v5),
     Migration(6, _apply_v6),
+    Migration(7, _apply_v7),
 ]
 
 

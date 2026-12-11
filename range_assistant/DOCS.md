@@ -58,6 +58,14 @@ On a phone, **Take photo** uses the camera (`capture`). **Choose from library** 
 
 **Photo location data.** From 1.1.0, photos have their GPS location and camera details (EXIF, XMP, IPTC) removed when they are saved. JPEG, PNG, and WebP pictures are not re-encoded, so the picture is unchanged; JPEG keeps only its rotation tag. iPhone HEIC photos are re-saved at high quality without metadata. PDFs are stored exactly as uploaded. Photos saved by 1.0.x can be cleaned once from **More → Photo location data**. That page counts the photos that still carry location data. When you confirm, every original that will change is first copied to `/data/backups/location-originals-<time>/` (with a `manifest.json`) and the copies are checked; only then are the photos replaced. To undo, copy a file from that folder back into `/data/files`. That folder still contains the location data, so delete it once you are happy.
 
+## Maintenance
+
+On the firearm page:
+
+- **Cleaning interval** by rounds, days, or both ("clean every 500 rounds or 90 days"). Cleaning is due when either is reached. With no cleaning logged yet, days count from the first logged range day.
+- **Cleanings** are listed newest first. Tap one to change its date, time, or notes, or delete it; rounds since cleaning are recounted.
+- **Parts**: recoil springs, extractors, and other wear parts, each with an optional "replace every N rounds". Counts use **lifetime rounds**, including rounds before tracking and adjustments. Adding a part that's already in the gun? Enter the rounds already on it. **Replaced it today** starts the count over and keeps the old part in the history, with how many rounds it lasted. A part past its interval shows **Replace** and appears in Needs attention.
+
 ## Backups and export
 
 Home Assistant backups include this add-on's `/data` directory:
@@ -94,7 +102,7 @@ Each owned firearm is a device named from make, model, and caliber (not the seri
 | `sensor.ra_firearm_<id>_lifetime_rounds` | Lifetime rounds, including the before-tracking estimate and adjustments |
 | `sensor.ra_firearm_<id>_rounds_since_cleaning` | Rounds since the last cleaning |
 | `sensor.ra_firearm_<id>_last_fired` | Timestamp of the last range day, once one exists |
-| `binary_sensor.ra_firearm_<id>_cleaning_due` | On when the cleaning interval is set and rounds since cleaning have reached it |
+| `binary_sensor.ra_firearm_<id>_cleaning_due` | On when rounds since cleaning reach the rounds interval, or days since cleaning reach the days interval |
 | `sensor.ra_firearm_<id>_malfunctions` | Malfunctions logged in Range Mode (saved range days plus the running session) |
 
 The binary sensor stays off when no interval is set. Set the interval on the firearm page.
@@ -113,6 +121,7 @@ Collection device **Range Assistant**:
 | `sensor.ra_ammo_on_hand` | All ammo on hand, in rounds |
 | `binary_sensor.ra_range_session_active` | On while a Range Mode session is running |
 | `sensor.ra_session_rounds` | Rounds counted so far in the running session |
+| `sensor.ra_range_nudge` | A ready-made notification line: "Range Mode is ready · 2 guns in your range bag · Needs maintenance: Glock 19". Attributes: `session_active`, `bag_gun_count`, `maintenance_due` (make and model only). Which gun is in which location is never published. |
 
 Each ammo line is a device named from caliber, brand, and load. Cost, notes, and where it is stored are not published:
 
@@ -182,6 +191,36 @@ actions:
       item: "Ammo: {{ device_attr(device_id(trigger.entity_id), 'name') }}"
 ```
 
+A nudge when you arrive at the range. Make a zone for your range first (Settings → Areas, labels & zones → Zones). Replace `zone.gun_club`, `person.you`, and the notify service with yours. To get the link, open Range Assistant from the sidebar and copy the path from the address bar; it looks like `/hassio/ingress/abcd1234_range_assistant`. The add-on does not create this automation for you.
+
+```yaml
+alias: Range Assistant nudge at the range
+description: Offer Range Mode when I get to the range and no session is running
+triggers:
+  - trigger: zone
+    entity_id: person.you
+    zone: zone.gun_club
+    event: enter
+conditions:
+  - condition: state
+    entity_id: binary_sensor.ra_range_session_active
+    state: "off"
+actions:
+  - action: notify.mobile_app_your_phone
+    data:
+      title: At the range? 🎯
+      message: "{{ states('sensor.ra_range_nudge') }}"
+      data:
+        clickAction: /hassio/ingress/abcd1234_range_assistant
+        url: /hassio/ingress/abcd1234_range_assistant
+        actions:
+          - action: URI
+            title: Open Range Mode
+            uri: /hassio/ingress/abcd1234_range_assistant
+```
+
+`clickAction` is for Android and `url` is for iOS. The notification opens the add-on; tap **Range Mode** on Home to start.
+
 `notify.notify` has to be a notify service you actually have, such as the companion app. The sensors only change state; Home Assistant sends the notification.
 
 ## Options
@@ -194,6 +233,7 @@ actions:
 | MQTT username / password | empty | Used when a host is set, or filled from Supervisor |
 | MQTT discovery prefix | homeassistant | Discovery topic prefix |
 | License expiration warning | 90 | Days before expiration for the binary sensor |
+| Weather entity | empty | A Home Assistant weather entity, for example `weather.forecast_home`. When set, a range day logged for today (or ended in Range Mode) gets the current weather filled in if you left it blank, and the range day form shows **Fill from Home Assistant**. If Home Assistant can't be reached, the range day saves without weather. |
 
 ## If something looks wrong
 

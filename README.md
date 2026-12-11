@@ -24,6 +24,10 @@ Built for a phone in the Home Assistant companion app. These use demo data, not 
     <td align="center"><img src="docs/screenshots/share-card.png" alt="Generated share image: rounds per gun over a target photo" width="240"><br><sub>Share image (4:5)</sub></td>
   </tr>
   <tr>
+    <td align="center"><img src="docs/screenshots/maintenance.png" alt="Firearm cleanings and wear parts with round-count replacement meters" width="240"><br><sub>Cleanings and parts</sub></td>
+    <td align="center"><img src="docs/screenshots/range-day-weather.png" alt="Range day form with weather filled from Home Assistant" width="240"><br><sub>Weather from Home Assistant</sub></td>
+  </tr>
+  <tr>
     <td align="center"><img src="docs/screenshots/home-dark.png" alt="Home screen, dark mode" width="240"><br><sub>Home (dark mode)</sub></td>
     <td align="center"><img src="docs/screenshots/firearm-detail.png" alt="Firearm detail with lifetime rounds, Adjust count, serials and magazines" width="240"><br><sub>Firearm detail</sub></td>
   </tr>

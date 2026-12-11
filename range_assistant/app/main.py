@@ -21,6 +21,8 @@ from app.report import build_html, build_pdf, build_theft_pdf
 from app.photo_cleanup import cleanup_status, strip_existing
 from app.repository import (
     add_cleaning,
+    delete_cleaning,
+    update_cleaning,
     adjust_ammo,
     create_accessory,
     create_firearm_note,
@@ -69,7 +71,8 @@ from app.repository import (
     update_range_day,
     update_serial,
 )
-from app import sessions
+from app import maintenance, sessions, weather
+from app.rounds import local_now_naive
 from app.settings import Settings, load_settings
 from app.suggestions import suggestions
 
@@ -352,6 +355,39 @@ def create_app() -> FastAPI:
     def add_magazine(request: Request, firearm_id: int, payload: dict = Body(...)):
         return _db_touch(request, lambda conn: sessions.create_magazine(conn, firearm_id, payload))
 
+    # --- Maintenance ------------------------------------------------------
+    @app.patch("/api/cleanings/{cleaning_id}")
+    def edit_cleaning(request: Request, cleaning_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: update_cleaning(conn, cleaning_id, payload))
+
+    @app.delete("/api/cleanings/{cleaning_id}")
+    def remove_cleaning(request: Request, cleaning_id: int):
+        return _db_touch(request, lambda conn: delete_cleaning(conn, cleaning_id))
+
+    @app.post("/api/firearms/{firearm_id}/parts", status_code=201)
+    def add_part(request: Request, firearm_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: maintenance.create_part(conn, firearm_id, payload))
+
+    @app.patch("/api/parts/{part_id}")
+    def edit_part(request: Request, part_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: maintenance.update_part(conn, part_id, payload))
+
+    @app.post("/api/parts/{part_id}/replace")
+    def replace_part(request: Request, part_id: int, payload: dict = Body(default={})):
+        return _db_touch(request, lambda conn: maintenance.replace_part(conn, part_id, payload or {}))
+
+    @app.delete("/api/parts/{part_id}", status_code=204)
+    def remove_part(request: Request, part_id: int):
+        _db_touch(request, lambda conn: maintenance.delete_part(conn, part_id))
+
+    @app.patch("/api/part-installs/{install_id}")
+    def edit_install(request: Request, install_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: maintenance.update_install(conn, install_id, payload))
+
+    @app.delete("/api/part-installs/{install_id}")
+    def remove_install(request: Request, install_id: int):
+        return _db_touch(request, lambda conn: maintenance.delete_install(conn, install_id))
+
     @app.get("/api/firearms/{firearm_id}/magazine-preview")
     def magazine_preview(request: Request, firearm_id: int, capacity: int = 15, style: str = "auto", baseplate: str = "auto"):
         return with_db(
@@ -417,7 +453,9 @@ def create_app() -> FastAPI:
 
     @app.post("/api/sessions/{session_id}/end")
     def session_end(request: Request, session_id: int, payload: dict = Body(default={})):
-        return _db_touch(request, lambda conn: sessions.end_session(conn, session_id, payload or {}))
+        payload = _autofill_weather(request, {**(payload or {}), "shot_date": local_now_naive()[:10]})
+        payload.pop("shot_date", None)
+        return _db_touch(request, lambda conn: sessions.end_session(conn, session_id, payload))
 
     @app.delete("/api/sessions/{session_id}", status_code=204)
     def session_discard(request: Request, session_id: int):
@@ -481,8 +519,28 @@ def create_app() -> FastAPI:
     def range_days(request: Request):
         return with_db(request.app.state.settings, list_range_days)
 
+    def _autofill_weather(request: Request, payload: dict) -> dict:
+        """Fill weather for a range day happening today, if a weather entity is set."""
+        settings = request.app.state.settings
+        if not settings.weather_entity or (payload.get("weather") or "").strip():
+            return payload
+        day = str(payload.get("shot_date") or payload.get("shot_at") or "")[:10]
+        if day and day != local_now_naive()[:10]:
+            return payload
+        text, _status = weather.current_weather(settings.weather_entity)
+        if text:
+            payload = {**payload, "weather": text}
+        return payload
+
+    @app.get("/api/weather")
+    def weather_now(request: Request):
+        settings = request.app.state.settings
+        text, status = weather.current_weather(settings.weather_entity)
+        return {"configured": bool(settings.weather_entity), "weather": text, "status": status}
+
     @app.post("/api/range-days", status_code=201)
     def create_range_day_route(request: Request, payload: dict = Body(...)):
+        payload = _autofill_weather(request, payload)
         result = with_db(request.app.state.settings, lambda conn: create_range_day(conn, payload))
         _touch(request)
         return result

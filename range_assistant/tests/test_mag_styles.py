@@ -70,7 +70,7 @@ def test_v5_database_upgrades_to_v6_with_backup(tmp_path):
     conn.execute("INSERT INTO firearms (make, model, created_at, updated_at) VALUES ('Glock', '19', 'now', 'now')")
     conn.execute("INSERT INTO magazines (firearm_id, capacity, label, count, created_at, updated_at) VALUES (1, 15, '', 4, 'now', 'now')")
     conn.commit()
-    assert migrate(conn, backups) == 6
+    assert migrate(conn, backups) == MIGRATIONS[-1].version
     assert list(backups.glob("pre-migrate-v5-*.db"))
     assert tuple(conn.execute("SELECT capacity, count, style, baseplate FROM magazines").fetchone()) == (15, 4, "auto", "auto")
     conn.close()

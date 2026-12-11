@@ -23,3 +23,8 @@ configuration:
     description: >-
       Days before a license expires when its "expiring soon" sensor turns on.
       The default is 90. Already expired licenses stay on.
+  weather_entity:
+    name: Weather entity
+    description: >-
+      Optional. A weather entity such as weather.forecast_home. Today's range
+      days get the current weather filled in when you leave it blank.

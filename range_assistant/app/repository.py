@@ -34,6 +34,7 @@ TABLES: dict[str, list[str]] = {
         "notes",
         "location_id",
         "cleaning_interval",
+        "cleaning_interval_days",
         "status",
         "quick_buttons",
         "prior_rounds",
@@ -145,6 +146,8 @@ TABLES.update(
     {
         "app_settings": ["id", "key", "value"],
         "magazines": ["id", "firearm_id", "capacity", "label", "count", "style", "baseplate", "created_at", "updated_at"],
+        "parts": ["id", "firearm_id", "name", "interval_rounds", "notes", "created_at", "updated_at"],
+        "part_installs": ["id", "part_id", "installed_on", "installed_at_rounds", "notes", "created_at"],
         "range_sessions": ["id", "status", "started_at", "ended_at", "location", "range_day_id", "created_at"],
         "range_session_guns": ["id", "session_id", "firearm_id", "ammo_id", "sort_order"],
         "range_session_taps": ["id", "session_id", "firearm_id", "kind", "delta", "malfunction_type", "notes", "created_at"],
@@ -170,6 +173,8 @@ ADDED_TABLES = {
     "malfunctions",
     "firearm_notes",
     "round_adjustments",
+    "parts",
+    "part_installs",
 }
 ADDED_COLUMNS: dict[str, dict] = {
     "range_day_firearms": {"ammo_id": None},
@@ -180,6 +185,7 @@ ADDED_COLUMNS: dict[str, dict] = {
         "prior_rounds_as_of": None,
         "prior_rounds_estimated": 1,
         "prior_since_cleaning": None,
+        "cleaning_interval_days": None,
     },
     "locations": {"kind": "other", "parent_location_id": None},
     "magazines": {"style": "auto", "baseplate": "auto"},
@@ -211,6 +217,8 @@ IMPORT_ORDER = [
     "malfunctions",
     "firearm_notes",
     "round_adjustments",
+    "parts",
+    "part_installs",
 ]
 
 
@@ -319,6 +327,18 @@ def round_stats(conn: sqlite3.Connection, firearm_id: int) -> dict:
         since = sum(item["rounds"] for item in sessions + adjustments if happened_after(item, latest_cleaning))
     since = max(0, since)
     last_session = latest_event(sessions)
+    # Days count from the latest cleaning; with none logged, from the first
+    # time the gun was fired since tracking started.
+    reference = latest_cleaning["at"] if latest_cleaning else None
+    if reference is None:
+        fired = [item["at"] for item in sessions + adjustments if item.get("rounds", 0) > 0 and item.get("at")]
+        reference = min(fired) if fired else None
+    days_since_cleaning = None
+    if reference:
+        try:
+            days_since_cleaning = max(0, (date.fromisoformat(local_now_naive()[:10]) - date.fromisoformat(reference[:10])).days)
+        except ValueError:
+            days_since_cleaning = None
     return {
         "lifetime_rounds": prior + logged,
         "logged_rounds": logged,
@@ -329,6 +349,7 @@ def round_stats(conn: sqlite3.Connection, firearm_id: int) -> dict:
         "prior_since_cleaning": prior_since,
         "lifetime_estimated": prior > 0 and (bool(base["prior_rounds_estimated"]) if base else True),
         "rounds_since_cleaning": since,
+        "days_since_cleaning": days_since_cleaning,
         "last_cleaned": latest_cleaning["at"] if latest_cleaning else None,
         "last_cleaned_time": display_clock(latest_cleaning["at"], latest_cleaning["explicit"]) if latest_cleaning else "",
         "last_fired": last_session["at"] if last_session else None,
@@ -395,9 +416,29 @@ def _firearm_summary(conn: sqlite3.Connection, row: sqlite3.Row, location_name: 
             if row["current_value_cents"] is not None or accessory_value
             else None
         ),
-        "cleaning_due": bool(interval) and stats["rounds_since_cleaning"] >= interval,
+        "cleaning_interval_days": row["cleaning_interval_days"] if "cleaning_interval_days" in row.keys() else None,
+        **_cleaning_due(interval, row["cleaning_interval_days"] if "cleaning_interval_days" in row.keys() else None, stats),
+        "parts_due": _parts_due_names(conn, row["id"], stats["lifetime_rounds"]),
         **stats,
     }
+
+
+def _cleaning_due(interval: int | None, interval_days: int | None, stats: dict) -> dict:
+    by_rounds = bool(interval) and stats["rounds_since_cleaning"] >= interval
+    days = stats.get("days_since_cleaning")
+    by_days = bool(interval_days) and days is not None and days >= interval_days
+    reasons = []
+    if by_rounds:
+        reasons.append(f"{stats['rounds_since_cleaning']} rounds since cleaning")
+    if by_days:
+        reasons.append(f"{days} days since cleaning")
+    return {"cleaning_due": by_rounds or by_days, "cleaning_due_by_rounds": by_rounds, "cleaning_due_by_days": by_days, "cleaning_due_reason": " · ".join(reasons)}
+
+
+def _parts_due_names(conn: sqlite3.Connection, firearm_id: int, lifetime: int) -> list[str]:
+    from app import maintenance
+
+    return [part["name"] for part in maintenance.list_parts(conn, firearm_id, lifetime) if part["due"]]
 
 
 def list_firearms(conn: sqlite3.Connection, status: str = "all") -> list[dict]:
@@ -531,6 +572,9 @@ def get_firearm(conn: sqlite3.Connection, firearm_id: int) -> dict:
     from app import sessions  # sessions builds on this module
 
     data["magazines"] = sessions.list_magazines(conn, firearm_id)
+    from app import maintenance
+
+    data["parts"] = maintenance.list_parts(conn, firearm_id, data["lifetime_rounds"])
     quick = sessions.firearm_quick_buttons(conn, firearm_id)
     data["quick_buttons"] = quick["buttons"]
     data["quick_buttons_custom"] = quick["custom"]
@@ -614,6 +658,11 @@ def _firearm_columns(conn: sqlite3.Connection, data: dict, partial: bool) -> dic
             columns["cleaning_interval"] = None
         else:
             columns["cleaning_interval"] = parse_int(data.get("cleaning_interval"), "Cleaning interval", minimum=1)
+    if not partial or "cleaning_interval_days" in data:
+        if data.get("cleaning_interval_days") in (None, ""):
+            columns["cleaning_interval_days"] = None
+        else:
+            columns["cleaning_interval_days"] = parse_int(data.get("cleaning_interval_days"), "Cleaning interval (days)", minimum=1)
     if not partial or "prior_rounds" in data:
         columns["prior_rounds"] = parse_int(data.get("prior_rounds") or 0, "Rounds fired before tracking", minimum=0)
     if not partial or "prior_rounds_as_of" in data:
@@ -831,6 +880,39 @@ def add_cleaning(conn: sqlite3.Connection, firearm_id: int, data: dict, today: s
             (firearm_id, cleaned_at, explicit, notes, utcnow_iso()),
         )
     return get_firearm(conn, firearm_id)
+
+
+def _require_cleaning(conn: sqlite3.Connection, cleaning_id: int) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM cleanings WHERE id = ?", (cleaning_id,)).fetchone()
+    if row is None:
+        raise NotFound("Cleaning not found")
+    return row
+
+
+def update_cleaning(conn: sqlite3.Connection, cleaning_id: int, data: dict) -> dict:
+    row = _require_cleaning(conn, cleaning_id)
+    cleaned_at, explicit = row["cleaned_at"], row["time_explicit"]
+    if "cleaned_at" in data or "cleaned_time" in data:
+        merged = dict(data)
+        if "cleaned_at" not in merged:
+            merged["cleaned_at"] = row["cleaned_at"][:10]
+        if not merged.get("cleaned_at"):
+            raise BadInput("Date is required")
+        cleaned_at, explicit = _resolve_cleaned(merged)
+    notes = clean_text(data["notes"], "Notes", 5000) if "notes" in data else row["notes"]
+    with transaction(conn):
+        conn.execute(
+            "UPDATE cleanings SET cleaned_at = ?, time_explicit = ?, notes = ? WHERE id = ?",
+            (cleaned_at, explicit, notes, cleaning_id),
+        )
+    return get_firearm(conn, row["firearm_id"])
+
+
+def delete_cleaning(conn: sqlite3.Connection, cleaning_id: int) -> dict:
+    row = _require_cleaning(conn, cleaning_id)
+    with transaction(conn):
+        conn.execute("DELETE FROM cleanings WHERE id = ?", (cleaning_id,))
+    return get_firearm(conn, row["firearm_id"])
 
 
 def _insert_photo(conn: sqlite3.Connection, owner_type: str, owner_id: int, kind: str, caption: str, stored: dict) -> tuple[dict, list[str]]:
@@ -1684,6 +1766,8 @@ def needs_attention(firearms: list[dict], licenses: list[dict], ammo: list[dict]
         missing = []
         if gun["cleaning_due"]:
             urgent.append("Cleaning due")
+        for name in gun.get("parts_due") or []:
+            urgent.append(f"Replace {name}")
         if not gun["serial"]:
             missing.append("No serial")
         if not gun["cover_photo_id"]:

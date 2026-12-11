@@ -48,7 +48,26 @@ def collect_snapshot(conn, today, warning_days: int) -> dict:
     live_id = active_session_id(conn)
     live = get_session(conn, live_id) if live_id else None
     firearms = []
-    for gun in list_firearms(conn, status="owned"):
+    owned = list_firearms(conn, status="owned")
+    bag = [g for g in owned if g.get("location_kind") == "bag"]
+    due = [g for g in owned if g["cleaning_due"] or g.get("parts_due")]
+    def label(g):
+        return _one_line(f"{g['make']} {g['model']}".strip(), 60) or f"Firearm {g['id']}"
+    if live is not None:
+        message = f"Range session running · {live['total_rounds']} rounds"
+    else:
+        # Count only: which gun is stored where is never published.
+        message = f"Range Mode is ready · {len(bag)} gun{'s' if len(bag) != 1 else ''} in your range bag" if bag else "Range Mode is ready. Pick your guns when you get there."
+        if due:
+            message += " · Needs maintenance: " + ", ".join(label(g) for g in due[:3])
+    nudge = {
+        "message": _one_line(message, 250),
+        "session_active": live is not None,
+        "bag_gun_count": len(bag),
+        "maintenance_due": [label(g) for g in due],
+        "open_path": "#/session/start",
+    }
+    for gun in owned:
         firearms.append(
             {
                 "id": gun["id"],
@@ -89,6 +108,7 @@ def collect_snapshot(conn, today, warning_days: int) -> dict:
         for line in list_ammo(conn)
     ]
     return {
+        "nudge": nudge,
         "ammo": ammo,
         "firearms": firearms,
         "licenses": licenses,
@@ -266,6 +286,21 @@ def build_messages(snapshot: dict, prefix: str = "homeassistant") -> list[tuple[
         unit_of_measurement="rounds",
         icon="mdi:counter",
     )
+    nudge = snapshot.get("nudge")
+    if nudge:
+        add_sensor(
+            collection,
+            "ra_range_nudge",
+            "Range nudge",
+            "range_assistant/collection/range_nudge",
+            nudge["message"],
+            json_attributes_topic="range_assistant/collection/range_nudge/attributes",
+            icon="mdi:target",
+        )
+        messages.append((
+            "range_assistant/collection/range_nudge/attributes",
+            json.dumps({k: v for k, v in nudge.items() if k != "message"}, ensure_ascii=False),
+        ))
     for line in snapshot.get("ammo", []):
         label = _one_line(" ".join(part for part in (line["caliber"], line["brand"], line["load"]) if part)) or "Ammo"
         device = {

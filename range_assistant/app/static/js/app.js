@@ -654,8 +654,9 @@ async function renderFirearm(id, alive) {
   const slides = gallery.length
     ? `<div class="carousel" id="carousel">${gallery.map((photo) => `<button class="slide" type="button" data-action="zoom" data-url="${esc(u(photo.url))}"><img alt="${esc(photo.caption || "Firearm photo")}" src="${esc(u(photo.thumb_url))}"></button>`).join("")}</div><div class="dots" id="dots">${gallery.map((_, index) => `<span class="dot${index === 0 ? " on" : ""}"></span>`).join("")}</div>`
     : `<button class="empty-photo" type="button" data-action="add-kind" data-kind="gallery">Add a photo</button>`;
-  const due = gun.cleaning_due ? `<span class="badge">Cleaning due</span>` : "";
-  const interval = gun.cleaning_interval ? `Every ${num(gun.cleaning_interval)} rounds` : "No cleaning interval set";
+  const due = gun.cleaning_due ? `<span class="badge">Cleaning due${gun.cleaning_due_reason ? ` · ${esc(gun.cleaning_due_reason)}` : ""}</span>` : "";
+  const every = [gun.cleaning_interval ? `${num(gun.cleaning_interval)} rounds` : "", gun.cleaning_interval_days ? `${num(gun.cleaning_interval_days)} days` : ""].filter(Boolean).join(" or ");
+  const interval = (every ? `Clean every ${every}` : "No cleaning interval set") + (gun.days_since_cleaning != null ? ` · ${num(gun.days_since_cleaning)} day${gun.days_since_cleaning === 1 ? "" : "s"} since ${gun.last_cleaned ? "cleaning" : "first logged fire"}` : "");
   const serialPhoto = gun.photos.serial
     ? `<button class="slot" type="button" data-action="zoom" data-url="${esc(u(gun.photos.serial.url))}"><img class="serial-shot" alt="Serial photo" src="${esc(u(gun.photos.serial.thumb_url))}"></button>`
     : `<button class="slot" type="button" data-action="add-kind" data-kind="serial">Add a close-up of the stamped serial</button>`;
@@ -733,8 +734,11 @@ async function renderFirearm(id, alive) {
     ${docs.join("") || `<p class="muted">No receipts yet.</p>`}
     <button class="ghost" type="button" data-action="add-kind" data-kind="receipt">Add receipt or document</button>
     <h2 class="section-title">Cleaning</h2>
-    ${gun.cleanings.length ? gun.cleanings.map((item) => `<p class="small">${esc(prettyDate(item.cleaned_at))}${item.cleaned_time ? " " + esc(item.cleaned_time) : ""}${item.notes ? " · " + esc(item.notes) : ""}</p>`).join("") : `<p class="muted">No cleanings logged.</p>`}
+    ${gun.cleanings.length ? gun.cleanings.map((item) => `<button type="button" class="row list-button" data-action="edit-cleaning" data-id="${item.id}"><span class="grow"><span class="title">${esc(prettyDate(item.cleaned_at))}${item.cleaned_time ? " " + esc(item.cleaned_time) : ""}</span>${item.notes ? `<span class="small muted">${esc(item.notes)}</span>` : ""}</span><span class="chev">›</span></button>`).join("") : `<p class="muted">No cleanings logged.</p>`}
     <button class="ghost" type="button" data-action="clean-this">Log cleaning</button>
+    <h2 class="section-title">Parts</h2>
+    ${gun.parts.length ? gun.parts.map(partRow).join("") : `<p class="muted">Track springs, extractors, and other wear parts. Counts use lifetime rounds, including rounds before tracking.</p>`}
+    <button class="ghost" type="button" data-action="add-part">Add part</button>
     <h2 class="section-title">Round count adjustments</h2>
     ${gun.round_adjustments.length ? gun.round_adjustments.map((item) => `<button type="button" class="row list-button" data-action="edit-adjust" data-id="${item.id}"><span class="grow"><span class="title"><span class="tnum">${item.rounds > 0 ? "+" : "−"}${num(Math.abs(item.rounds))}</span> rounds</span><span class="small muted">${esc(prettyDate(item.happened_on))}${item.reason ? " · " + esc(item.reason) : ""}</span></span><span class="chev">›</span></button>`).join("") : `<p class="muted">Missed a range day? Use Adjust count. Each change is kept here.</p>`}
     <h2 class="section-title">Location history</h2>
@@ -776,6 +780,7 @@ async function renderFirearm(id, alive) {
     render();
   };
   bindMagActions(gun);
+  bindMaintenanceActions(gun);
   bindNoteActions(gun);
   const adjustSheet = (item) => {
     openSheet(`
@@ -1022,9 +1027,14 @@ async function renderFirearmForm(id, alive) {
       <label>Purchase price <input name="purchase_price" inputmode="decimal" value="${source.purchase_price ?? ""}"></label>
       <label>Purchased from <input name="purchased_from" maxlength="160" value="${esc(source.purchased_from || "")}"></label>
       <label>Current value <input name="current_value" inputmode="decimal" value="${source.current_value ?? ""}"></label>
-      <label>Cleaning interval (rounds)
-        <input name="cleaning_interval" inputmode="numeric" placeholder="500" value="${source.cleaning_interval ?? ""}">
-      </label>
+      <div class="pair">
+        <label>Clean every (rounds)
+          <input name="cleaning_interval" inputmode="numeric" placeholder="500" value="${source.cleaning_interval ?? ""}">
+        </label>
+        <label>or every (days)
+          <input name="cleaning_interval_days" inputmode="numeric" placeholder="90" value="${source.cleaning_interval_days ?? ""}">
+        </label>
+      </div>
       <p class="eyebrow">Before tracking</p>
       <div class="pair">
         <label>Rounds fired before tracking (estimate) <input name="prior_rounds" inputmode="numeric" placeholder="0" value="${source.prior_rounds || ""}"></label>
@@ -1084,6 +1094,7 @@ async function renderFirearmForm(id, alive) {
       purchased_from: current.purchased_from.value,
       current_value: current.current_value.value === "" ? null : current.current_value.value,
       cleaning_interval: current.cleaning_interval.value === "" ? null : current.cleaning_interval.value,
+      cleaning_interval_days: current.cleaning_interval_days.value === "" ? null : current.cleaning_interval_days.value,
       prior_rounds: current.prior_rounds.value || 0,
       prior_rounds_as_of: current.prior_rounds_as_of.value || null,
       prior_since_cleaning: current.prior_since_cleaning.value === "" ? null : current.prior_since_cleaning.value,
@@ -1296,6 +1307,7 @@ async function renderRangeForm(id, alive) {
       <label>Range <input name="location" maxlength="200" value="${esc(source.location || "")}"></label>
       <div class="chips" id="place-chips"></div>
       <label>Weather <input name="weather" maxlength="80" value="${esc(source.weather || "")}"></label>
+      <div class="chips"><button type="button" class="chip" id="weather-now" hidden data-action="weather-now">☁ Fill from Home Assistant</button></div>
       <div class="chips" id="weather-chips"></div>
       <label>Notes <textarea name="notes">${esc(source.notes || "")}</textarea></label>
       <h2 class="section-title">Firearms and rounds</h2>
@@ -1327,6 +1339,17 @@ async function renderRangeForm(id, alive) {
   form.addEventListener("input", () => { paintChips(); flushDraft(); });
   paintChips();
   paintFormGuns();
+  api("api/weather").then((info) => {
+    const btn = document.getElementById("weather-now");
+    if (btn && info.configured) btn.hidden = false;
+  }).catch(() => {});
+  actions["weather-now"] = async () => {
+    try {
+      const info = await api("api/weather");
+      if (info.weather) { form.weather.value = info.weather; paintChips(); flushDraft(); toast("Weather filled"); }
+      else toast(`No weather right now (${info.status})`);
+    } catch (error) { toast(error.message); }
+  };
   actions["discard-draft"] = () => { Drafts.clear(key); flushDraft = null; render(); };
   actions["pick-gun"] = () => {
     const taken = new Set(pageData.guns.map((gun) => gun.firearm_id));
@@ -2705,6 +2728,112 @@ function magSection(gun) {
   `;
 }
 
+function partRow(part) {
+  const pct = part.interval_rounds ? Math.min(100, Math.round((part.rounds_on_part / part.interval_rounds) * 100)) : 0;
+  return `<button type="button" class="row list-button part-row" data-action="edit-part" data-id="${part.id}">
+    <span class="grow"><span class="title">${esc(part.name)} ${part.due ? `<span class="badge">Replace</span>` : ""}</span>
+      <span class="small muted"><span class="tnum">${num(part.rounds_on_part)}</span>${part.interval_rounds ? ` of ${num(part.interval_rounds)}` : ""} rounds · since ${esc(prettyDate(part.installed_on))}${part.history.length > 1 ? ` · ${part.history.length - 1} replacement${part.history.length === 2 ? "" : "s"}` : ""}</span>
+      ${part.interval_rounds ? `<span class="meter ${part.due ? "over" : ""}"><span style="width:${pct}%"></span></span>` : ""}
+    </span><span class="chev">›</span></button>`;
+}
+function bindMaintenanceActions(gun) {
+  actions["edit-cleaning"] = (button) => {
+    const item = gun.cleanings.find((c) => String(c.id) === button.dataset.id);
+    if (!item) return;
+    openSheet(`
+      <h2>Edit cleaning</h2>
+      <form id="cleaning-form">
+        <div class="pair">
+          <label>Date <input type="date" name="cleaned_at" required value="${esc(item.cleaned_at.slice(0, 10))}"></label>
+          <label>Time <input type="time" name="cleaned_time" value="${item.time_explicit ? esc(item.cleaned_at.slice(11, 16)) : ""}"></label>
+        </div>
+        <label>Notes <textarea name="notes">${esc(item.notes || "")}</textarea></label>
+        <p class="form-error" hidden></p>
+        <button class="primary" type="submit">Save cleaning</button>
+        <button class="danger" type="button" data-action="delete-cleaning" data-id="${item.id}">Delete this cleaning</button>
+      </form>`);
+    stashSubmit();
+    actions.submit = async (form) => {
+      try {
+        await send(`api/cleanings/${item.id}`, "PATCH", { cleaned_at: form.cleaned_at.value, cleaned_time: form.cleaned_time.value, notes: form.notes.value });
+        closeSheet(); toast("Saved"); render();
+      } catch (error) { fail(form, error); }
+    };
+  };
+  actions["delete-cleaning"] = async (button) => {
+    if (!confirm("Delete this cleaning? Rounds since cleaning will be recounted.")) return;
+    await api(`api/cleanings/${button.dataset.id}`, { method: "DELETE" });
+    closeSheet(); toast("Deleted"); render();
+  };
+  const partSheet = (part) => {
+    openSheet(`
+      <h2>${part ? esc(part.name) : "Add part"}</h2>
+      <form id="part-form">
+        <label>Part <input name="name" maxlength="80" required value="${esc(part ? part.name : "")}" placeholder="Recoil spring"></label>
+        <div class="chips">${["Recoil spring", "Extractor", "Firing pin spring", "Magazine springs", "Barrel"].map((n) => `<button type="button" class="chip" data-action="fill" data-field="name" data-value="${n}">${n}</button>`).join("")}</div>
+        <label>Replace every (rounds) <input name="interval_rounds" inputmode="numeric" placeholder="5000" value="${part && part.interval_rounds ? part.interval_rounds : ""}"></label>
+        ${part ? "" : `<label>Rounds already on this part <input name="rounds_on_part" inputmode="numeric" placeholder="0 if it's new" value=""></label>
+        <label>Installed on <input type="date" name="installed_on" value="${todayISO()}"></label>
+        <p class="small muted">The gun is at ${num(gun.lifetime_rounds)} lifetime rounds${gun.lifetime_estimated ? " (est.)" : ""}. A new part starts at 0.</p>`}
+        <label>Notes <textarea name="notes">${esc(part ? part.notes : "")}</textarea></label>
+        <p class="form-error" hidden></p>
+        <button class="primary" type="submit">${part ? "Save part" : "Add part"}</button>
+        ${part ? `<button class="ghost" type="button" data-action="replace-part" data-id="${part.id}">Replaced it today</button>
+          <p class="sum-label">History</p>
+          ${part.history.map((h) => `<button type="button" class="row list-button" data-action="edit-install" data-id="${h.id}"><span class="grow"><span class="title">${h.current ? "Current · " : ""}${esc(prettyDate(h.installed_on))}</span><span class="small muted">At ${num(h.installed_at_rounds)} lifetime rounds · ${num(h.rounds_used)} rounds${h.current ? " so far" : " used"}${h.notes ? " · " + esc(h.notes) : ""}</span></span><span class="chev">›</span></button>`).join("")}
+          <button class="danger" type="button" data-action="delete-maint-part" data-id="${part.id}">Delete this part and its history</button>` : ""}
+      </form>`);
+    stashSubmit();
+    actions.submit = async (form) => {
+      const payload = { name: form.name.value, interval_rounds: form.interval_rounds.value, notes: form.notes.value };
+      if (!part) { payload.rounds_on_part = form.rounds_on_part.value; payload.installed_on = form.installed_on.value; }
+      try {
+        await send(part ? `api/parts/${part.id}` : `api/firearms/${gun.id}/parts`, part ? "PATCH" : "POST", payload);
+        closeSheet(); toast("Saved"); render();
+      } catch (error) { fail(form, error); }
+    };
+  };
+  actions["add-part"] = () => partSheet(null);
+  actions["edit-part"] = (button) => partSheet(gun.parts.find((p) => String(p.id) === button.dataset.id));
+  actions["replace-part"] = async (button) => {
+    const note = prompt("Replaced. Add a note? (optional)", "") ;
+    if (note === null) return;
+    try { await send(`api/parts/${button.dataset.id}/replace`, "POST", { notes: note }); closeSheet(); toast("Replacement logged"); render(); }
+    catch (error) { toast(error.message); }
+  };
+  actions["delete-maint-part"] = async (button) => {
+    if (!confirm("Delete this part and its replacement history?")) return;
+    await api(`api/parts/${button.dataset.id}`, { method: "DELETE" });
+    closeSheet(); toast("Deleted"); render();
+  };
+  actions["edit-install"] = (button) => {
+    const part = gun.parts.find((p) => p.history.some((h) => String(h.id) === button.dataset.id));
+    const h = part && part.history.find((x) => String(x.id) === button.dataset.id);
+    if (!h) return;
+    openSheet(`
+      <h2>${esc(part.name)}: install</h2>
+      <form id="install-form">
+        <div class="pair">
+          <label>Date <input type="date" name="installed_on" required value="${esc(h.installed_on)}"></label>
+          <label>At lifetime rounds <input name="installed_at_rounds" inputmode="numeric" value="${h.installed_at_rounds}"></label>
+        </div>
+        <label>Notes <input name="notes" maxlength="2000" value="${esc(h.notes || "")}"></label>
+        <p class="form-error" hidden></p>
+        <button class="primary" type="submit">Save</button>
+        ${part.history.length > 1 ? `<button class="danger" type="button" data-action="delete-install" data-id="${h.id}">Delete this entry</button>` : ""}
+      </form>`);
+    stashSubmit();
+    actions.submit = async (form) => {
+      try { await send(`api/part-installs/${h.id}`, "PATCH", { installed_on: form.installed_on.value, installed_at_rounds: form.installed_at_rounds.value, notes: form.notes.value }); closeSheet(); toast("Saved"); render(); }
+      catch (error) { fail(form, error); }
+    };
+  };
+  actions["delete-install"] = async (button) => {
+    if (!confirm("Delete this history entry?")) return;
+    try { await api(`api/part-installs/${button.dataset.id}`, { method: "DELETE" }); closeSheet(); toast("Deleted"); render(); }
+    catch (error) { toast(error.message); }
+  };
+}
 function bindMagActions(gun) {
   const sheet = (mag) => {
     openSheet(`
