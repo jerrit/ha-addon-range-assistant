@@ -147,7 +147,7 @@ def test_status_endpoint_and_export_time(client):
     http, data = client
     status = http.get("/api/backups/status").json()
     assert status["included_in_ha_backups"] is True
-    assert status["last_captured_at"] is None and status["last_export_at"] is None
+    assert status["last_captured_at"] and status["last_capture_source"] == "startup" and status["last_export_at"] is None
     assert _hook(data, "pre").returncode == 0
     assert http.get("/api/export").status_code == 200
     status = http.get("/api/backups/status").json()
@@ -191,3 +191,126 @@ def test_hooks_do_not_touch_the_app_version_or_other_files(tmp_path):
     _make_db(data).close()
     assert _hook(data, "pre").returncode == 0
     assert (data / "files" / "photo.jpg").read_bytes() == b"photo"
+
+
+# --- 1.9.1: startup, shutdown and periodic copies ---------------------------------
+
+def _stamp(data: Path) -> dict:
+    return json.loads((data / "ha-backup" / "last-captured.json").read_text())
+
+
+def test_startup_writes_a_copy_and_records_the_source(client):
+    http, data = client
+    assert ha_backup.snapshot_path(data).is_file()
+    assert _stamp(data)["source"] == "startup"
+    assert http.get("/api/backups/status").json()["last_capture_source"] == "startup"
+
+
+def test_graceful_shutdown_writes_a_copy_with_the_latest_data(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+
+    data = tmp_path / "data"
+    monkeypatch.setenv("DATA_DIR", str(data))
+    monkeypatch.setenv("MQTT_ENABLED", "false")
+    monkeypatch.setenv("RECALL_WATCH", "false")
+    with TestClient(create_app()) as http:
+        http.post("/api/firearms", json={"make": "Ruger", "model": "LCP", "serial": "SN-SHUT-1"})
+        assert _stamp(data)["source"] == "startup"
+    assert _stamp(data)["source"] == "shutdown"  # leaving the client runs the lifespan shutdown
+    snap = sqlite3.connect(ha_backup.snapshot_path(data))
+    assert snap.execute("SELECT serial FROM firearms").fetchall() == [("SN-SHUT-1",)]
+    snap.close()
+
+
+def test_periodic_refresh_only_when_the_database_changed(client):
+    http, data = client
+    assert ha_backup.refresh(data, "periodic", only_if_changed=True) is False  # nothing changed since startup
+    http.post("/api/firearms", json={"make": "Glock", "model": "19"})
+    assert ha_backup.refresh(data, "periodic", only_if_changed=True) is True
+    assert _stamp(data)["source"] == "periodic"
+    assert ha_backup.refresh(data, "periodic", only_if_changed=True) is False
+
+
+def test_periodic_timer_runs_and_stops(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    _make_db(data).close()
+    timer = ha_backup.PeriodicSnapshot(data, interval=0.05)
+    timer.start()
+    deadline = time.time() + 3
+    while not ha_backup.snapshot_path(data).is_file() and time.time() < deadline:
+        time.sleep(0.02)
+    timer.stop()
+    assert ha_backup.snapshot_path(data).is_file()
+    assert _stamp(data)["source"] == "periodic"
+
+
+def test_stopped_addon_backup_still_has_the_database(tmp_path, monkeypatch):
+    """Start, change data, stop: the copy left behind holds the latest data, and it is what the backup takes."""
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+
+    data = tmp_path / "data"
+    monkeypatch.setenv("DATA_DIR", str(data))
+    monkeypatch.setenv("MQTT_ENABLED", "false")
+    monkeypatch.setenv("RECALL_WATCH", "false")
+    with TestClient(create_app()) as http:
+        http.post("/api/firearms", json={"make": "Ruger", "model": "LCP", "serial": "SN-STOP-1"})
+    # The add-on is stopped, so no pre hook runs. Simulate the backup by taking what is not excluded.
+    config = (ROOT / "config.yaml").read_text(encoding="utf-8")
+    assert '"range_assistant.db"' in config
+    snap = sqlite3.connect(ha_backup.snapshot_path(data))
+    assert snap.execute("SELECT serial FROM firearms").fetchall() == [("SN-STOP-1",)]
+    assert snap.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    snap.close()
+
+
+def test_restore_prefers_the_snapshot_when_live_is_missing_or_corrupt(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    conn = _make_db(data)
+    conn.execute("UPDATE counter SET n = 7 WHERE id = 1")
+    conn.close()
+    assert ha_backup.pre(data) == 0
+    live = data / "range_assistant.db"
+
+    # missing
+    for suffix in ("", "-wal", "-shm"):
+        Path(str(live) + suffix).unlink(missing_ok=True)
+    assert ha_backup.recover_on_start(data) == "missing"
+    assert _rows(live) == 7
+
+    # corrupt, with no WAL beside it
+    for suffix in ("-wal", "-shm"):
+        Path(str(live) + suffix).unlink(missing_ok=True)
+    live.write_bytes(b"broken" * 500)
+    assert ha_backup.recover_on_start(data) == "damaged"
+    assert _rows(live) == 7
+    assert list((data / "backups").glob("damaged-*.db"))
+
+    # healthy live database is kept even if it differs from the copy
+    conn = connect(live)
+    conn.execute("UPDATE counter SET n = 9 WHERE id = 1")
+    conn.close()
+    for suffix in ("-wal", "-shm"):
+        Path(str(live) + suffix).unlink(missing_ok=True)
+    assert ha_backup.recover_on_start(data) is None
+    assert _rows(live) == 9
+
+
+def test_a_broken_snapshot_is_never_used_for_recovery(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    ha_backup.snapshot_dir(data).mkdir()
+    ha_backup.snapshot_path(data).write_bytes(b"junk")
+    assert ha_backup.recover_on_start(data) is None
+    assert not (data / "range_assistant.db").exists()
+
+
+def test_refresh_never_raises(tmp_path):
+    assert ha_backup.refresh(tmp_path / "does-not-exist", "startup") is False
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "range_assistant.db").write_bytes(b"nope" * 100)
+    assert ha_backup.refresh(data, "shutdown") is False

@@ -2776,6 +2776,8 @@ function backupWhen(iso) {
   const date = new Date(iso);
   return isNaN(date) ? "" : date.toLocaleString([], { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 }
+const CAPTURE_SOURCES = { "pre-hook": "just before a Home Assistant backup", startup: "when the add-on started", shutdown: "when the add-on stopped", periodic: "by the regular refresh" };
+const DOCS_BACKUPS_URL = "https://github.com/jerrit/ha-addon-range-assistant/blob/main/range_assistant/DOCS.md#keep-a-copy-off-this-machine";
 function backupsCard(status) {
   const captured = backupWhen(status.last_captured_at);
   const exported = backupWhen(status.last_export_at);
@@ -2784,7 +2786,9 @@ function backupsCard(status) {
     <p class="title backups-line"><span class="src-dot ${captured ? "ok" : ""}" aria-hidden="true"></span> Included in Home Assistant backups. Last captured: ${captured ? esc(captured) : "never"}</p>
     ${captured ? "" : `<p class="small muted">Tip: this fills in after the next Home Assistant backup that includes this add-on.</p>`}
     ${status.last_capture_stale ? `<p class="small warn-text">The last capture could not refresh its database copy, so the backup holds the copy from the time before.</p>` : ""}
+    ${captured && CAPTURE_SOURCES[status.last_capture_source] ? `<p class="small muted backups-source">Copy made ${esc(CAPTURE_SOURCES[status.last_capture_source])}</p>` : ""}
     <p class="small muted">Last manual export: ${exported ? esc(exported) : "never"}</p>
+    <p class="small backups-offsite">Tip: send Home Assistant backups to Google Drive or a NAS so a copy lives off this machine. ${extLink(DOCS_BACKUPS_URL, "How to set it up", "")}</p>
   </section>`;
 }
 async function renderBackup(alive) {

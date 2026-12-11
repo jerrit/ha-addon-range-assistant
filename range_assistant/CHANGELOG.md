@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.1
+
+- **A stopped add-on always leaves a recent database copy behind.** In 1.9.0 the consistent copy was only written just before a Home Assistant backup, and that step is skipped when the add-on is stopped, so a backup taken then could have had no database. The copy in `/data/ha-backup` is now also written when the add-on starts (after migrations), when it stops cleanly, and every 6 hours while it runs if the database changed. The pre-backup step is unchanged.
+- `last-captured.json` records what made the copy (`pre-hook`, `startup`, `shutdown`, `periodic`), and the Backups card shows it in small print.
+- The live database files stay excluded from Home Assistant backups, so a backup holds exactly one database, the consistent copy.
+- **Keep a copy off this machine:** new DOCS section on sending Home Assistant backups to Google Drive or a NAS with Home Assistant's own backup locations, and a one-line tip on the Backups card that links to it. No separate uploader or second sign-in is added.
+
 ## 1.9.0
 
 - **Reliable inclusion in Home Assistant backups.** Home Assistant backs the add-on up while it runs, and the live database is in WAL mode, so it is spread over the database file plus `-wal` and `-shm`, which a backup copies one after another. Before each backup, a pre hook now writes one consistent copy of the database with SQLite's online backup API to `/data/ha-backup/snapshot.sqlite3` and records the time. `backup_exclude` leaves the live database files out, so a backup holds exactly one, consistent database. Photos and attachments, `security.json`, `options.json` and the safety copies in `/data/backups` are all still included. Thumbnails (`thumbs/*`) and `tmp/*` are left out: a missing thumbnail falls back to the original photo and thumbnails are rebuilt when a backup zip is restored.

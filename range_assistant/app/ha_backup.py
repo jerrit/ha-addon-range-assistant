@@ -70,9 +70,18 @@ def _read_json(path: Path) -> dict:
         return {}
 
 
-def pre(data_dir: Path) -> int:
+SOURCES = ("pre-hook", "startup", "shutdown", "periodic")
+PERIOD_SECONDS = 6 * 3600
+_snapshot_lock = __import__("threading").Lock()
+
+
+def pre(data_dir: Path, source: str = "pre-hook") -> int:
     """Write the consistent copy. Returns a process exit code; 0 means the backup may go ahead."""
-    data_dir = Path(data_dir)
+    with _snapshot_lock:
+        return _pre(Path(data_dir), source)
+
+
+def _pre(data_dir: Path, source: str) -> int:
     live = data_dir / "range_assistant.db"
     folder = snapshot_dir(data_dir)
     folder.mkdir(parents=True, exist_ok=True)
@@ -82,16 +91,16 @@ def pre(data_dir: Path) -> int:
     captured = _now()
     if live.is_file():
         try:
-            source = sqlite3.connect(f"file:{live}?mode=ro", uri=True, timeout=30)
+            src_conn = sqlite3.connect(f"file:{live}?mode=ro", uri=True, timeout=30)
             try:
                 out = sqlite3.connect(partial)
                 try:
-                    source.backup(out)  # consistent even while the app writes
+                    src_conn.backup(out)  # consistent even while the app writes
                     out.execute("PRAGMA journal_mode = DELETE")
                 finally:
                     out.close()
             finally:
-                source.close()
+                src_conn.close()
             if not _integrity_ok(partial):
                 raise sqlite3.DatabaseError("snapshot failed its integrity check")
             os.replace(partial, target)
@@ -100,14 +109,71 @@ def pre(data_dir: Path) -> int:
             if target.is_file() and _integrity_ok(target):
                 # Keep the previous good copy rather than lose the database from the backup.
                 log.error("Could not refresh the backup copy (%s); the previous copy will be backed up", exc)
-                _write_json_atomic(folder / STAMP_FILE, {"captured_at": captured, "stale": True})
+                _write_json_atomic(folder / STAMP_FILE, {"captured_at": captured, "stale": True, "source": source})
                 return 0
             log.error("Could not write the backup copy: %s", exc)
             return 1
     for leftover in folder.glob("*.partial"):
         leftover.unlink(missing_ok=True)
-    _write_json_atomic(folder / STAMP_FILE, {"captured_at": captured, "stale": False})
+    _write_json_atomic(folder / STAMP_FILE, {"captured_at": captured, "stale": False, "source": source})
     return 0
+
+
+def _state_file(data_dir: Path) -> Path:
+    return snapshot_dir(data_dir) / "db-state.json"
+
+
+def db_fingerprint(data_dir: Path) -> list:
+    """Size and modification time of the database and its WAL: changes whenever the database is written."""
+    out = []
+    for suffix in ("", "-wal"):
+        path = Path(str(Path(data_dir) / "range_assistant.db") + suffix)
+        try:
+            stat = path.stat()
+            out.append([stat.st_size, stat.st_mtime_ns])
+        except OSError:
+            out.append(None)
+    return out
+
+
+def refresh(data_dir: Path, source: str, only_if_changed: bool = False) -> bool:
+    """Take a snapshot outside the backup hook. Never raises. Returns True if a new copy was written."""
+    try:
+        data_dir = Path(data_dir)
+        if not (data_dir / "range_assistant.db").is_file():
+            return False
+        fingerprint = db_fingerprint(data_dir)
+        if only_if_changed and snapshot_path(data_dir).is_file() and _read_json(_state_file(data_dir)).get("fingerprint") == fingerprint:
+            return False
+        if pre(data_dir, source) != 0:
+            return False
+        _write_json_atomic(_state_file(data_dir), {"fingerprint": db_fingerprint(data_dir)})
+        return True
+    except Exception:
+        log.exception("Could not refresh the backup copy (%s)", source)
+        return False
+
+
+class PeriodicSnapshot:
+    """Refreshes the copy every few hours while the add-on runs, but only when the database changed."""
+
+    def __init__(self, data_dir: Path, interval: float = PERIOD_SECONDS):
+        import threading
+
+        self.data_dir = Path(data_dir)
+        self.interval = interval
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, name="ha-backup-snapshot", daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def _loop(self) -> None:
+        while not self._stop.wait(self.interval):
+            refresh(self.data_dir, "periodic", only_if_changed=True)
 
 
 def post(data_dir: Path) -> int:
@@ -151,7 +217,8 @@ def _sidecars_present(live: Path) -> bool:
 
 def last_captured(data_dir: Path) -> dict:
     stamp = _read_json(snapshot_dir(data_dir) / STAMP_FILE)
-    return {"captured_at": stamp.get("captured_at"), "stale": bool(stamp.get("stale"))}
+    source = stamp.get("source")
+    return {"captured_at": stamp.get("captured_at"), "stale": bool(stamp.get("stale")), "source": source if source in SOURCES else None}
 
 
 def record_export(conn: sqlite3.Connection) -> None:
@@ -168,6 +235,7 @@ def status(conn: sqlite3.Connection, data_dir: Path) -> dict:
         "included_in_ha_backups": True,
         "last_captured_at": captured["captured_at"],
         "last_capture_stale": captured["stale"],
+        "last_capture_source": captured["source"],
         "snapshot_present": snapshot_path(data_dir).is_file(),
         "last_export_at": row[0] if row else None,
     }

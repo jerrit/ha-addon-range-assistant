@@ -133,17 +133,28 @@ Dates can be `2023-04-12`, `4/12/2023`, or `Apr 12, 2023`. Prices can include `$
 
 ## Backups and export
 
-**Home Assistant backups** include the add-on's `/data`: a consistent copy of the database, every photo and attachment, the PIN file and the safety copies. The add-on keeps running during the backup (`backup: hot`). Just before each backup, it writes a consistent copy of the database to `/data/ha-backup`, and the live database files are left out, because a running database in WAL mode is several files that could be copied at different moments. Thumbnails and temporary files are left out; they can be rebuilt.
+**Home Assistant backups** include the add-on's `/data`: a consistent copy of the database, every photo and attachment, the PIN file and the safety copies. The add-on keeps running during the backup (`backup: hot`). It keeps a consistent copy of the database in `/data/ha-backup`, written when the add-on starts, when it stops, every 6 hours if the database changed, and just before each backup. The live database files are left out of the backup, because a running database in WAL mode is several files that could be copied at different moments. Because the copy is refreshed when the add-on stops, a backup taken while the add-on is stopped still has the database. Thumbnails and temporary files are left out; they can be rebuilt.
 
 More → Backup and restore shows a **Backups** card: "Included in Home Assistant backups. Last captured: …" and the time of your last manual export.
 
 **To restore from a Home Assistant backup:** restore the backup (or just this add-on) from Settings → System → Backups, then start the add-on. The live database is not in the backup, so the add-on puts the consistent copy in place when it starts. Nothing else is needed.
 
+### Keep a copy off this machine
+
+Backups stored only on the Home Assistant machine are lost with it. Home Assistant can send its backups to other places:
+
+1. If you want Google Drive, add the **Google Drive** integration (Settings → Devices & services → Add integration → Google Drive) and follow its instructions. It creates a `Home Assistant` folder in your Drive.
+2. If you want a NAS such as a Synology, add the network storage with the **Backup** usage (Settings → System → Storage).
+3. Go to **Settings → System → Backups**. On the **Automatic backup** card, select **Configure backup settings**. Under **Locations**, turn on Google Drive, your network storage, or both. On the **Backup data** step, make sure **Range Assistant** is included under apps.
+4. Save. Home Assistant then copies each automatic backup to those locations.
+
+Backups are encrypted by default, so keep the backup encryption key somewhere safe. The in-app export zip is another copy you can keep elsewhere.
+
 **Export zip:** More → Backup and restore → **Download full backup** makes a zip of the database and every photo that you can keep somewhere else, and restore from the same page. Use it for a copy outside Home Assistant, or to move to another system.
 
 Home Assistant backups include this add-on's `/data` directory:
 
-- `ha-backup/snapshot.sqlite3` — a consistent copy of the database, written just before the backup (the live `range_assistant.db`, `-wal` and `-shm` are left out)
+- `ha-backup/snapshot.sqlite3` — a consistent copy of the database, refreshed at startup, shutdown, every few hours and just before the backup (the live `range_assistant.db`, `-wal` and `-shm` are left out)
 - `files/` — original photos and PDFs
 - `backups/` — safety copies (and `location-originals-…` if you ran the photo location cleanup)
 - `options.json` — these add-on options

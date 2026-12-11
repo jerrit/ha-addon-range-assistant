@@ -139,6 +139,10 @@ def create_app() -> FastAPI:
         finally:
             conn.close()
         log.info("Schema version %s, data in %s", version, settings.data_dir)
+        # A consistent copy for Home Assistant backups, so a stopped add-on always has a recent one.
+        ha_backup.refresh(settings.data_dir, "startup")
+        snapshot_timer = ha_backup.PeriodicSnapshot(settings.data_dir)
+        snapshot_timer.start()
         publisher = None
         if settings.mqtt_enabled:
             try:
@@ -163,6 +167,8 @@ def create_app() -> FastAPI:
                 watcher = None
         app.state.recall_watcher = watcher
         yield
+        snapshot_timer.stop()
+        ha_backup.refresh(settings.data_dir, "shutdown")
         if watcher is not None:
             watcher.stop()
         if publisher is not None:

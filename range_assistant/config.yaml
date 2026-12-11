@@ -1,5 +1,5 @@
 name: Range Assistant
-version: "1.9.0"
+version: "1.9.1"
 slug: range_assistant
 description: Document firearms and log range days, with photos, on this Home Assistant system.
 url: https://github.com/jerrit/ha-addon-range-assistant
@@ -45,8 +45,9 @@ backup: hot
 backup_pre: python -m app.ha_backup pre
 backup_post: python -m app.ha_backup post
 # The live database is in WAL mode, so it is several files that a running backup can copy
-# inconsistently. The pre hook writes one consistent copy to /data/ha-backup, and the live
-# files are left out. Thumbnails and tmp files can be rebuilt or are throwaway.
+# inconsistently. A consistent copy is written to /data/ha-backup before each backup, at
+# startup, at shutdown and every few hours, and the live files are left out, so a backup holds
+# exactly one database. Thumbnails and tmp files can be rebuilt or are throwaway.
 backup_exclude:
   - "range_assistant.db"
   - "range_assistant.db-wal"

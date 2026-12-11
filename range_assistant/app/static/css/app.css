@@ -1107,3 +1107,6 @@ body.off-privacy .f-privacy { display: none !important; }
 .backups-line { display: flex; align-items: baseline; gap: 8px; line-height: 1.4; }
 .backups-line .src-dot { align-self: center; }
 .backups-card .small { margin: 6px 0 0; }
+.backups-card .backups-source { font-size: 12px; opacity: 0.85; }
+.backups-offsite { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 10px !important; line-height: 1.45; }
+.backups-offsite a { color: var(--brand-bright); }
