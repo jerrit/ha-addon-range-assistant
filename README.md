@@ -17,14 +17,19 @@ Built for a phone in the Home Assistant companion app. These use demo data, not 
   </tr>
   <tr>
     <td align="center"><img src="docs/screenshots/firearm-detail.png" alt="Firearm detail with rounds since cleaning and serial number" width="240"><br><sub>Firearm detail</sub></td>
-    <td align="center"><img src="docs/screenshots/firearms-dark.png" alt="Firearms list filtered by storage location, dark mode" width="240"><br><sub>Firearms list (dark mode)</sub></td>
+    <td align="center"><img src="docs/screenshots/firearm-accessories.png" alt="Firearm details with accessories rolled into the total value" width="240"><br><sub>Accessories and total value</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/firearm-sold.png" alt="A firearm marked sold, with buyer and price" width="240"><br><sub>Sold firearm with status details</sub></td>
+    <td align="center"><img src="docs/screenshots/accessories-dark.png" alt="Accessories grouped by kind with values" width="240"><br><sub>Accessories (dark mode)</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="docs/screenshots/ammo-list.png" alt="Ammo inventory with rounds on hand and low-stock badges" width="240"><br><sub>Ammo inventory</sub></td>
-    <td align="center"><img src="docs/screenshots/ammo-detail-dark.png" alt="Ammo line detail with on-hand count and range-day usage, dark mode" width="240"><br><sub>Ammo detail (dark mode)</sub></td>
+    <td align="center"><img src="docs/screenshots/ammo-detail-dark.png" alt="Ammo line with on-hand count and history, dark mode" width="240"><br><sub>Ammo detail (dark mode)</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="docs/screenshots/range-day-ammo.png" alt="Range day form with an ammo picker per firearm" width="240"><br><sub>Range day with ammo used</sub></td>
+    <td align="center"><img src="docs/screenshots/firearms-dark.png" alt="Firearms list, dark mode" width="240"><br><sub>Firearms list (dark mode)</sub></td>
   </tr>
 </table>
 

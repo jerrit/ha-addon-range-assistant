@@ -378,7 +378,7 @@ async function openCleaningSheet(presetId) {
 }
 
 function route() {
-  const hash = location.hash || "#/";
+  const hash = (location.hash || "#/").split("?")[0];
   const matchers = [
     [/^#\/firearms\/new$/, "firearm-form", null],
     [/^#\/firearms\/(\d+)\/edit$/, "firearm-form", "firearms"],
@@ -394,6 +394,10 @@ function route() {
     [/^#\/more\/ammo\/(\d+)$/, "ammo-detail", "more"],
     [/^#\/more\/ammo$/, "ammo", "more"],
     [/^#\/more\/photos$/, "photo-cleanup", "more"],
+    [/^#\/more\/accessories\/new$/, "accessory-form", "more"],
+    [/^#\/more\/accessories\/(\d+)\/edit$/, "accessory-form", "more"],
+    [/^#\/more\/accessories\/(\d+)$/, "accessory-detail", "more"],
+    [/^#\/more\/accessories$/, "accessories", "more"],
     [/^#\/more\/licenses\/new$/, "license-form", "more"],
     [/^#\/more\/licenses\/(\d+)\/edit$/, "license-form", "more"],
     [/^#\/more\/licenses\/(\d+)$/, "license", "more"],
@@ -435,6 +439,9 @@ async function render() {
     else if (current.name === "ammo-detail") await renderAmmoDetail(current.id, alive);
     else if (current.name === "ammo-form") await renderAmmoForm(current.id, alive);
     else if (current.name === "photo-cleanup") await renderPhotoCleanup(alive);
+    else if (current.name === "accessories") await renderAccessories(alive);
+    else if (current.name === "accessory-detail") await renderAccessoryDetail(current.id, alive);
+    else if (current.name === "accessory-form") await renderAccessoryForm(current.id, alive);
     if (!alive()) return;
     markSave();
   } catch (error) {
@@ -457,12 +464,16 @@ async function renderHome(alive) {
       <article class="stat"><b>${num(data.total_rounds)}</b><span>Lifetime rounds</span></article>
       <article class="stat"><b>${esc(since)}</b><span>Since the range</span></article>
     </section>
-    <p class="muted small">${num(data.range_days_this_year)} range days this year · <button class="linkish" type="button" data-href="#/more/ammo">${num(data.ammo_on_hand)} rounds of ammo on hand</button></p>
+    <p class="muted small">${data.inactive_count ? `<button class="linkish" type="button" data-action="show-inactive">${num(data.inactive_count)} sold/lost/stolen not counted</button> · ` : ""}${num(data.range_days_this_year)} range days this year · <button class="linkish" type="button" data-href="#/more/ammo">${num(data.ammo_on_hand)} rounds of ammo on hand</button></p>
     <h2 class="section-title">Needs attention${data.needs_attention.length ? ` <span class="count-pill">${data.needs_attention.length}</span>` : ""}</h2>
     ${data.needs_attention.length ? data.needs_attention.map(attentionRow).join("") : `<p class="empty">All caught up. Nothing needs attention.</p>`}
     <h2 class="section-title">Recent range days</h2>
     ${data.recent_range_days.length ? data.recent_range_days.map(rangeRow).join("") : `<p class="empty">No range days yet.</p>`}
   `;
+  actions["show-inactive"] = () => {
+    saveFilters(Object.assign({ q: "", location: "all", group: false }, filters(), { status: "inactive" }));
+    location.hash = "#/firearms";
+  };
 }
 
 function gunCard(gun) {
@@ -477,10 +488,12 @@ function gunCard(gun) {
       <span class="small muted">${esc(gun.caliber || "Caliber not set")}${gun.firearm_type ? " · " + esc(gun.firearm_type) : ""}</span>
       <span class="small mono">${gun.serial ? esc(gun.serial) : "No serial"}</span>
       <span class="small muted">${esc(gun.location_name || "Unassigned")} · ${num(gun.rounds_since_cleaning)} since cleaning</span>
-      ${gun.cleaning_due ? `<span class="badge">Cleaning due</span>` : ""}
+      ${gun.status && gun.status !== "owned" ? `<span class="badge status-${esc(gun.status)}">${esc(STATUS_LABELS[gun.status] || gun.status)}</span>` : gun.cleaning_due ? `<span class="badge">Cleaning due</span>` : ""}
     </span>
   </button>`;
 }
+const STATUS_LABELS = { owned: "Owned", sold: "Sold", transferred: "Transferred", lost: "Lost", stolen: "Stolen" };
+const ACCESSORY_KINDS = ["Optic", "Light", "Magazine", "Suppressor", "Sling", "Holster", "Grip", "Laser", "Other"];
 function attentionRow(item) {
   const href = item.type === "firearm" ? `#/firearms/${item.id}` : item.type === "license" ? `#/more/licenses/${item.id}` : `#/more/ammo/${item.id}`;
   const icon = item.type === "firearm"
@@ -528,9 +541,9 @@ function licenseRow(item) {
 
 async function renderFirearms(alive) {
   bar({ title: "Firearms", tab: "firearms", action: `<button class="text-btn" type="button" data-href="#/firearms/new">Add</button>` });
-  const [guns, locations] = await Promise.all([api("api/firearms"), api("api/locations")]);
+  const state = Object.assign({ q: "", location: "all", group: false, status: "owned" }, filters());
+  const [guns, locations] = await Promise.all([api("api/firearms?status=" + encodeURIComponent(state.status)), api("api/locations")]);
   if (!alive()) return;
-  const state = Object.assign({ q: "", location: "all", group: false }, filters());
   pageData.guns = guns;
   pageData.locations = locations;
   pageData.filter = state;
@@ -540,6 +553,7 @@ async function renderFirearms(alive) {
   main.innerHTML = `
     <input class="search" id="gun-search" placeholder="Search make, model, serial" value="${esc(state.q)}" aria-label="Search firearms">
     ${locations.length ? `<div class="chips">${chips.join("")}</div>` : ""}
+    <div class="chips status-chips">${[["owned", "Owned"], ["inactive", "Sold, lost, stolen"], ["all", "All"]].map(([value, label]) => `<button type="button" class="chip${state.status === value ? " active" : ""}" data-action="filter-status" data-value="${value}">${label}</button>`).join("")}</div>
     <button type="button" class="chip" data-action="toggle-group">${state.group ? "Grouped by location" : "Group by location"}</button>
     <div id="gun-list"></div>
   `;
@@ -551,6 +565,11 @@ async function renderFirearms(alive) {
   });
   actions["filter-loc"] = (button) => {
     pageData.filter.location = button.dataset.value;
+    saveFilters(pageData.filter);
+    render();
+  };
+  actions["filter-status"] = (button) => {
+    pageData.filter.status = button.dataset.value;
     saveFilters(pageData.filter);
     render();
   };
@@ -574,7 +593,8 @@ function paintGuns() {
   const host = document.getElementById("gun-list");
   if (!host) return;
   if (!guns.length) {
-    host.innerHTML = `<p class="empty">${pageData.guns.length ? "No firearms match." : "No firearms yet. Add the first one, including its serial number."}</p>`;
+    const none = state.status === "inactive" ? "Nothing sold, transferred, lost, or stolen." : "No firearms yet. Add the first one, including its serial number.";
+    host.innerHTML = `<p class="empty">${pageData.guns.length ? "No firearms match." : none}</p>`;
     return;
   }
   if (!state.group) {
@@ -624,7 +644,13 @@ async function renderFirearm(id, alive) {
   const docs = []
     .concat(gun.photos.receipts.map((photo) => fileRow(photo, "Receipt")))
     .concat(gun.photos.documents.map((photo) => fileRow(photo, "Document")));
+  const detail = gun.status_detail || {};
+  const statusBanner = gun.status && gun.status !== "owned"
+    ? `<div class="banner status-banner status-${esc(gun.status)}"><b>${esc(STATUS_LABELS[gun.status])}${detail.changed_on ? " " + esc(prettyDate(detail.changed_on)) : ""}</b>${detail.counterparty ? `<span>${esc(detail.counterparty)}</span>` : ""}${detail.price != null ? `<span>${money(detail.price)}</span>` : ""}<span class="small">Hidden from the default list and not counted in collection value.</span></div>`
+    : "";
+  const accessoryRows = gun.accessories.map(accessoryRow).join("");
   main.innerHTML = `
+    ${statusBanner}
     ${slides}
     <section class="card">
       <p class="eyebrow">Rounds since cleaning</p>
@@ -658,8 +684,15 @@ async function renderFirearm(id, alive) {
       <span>Price</span><b>${money(gun.purchase_price)}</b>
       <span>From</span><b>${esc(gun.purchased_from || "—")}</b>
       <span>Value</span><b>${money(gun.current_value)}</b>
+      ${gun.accessory_value ? `<span>Accessories</span><b>${money(gun.accessory_value)}</b><span>Total</span><b class="accent-text">${money(gun.total_value)}</b>` : ""}
     </section>
     ${gun.notes ? `<section class="card notes">${esc(gun.notes)}</section>` : ""}
+    <h2 class="section-title">Accessories${gun.accessories.length ? ` <span class="count-pill">${gun.accessories.length}</span>` : ""}</h2>
+    ${accessoryRows || `<p class="muted">Optics, lights, magazines. Their value adds to this firearm and the collection.</p>`}
+    <div class="pair">
+      <button class="ghost" type="button" data-href="#/more/accessories/new?firearm=${id}">Add accessory</button>
+      <button class="ghost" type="button" data-action="attach-accessory">Attach existing</button>
+    </div>
     <h2 class="section-title">Receipts and documents</h2>
     ${docs.join("") || `<p class="muted">No receipts yet.</p>`}
     <button class="ghost" type="button" data-action="add-kind" data-kind="receipt">Add receipt or document</button>
@@ -668,6 +701,15 @@ async function renderFirearm(id, alive) {
     <button class="ghost" type="button" data-action="clean-this">Log cleaning</button>
     <h2 class="section-title">Location history</h2>
     ${gun.location_history.length ? gun.location_history.map((item) => `<p class="small">${esc(prettyDate(item.moved_at))}: ${esc(item.from_name || "Unassigned")} → ${esc(item.to_name || "Unassigned")}${item.notes ? " · " + esc(item.notes) : ""}</p>`).join("") : `<p class="muted">No moves recorded.</p>`}
+    <h2 class="section-title">Ownership</h2>
+    <section class="card">
+      <p class="eyebrow">Status</p>
+      <p class="title">${esc(STATUS_LABELS[gun.status || "owned"])}</p>
+      ${gun.status_history.length ? gun.status_history.map((item) => `<p class="small">${esc(prettyDate(item.changed_on))}: ${esc(STATUS_LABELS[item.status] || item.status)}${item.counterparty ? " · " + esc(item.counterparty) : ""}${item.price != null ? " · " + money(item.price) : ""}${item.notes ? " · " + esc(item.notes) : ""}</p>`).join("") : `<p class="small muted">No status changes recorded.</p>`}
+      <button class="ghost" type="button" data-action="change-status">Change status</button>
+    </section>
+    <button class="ghost" type="button" data-action="theft-report">Theft / loss report (PDF)</button>
+    <p class="small muted">Serials, photos, description, purchase proof, and accessories, ready for police or your insurer.</p>
     <button class="danger" type="button" data-action="delete-gun">Delete firearm</button>
   `;
   const carousel = document.getElementById("carousel");
@@ -695,8 +737,63 @@ async function renderFirearm(id, alive) {
     toast("Removed");
     render();
   };
+  actions["change-status"] = () => {
+    openSheet(`
+      <h2>Change status</h2>
+      <form id="status-form">
+        <div class="chips">${Object.entries(STATUS_LABELS).map(([value, label]) => `<button type="button" class="chip${value === (gun.status || "owned") ? " active" : ""}" data-action="pick-status" data-value="${value}">${label}</button>`).join("")}</div>
+        <input type="hidden" name="status" value="${esc(gun.status || "owned")}">
+        <label>Date <input type="date" name="changed_on" value="${todayISO()}"></label>
+        <label><span id="party-label">Buyer, recipient, or report details</span> <input name="counterparty" maxlength="200" placeholder="Name, FFL, or police report #"></label>
+        <label>Price <input name="price" inputmode="decimal" placeholder="Sale price, if any"></label>
+        <label>Notes <textarea name="notes"></textarea></label>
+        <p class="form-error" hidden></p>
+        <button class="primary" type="submit">Save status</button>
+      </form>
+    `);
+    stashSubmit();
+    actions["pick-status"] = (button) => {
+      const form = document.getElementById("status-form");
+      form.status.value = button.dataset.value;
+      form.querySelectorAll("[data-action=pick-status]").forEach((chip) => chip.classList.toggle("active", chip === button));
+    };
+    actions.submit = async (form) => {
+      try {
+        await send(`api/firearms/${gun.id}/status`, "POST", {
+          status: form.status.value,
+          changed_on: form.changed_on.value,
+          counterparty: form.counterparty.value,
+          price: form.price.value === "" ? null : form.price.value,
+          notes: form.notes.value,
+        });
+        closeSheet();
+        toast("Status saved");
+        render();
+      } catch (error) { fail(form, error); }
+    };
+  };
+  actions["theft-report"] = async () => {
+    try {
+      await download(`api/firearms/${gun.id}/theft-report.pdf`, `theft-report-${(gun.make + "-" + gun.model).replace(/[^A-Za-z0-9-]+/g, "-")}.pdf`);
+      toast("Report downloaded");
+    } catch (error) { toast(error.message); }
+  };
+  actions["attach-accessory"] = async () => {
+    const all = await api("api/accessories");
+    const choices = all.filter((item) => item.firearm_id !== gun.id);
+    if (!choices.length) return toast("No other accessories. Add one first.");
+    openSheet(`<h2>Attach to ${esc(name)}</h2>${choices.map((item) => `<button class="sheet-action" type="button" data-action="attach-pick" data-id="${item.id}">${esc(item.kind)} · ${esc(item.label)}<br><span class="small muted">${esc(item.firearm_label || "Not attached")}</span></button>`).join("")}`);
+    actions["attach-pick"] = async (button) => {
+      try {
+        await send("api/accessories/" + button.dataset.id, "PATCH", { firearm_id: gun.id });
+        closeSheet();
+        toast("Attached");
+        render();
+      } catch (error) { toast(error.message); }
+    };
+  };
   actions["delete-gun"] = async () => {
-    if (!confirm("Delete this firearm, its photos, and its serials? Range-day totals will drop.")) return;
+    if (!confirm("Delete this firearm, its photos, and its serials? Range-day totals will drop. If you sold or transferred it, change its status instead to keep the record.")) return;
     await api("api/firearms/" + gun.id, { method: "DELETE" });
     toast("Deleted");
     location.hash = "#/firearms";
@@ -973,7 +1070,7 @@ function queueRoundSave() {
 
 async function renderRangeForm(id, alive) {
   const [guns, places, weather, ammo] = await Promise.all([
-    api("api/firearms"),
+    api("api/firearms?status=all"),
     suggest("range_location"),
     suggest("weather"),
     api("api/ammo"),
@@ -1037,7 +1134,7 @@ async function renderRangeForm(id, alive) {
   actions["discard-draft"] = () => { Drafts.clear(key); flushDraft = null; render(); };
   actions["pick-gun"] = () => {
     const taken = new Set(pageData.guns.map((gun) => gun.firearm_id));
-    const choices = guns.filter((gun) => !taken.has(gun.id));
+    const choices = guns.filter((gun) => !taken.has(gun.id) && (gun.status || "owned") === "owned");
     if (!choices.length) return toast(guns.length ? "Every firearm is already on this day" : "Add a firearm first");
     openSheet(`<h2>Add a firearm</h2>${choices.map((gun) => `<button class="sheet-action" type="button" data-action="add-gun" data-id="${gun.id}">${esc(gun.make)} ${esc(gun.model)}<br><span class="small mono">${esc(gun.serial || "")}</span></button>`).join("")}`);
   };
@@ -1116,6 +1213,7 @@ async function renderMore(alive) {
     <p class="muted">Serials, photos, and documents stay in this add-on's data folder. Version ${esc(health.version)}.</p>
     <button class="primary" type="button" id="quick-export">Download full backup</button>
     <button class="row list-button" type="button" data-href="#/more/ammo"><span class="grow"><span class="title">Ammo</span><span class="small muted">Inventory, low-stock alerts, range-day usage</span></span></button>
+    <button class="row list-button" type="button" data-href="#/more/accessories"><span class="grow"><span class="title">Accessories</span><span class="small muted">Optics, lights, magazines, moved between guns</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/locations"><span class="grow"><span class="title">Locations</span><span class="small muted">Safes, vehicles, loaned out</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/licenses"><span class="grow"><span class="title">Licenses & documents</span><span class="small muted">Carry licenses, stamps, expiration</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/photos"><span class="grow"><span class="title">Photo location data</span><span class="small muted">Remove GPS from photos saved before 1.1.0</span></span></button>
@@ -1297,6 +1395,164 @@ async function renderAmmoForm(id, alive) {
       flushDraft = null;
       toast("Saved");
       location.hash = "#/more/ammo/" + saved.id;
+    } catch (error) {
+      fail(current, error);
+      button.disabled = false;
+    }
+  };
+}
+
+function accessoryRow(item) {
+  return `<button class="row list-button" type="button" data-href="#/more/accessories/${item.id}">
+    <div class="ph thumb-sm ph-acc">${esc((item.kind || "AC").slice(0, 2).toUpperCase())}</div>
+    <span class="grow">
+      <span class="title">${esc(item.label)}${item.quantity > 1 ? ` <span class="muted">×${num(item.quantity)}</span>` : ""}</span>
+      <span class="small muted">${esc(item.kind || "Accessory")} · ${esc(item.firearm_label || "Not attached")}</span>
+      ${item.serial ? `<span class="small mono">${esc(item.serial)}</span>` : ""}
+    </span>
+    <span class="qty">${item.current_value != null ? money(item.current_value) : "—"}</span>
+  </button>`;
+}
+
+async function renderAccessories(alive) {
+  bar({ title: "Accessories", tab: "more", back: "#/more", action: `<button class="text-btn" type="button" data-href="#/more/accessories/new">Add</button>` });
+  const items = await api("api/accessories");
+  if (!alive()) return;
+  const value = items.reduce((sum, item) => sum + (item.current_value || 0), 0);
+  const loose = items.filter((item) => !item.firearm_id).length;
+  const groups = new Map();
+  items.forEach((item) => {
+    const key = item.kind || "Other";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  });
+  main.innerHTML = `
+    <section class="stats">
+      <article class="stat"><b>${num(items.length)}</b><span>Items</span></article>
+      <article class="stat"><b>${money(value)}</b><span>Value</span></article>
+    </section>
+    ${loose ? `<p class="muted small">${num(loose)} not attached to a firearm.</p>` : ""}
+    ${items.length ? Array.from(groups.entries()).map(([kind, list]) => `<h2 class="section-title">${esc(kind)}</h2>${list.map(accessoryRow).join("")}`).join("") : `<p class="empty">No accessories yet. Add optics, lights, and magazines so their value and serials are on record.</p>`}
+  `;
+}
+
+async function renderAccessoryDetail(id, alive) {
+  const [item, guns] = await Promise.all([api("api/accessories/" + id), api("api/firearms")]);
+  if (!alive()) return;
+  bar({ title: item.label, tab: "more", back: "#/more/accessories", action: `<button class="text-btn" type="button" data-href="#/more/accessories/${id}/edit">Edit</button>` });
+  main.innerHTML = `
+    <section class="card">
+      <p class="eyebrow">${esc(item.kind || "Accessory")}</p>
+      <p class="title" style="font-size:20px">${esc(item.label)}${item.quantity > 1 ? ` ×${num(item.quantity)}` : ""}</p>
+      <p class="muted">${item.firearm_id ? `On <button class="linkish" type="button" data-href="#/firearms/${item.firearm_id}">${esc(item.firearm_label)}</button>` : "Not attached to a firearm"}</p>
+      <button class="primary" type="button" data-action="move-acc">${item.firearm_id ? "Move to another firearm" : "Attach to a firearm"}</button>
+    </section>
+    <section class="card kv">
+      <span>Serial</span><b class="mono">${esc(item.serial || "—")}</b>
+      <span>Quantity</span><b>${num(item.quantity)}</b>
+      <span>Purchased</span><b>${esc(prettyDate(item.purchase_date))}</b>
+      <span>Price</span><b>${money(item.purchase_price)}</b>
+      <span>Value</span><b>${money(item.current_value)}</b>
+    </section>
+    ${item.notes ? `<section class="card notes">${esc(item.notes)}</section>` : ""}
+    <h2 class="section-title">History</h2>
+    ${item.moves.length ? item.moves.map((move) => `<p class="small">${esc(prettyDate(move.moved_at))}: ${esc(move.from_label || "Not attached")} → ${esc(move.to_label || "Not attached")}${move.notes ? " · " + esc(move.notes) : ""}</p>`).join("") : `<p class="muted">No moves recorded.</p>`}
+    <button class="danger" type="button" data-action="delete-acc">Delete accessory</button>
+  `;
+  actions["move-acc"] = () => {
+    openSheet(`
+      <h2>Move ${esc(item.label)}</h2>
+      <form id="move-form">
+        <label>To
+          <select name="firearm_id">
+            <option value="">Not attached (in storage)</option>
+            ${guns.map((gun) => `<option value="${gun.id}"${gun.id === item.firearm_id ? " selected" : ""}>${esc(gun.make)} ${esc(gun.model)}</option>`).join("")}
+          </select>
+        </label>
+        <label>Date <input type="date" name="moved_at" value="${todayISO()}"></label>
+        <label>Note <input name="move_note" maxlength="200" placeholder="Swapped for the carry gun"></label>
+        <p class="form-error" hidden></p>
+        <button class="primary" type="submit">Move</button>
+      </form>
+    `);
+    stashSubmit();
+    actions.submit = async (form) => {
+      try {
+        await send("api/accessories/" + id, "PATCH", { firearm_id: form.firearm_id.value ? Number(form.firearm_id.value) : null, moved_at: form.moved_at.value, move_note: form.move_note.value });
+        closeSheet();
+        toast("Moved");
+        render();
+      } catch (error) { fail(form, error); }
+    };
+  };
+  actions["delete-acc"] = async () => {
+    if (!confirm("Delete this accessory and its history?")) return;
+    await api("api/accessories/" + id, { method: "DELETE" });
+    toast("Deleted");
+    location.hash = "#/more/accessories";
+  };
+}
+
+async function renderAccessoryForm(id, alive) {
+  const preset = new URLSearchParams((location.hash.split("?")[1]) || "").get("firearm");
+  const [guns, existing] = await Promise.all([api("api/firearms"), id ? api("api/accessories/" + id) : Promise.resolve(null)]);
+  if (!alive()) return;
+  const source = existing || { kind: "Optic", quantity: 1, firearm_id: preset ? Number(preset) : null };
+  const back = id ? `#/more/accessories/${id}` : preset ? `#/firearms/${preset}` : "#/more/accessories";
+  bar({ title: id ? "Edit accessory" : "Add accessory", tab: "more", back });
+  main.innerHTML = `
+    <form id="editor">
+      <label>Kind <input name="kind" maxlength="40" value="${esc(source.kind || "")}"></label>
+      <div class="chips" id="kind-chips"></div>
+      <div class="pair">
+        <label>Make <input name="make" maxlength="80" value="${esc(source.make || "")}"></label>
+        <label>Model <input name="model" maxlength="80" value="${esc(source.model || "")}"></label>
+      </div>
+      <div class="pair">
+        <label>Serial <input name="serial" maxlength="80" class="mono" value="${esc(source.serial || "")}"></label>
+        <label>Quantity <input name="quantity" inputmode="numeric" value="${source.quantity ?? 1}"></label>
+      </div>
+      <label>On firearm
+        <select name="firearm_id">
+          <option value="">Not attached</option>
+          ${guns.map((gun) => `<option value="${gun.id}"${String(source.firearm_id) === String(gun.id) ? " selected" : ""}>${esc(gun.make)} ${esc(gun.model)}</option>`).join("")}
+        </select>
+      </label>
+      <div class="pair">
+        <label>Purchased <input type="date" name="purchase_date" value="${esc(source.purchase_date || "")}"></label>
+        <label>Price <input name="purchase_price" inputmode="decimal" value="${source.purchase_price ?? ""}"></label>
+      </div>
+      <label>Current value (total for the quantity) <input name="current_value" inputmode="decimal" value="${source.current_value ?? ""}"></label>
+      <label>Notes <textarea name="notes">${esc(source.notes || "")}</textarea></label>
+      <div class="savebar">
+        <p class="form-error" hidden></p>
+        <button class="primary" type="submit">Save accessory</button>
+      </div>
+    </form>
+  `;
+  const form = document.getElementById("editor");
+  const paint = () => { document.getElementById("kind-chips").innerHTML = chipButtons("kind", ACCESSORY_KINDS, form.kind.value); };
+  paint();
+  form.addEventListener("input", paint);
+  actions.submit = async (current) => {
+    const button = current.querySelector("[type=submit]");
+    button.disabled = true;
+    const payload = {
+      kind: current.kind.value,
+      make: current.make.value,
+      model: current.model.value,
+      serial: current.serial.value,
+      quantity: current.quantity.value || 1,
+      firearm_id: current.firearm_id.value ? Number(current.firearm_id.value) : null,
+      purchase_date: current.purchase_date.value || null,
+      purchase_price: current.purchase_price.value === "" ? null : current.purchase_price.value,
+      current_value: current.current_value.value === "" ? null : current.current_value.value,
+      notes: current.notes.value,
+    };
+    try {
+      const saved = await send(id ? "api/accessories/" + id : "api/accessories", id ? "PATCH" : "POST", payload);
+      toast("Saved");
+      location.hash = preset && !id ? "#/firearms/" + preset : "#/more/accessories/" + saved.id;
     } catch (error) {
       fail(current, error);
       button.disabled = false;

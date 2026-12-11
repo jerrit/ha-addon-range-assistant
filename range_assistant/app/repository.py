@@ -34,6 +34,7 @@ TABLES: dict[str, list[str]] = {
         "notes",
         "location_id",
         "cleaning_interval",
+        "status",
         "created_at",
         "updated_at",
     ],
@@ -98,14 +99,52 @@ TABLES: dict[str, list[str]] = {
         "updated_at",
     ],
     "ammo_adjustments": ["id", "ammo_id", "delta", "reason", "notes", "created_at"],
+    "firearm_status_history": [
+        "id",
+        "firearm_id",
+        "status",
+        "changed_on",
+        "counterparty",
+        "price_cents",
+        "notes",
+        "created_at",
+    ],
+    "accessories": [
+        "id",
+        "kind",
+        "make",
+        "model",
+        "serial",
+        "quantity",
+        "purchase_date",
+        "purchase_price_cents",
+        "current_value_cents",
+        "firearm_id",
+        "notes",
+        "created_at",
+        "updated_at",
+    ],
+    "accessory_moves": [
+        "id",
+        "accessory_id",
+        "from_firearm_id",
+        "to_firearm_id",
+        "from_label",
+        "to_label",
+        "moved_at",
+        "notes",
+    ],
 }
 
 # Tables and columns added after the first backup format. Older zips that lack
 # them still restore; the missing values get these defaults.
-ADDED_TABLES = {"ammo", "ammo_adjustments"}
+ADDED_TABLES = {"ammo", "ammo_adjustments", "firearm_status_history", "accessories", "accessory_moves"}
 ADDED_COLUMNS: dict[str, dict] = {
     "range_day_firearms": {"ammo_id": None},
+    "firearms": {"status": "owned"},
 }
+
+STATUSES = ("owned", "sold", "transferred", "lost", "stolen")
 
 IMPORT_ORDER = [
     "locations",
@@ -119,6 +158,9 @@ IMPORT_ORDER = [
     "licenses",
     "location_history",
     "photos",
+    "firearm_status_history",
+    "accessories",
+    "accessory_moves",
 ]
 
 
@@ -238,6 +280,11 @@ def _firearm_summary(conn: sqlite3.Connection, row: sqlite3.Row, location_name: 
         """,
         (row["id"],),
     ).fetchone()
+    accessory_cents = conn.execute(
+        "SELECT COALESCE(SUM(current_value_cents), 0) FROM accessories WHERE firearm_id = ?",
+        (row["id"],),
+    ).fetchone()[0]
+    accessory_value = cents_to_dollars(int(accessory_cents)) or 0
     receipt_count = conn.execute(
         """
         SELECT COUNT(*) FROM photos
@@ -265,19 +312,40 @@ def _firearm_summary(conn: sqlite3.Connection, row: sqlite3.Row, location_name: 
         "cover_photo_id": cover[0] if cover else None,
         "serial_photo_id": serial_photo[0] if serial_photo else None,
         "receipt_count": int(receipt_count),
+        "status": row["status"] if "status" in row.keys() else "owned",
+        "accessory_value": accessory_value,
+        "total_value": (
+            round((cents_to_dollars(row["current_value_cents"]) or 0) + accessory_value, 2)
+            if row["current_value_cents"] is not None or accessory_value
+            else None
+        ),
         "cleaning_due": bool(interval) and stats["rounds_since_cleaning"] >= interval,
         **stats,
     }
 
 
-def list_firearms(conn: sqlite3.Connection) -> list[dict]:
+def list_firearms(conn: sqlite3.Connection, status: str = "all") -> list[dict]:
+    """status: 'all', 'owned', 'inactive' (anything not owned), or one status."""
+    where = ""
+    params: tuple = ()
+    if status == "owned":
+        where = "WHERE f.status = 'owned'"
+    elif status == "inactive":
+        where = "WHERE f.status != 'owned'"
+    elif status in STATUSES:
+        where = "WHERE f.status = ?"
+        params = (status,)
+    elif status != "all":
+        raise BadInput("Unknown status filter")
     rows = conn.execute(
-        """
+        f"""
         SELECT f.*, l.name AS location_name
         FROM firearms f
         LEFT JOIN locations l ON l.id = f.location_id
+        {where}
         ORDER BY f.make COLLATE NOCASE, f.model COLLATE NOCASE, f.id
-        """
+        """,
+        params,
     ).fetchall()
     return [_firearm_summary(conn, row, row["location_name"]) for row in rows]
 
@@ -381,6 +449,9 @@ def get_firearm(conn: sqlite3.Connection, firearm_id: int) -> dict:
     }
     data["location_history"] = location_history(conn, firearm_id)
     data["cleanings"] = list_cleanings(conn, firearm_id)
+    data["status_history"] = status_history(conn, firearm_id)
+    data["status_detail"] = data["status_history"][0] if data["status_history"] else None
+    data["accessories"] = list_accessories(conn, firearm_id=firearm_id)
     return data
 
 
@@ -549,6 +620,16 @@ def delete_firearm(conn: sqlite3.Connection, firearm_id: int) -> list[str]:
             "UPDATE licenses SET firearm_id = NULL, updated_at = ? WHERE firearm_id = ?",
             (now, firearm_id),
         )
+        label = _firearm_label(conn, firearm_id)
+        for item in conn.execute("SELECT id FROM accessories WHERE firearm_id = ?", (firearm_id,)).fetchall():
+            conn.execute(
+                """
+                INSERT INTO accessory_moves (accessory_id, from_firearm_id, to_firearm_id, from_label, to_label, moved_at, notes)
+                VALUES (?, ?, NULL, ?, '', ?, 'Firearm deleted')
+                """,
+                (item["id"], firearm_id, label, now[:10]),
+            )
+        conn.execute("UPDATE accessories SET firearm_id = NULL, updated_at = ? WHERE firearm_id = ?", (now, firearm_id))
         conn.execute("DELETE FROM firearms WHERE id = ?", (firearm_id,))
     return names
 
@@ -722,7 +803,7 @@ def list_locations(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
         """
         SELECT l.*,
-               (SELECT COUNT(*) FROM firearms f WHERE f.location_id = l.id) AS gun_count,
+               (SELECT COUNT(*) FROM firearms f WHERE f.location_id = l.id AND f.status = 'owned') AS gun_count,
                (SELECT COUNT(*) FROM ammo a WHERE a.location_id = l.id) AS ammo_count
         FROM locations l
         ORDER BY l.sort_order, l.name COLLATE NOCASE
@@ -1170,7 +1251,8 @@ def delete_license(conn: sqlite3.Connection, license_id: int) -> list[str]:
 
 
 def dashboard(conn: sqlite3.Connection, today: date, window: int) -> dict:
-    firearms = list_firearms(conn)
+    everything = list_firearms(conn)
+    firearms = [gun for gun in everything if gun["status"] == "owned"]
     due = [gun for gun in firearms if gun["cleaning_due"]]
     due.sort(key=lambda gun: gun["rounds_since_cleaning"], reverse=True)
     recent = list_range_days(conn)[:6]
@@ -1180,8 +1262,7 @@ def dashboard(conn: sqlite3.Connection, today: date, window: int) -> dict:
         if item["expiring_soon"]
     ]
     expiring.sort(key=lambda item: item["days_until_expiration"] if item["days_until_expiration"] is not None else 99999)
-    values = [gun["current_value"] for gun in firearms if gun["current_value"] is not None]
-    total_value = round(sum(values), 2) if values else 0
+    total_value = collection_value(conn)
     last = conn.execute("SELECT MAX(shot_date) FROM range_days").fetchone()[0]
     days_since = None
     if last:
@@ -1200,7 +1281,8 @@ def dashboard(conn: sqlite3.Connection, today: date, window: int) -> dict:
         "ammo_low_count": sum(1 for line in ammo if line["low_stock"]),
         "firearm_count": len(firearms),
         "total_value": total_value,
-        "total_rounds": sum(gun["lifetime_rounds"] for gun in firearms),
+        "total_rounds": sum(gun["lifetime_rounds"] for gun in everything),
+        "inactive_count": len(everything) - len(firearms),
         "days_since_range": days_since,
         "range_days_this_year": int(this_year),
         "due_for_cleaning": due,
@@ -1456,6 +1538,216 @@ def needs_attention(firearms: list[dict], licenses: list[dict], ammo: list[dict]
             )
     items.sort(key=lambda entry: (entry["rank"], entry["title"].casefold()))
     return items
+
+
+# --- Ownership status -----------------------------------------------------
+
+
+def _firearm_label(conn: sqlite3.Connection, firearm_id: int | None) -> str:
+    if firearm_id is None:
+        return ""
+    row = conn.execute("SELECT make, model FROM firearms WHERE id = ?", (firearm_id,)).fetchone()
+    if row is None:
+        return ""
+    return " ".join(part for part in (row["make"], row["model"]) if part) or f"Firearm {firearm_id}"
+
+
+def status_history(conn: sqlite3.Connection, firearm_id: int) -> list[dict]:
+    rows = conn.execute(
+        """
+        SELECT * FROM firearm_status_history WHERE firearm_id = ?
+        ORDER BY COALESCE(changed_on, '') DESC, id DESC
+        """,
+        (firearm_id,),
+    ).fetchall()
+    return [
+        {
+            "id": row["id"],
+            "status": row["status"],
+            "changed_on": row["changed_on"],
+            "counterparty": row["counterparty"],
+            "price": cents_to_dollars(row["price_cents"]),
+            "notes": row["notes"],
+            "created_at": row["created_at"],
+        }
+        for row in rows
+    ]
+
+
+def set_status(conn: sqlite3.Connection, firearm_id: int, data: dict, today: str) -> dict:
+    _require_firearm(conn, firearm_id)
+    status = data.get("status")
+    if status not in STATUSES:
+        raise BadInput("Status must be owned, sold, transferred, lost, or stolen")
+    changed_on = parse_date(data.get("changed_on"), "Date") or today
+    counterparty = clean_text(data.get("counterparty"), "Buyer or recipient", 200)
+    price = dollars_to_cents(data.get("price"), "Price")
+    notes = clean_text(data.get("notes"), "Notes", 5000)
+    now = utcnow_iso()
+    with transaction(conn):
+        conn.execute(
+            """
+            INSERT INTO firearm_status_history (firearm_id, status, changed_on, counterparty, price_cents, notes, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (firearm_id, status, changed_on, counterparty, price, notes, now),
+        )
+        conn.execute("UPDATE firearms SET status = ?, updated_at = ? WHERE id = ?", (status, now, firearm_id))
+    return get_firearm(conn, firearm_id)
+
+
+def collection_value(conn: sqlite3.Connection) -> float:
+    """Owned firearms plus accessories that are loose or on an owned firearm."""
+    guns = conn.execute(
+        "SELECT COALESCE(SUM(current_value_cents), 0) FROM firearms WHERE status = 'owned'"
+    ).fetchone()[0]
+    extras = conn.execute(
+        """
+        SELECT COALESCE(SUM(a.current_value_cents), 0)
+        FROM accessories a
+        LEFT JOIN firearms f ON f.id = a.firearm_id
+        WHERE a.firearm_id IS NULL OR f.status = 'owned'
+        """
+    ).fetchone()[0]
+    return round((int(guns) + int(extras)) / 100, 2)
+
+
+# --- Accessories ----------------------------------------------------------
+
+
+def _accessory_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "kind": row["kind"],
+        "make": row["make"],
+        "model": row["model"],
+        "label": " ".join(part for part in (row["make"], row["model"]) if part) or row["kind"] or "Accessory",
+        "serial": row["serial"],
+        "quantity": row["quantity"],
+        "purchase_date": row["purchase_date"],
+        "purchase_price": cents_to_dollars(row["purchase_price_cents"]),
+        "current_value": cents_to_dollars(row["current_value_cents"]),
+        "firearm_id": row["firearm_id"],
+        "firearm_label": _firearm_label(conn, row["firearm_id"]) or None,
+        "notes": row["notes"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def list_accessories(conn: sqlite3.Connection, firearm_id: int | None = None) -> list[dict]:
+    if firearm_id is None:
+        rows = conn.execute(
+            "SELECT * FROM accessories ORDER BY kind COLLATE NOCASE, make COLLATE NOCASE, model COLLATE NOCASE, id"
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM accessories WHERE firearm_id = ? ORDER BY kind COLLATE NOCASE, make COLLATE NOCASE, id",
+            (firearm_id,),
+        ).fetchall()
+    return [_accessory_dict(conn, row) for row in rows]
+
+
+def _require_accessory(conn: sqlite3.Connection, accessory_id: int) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM accessories WHERE id = ?", (accessory_id,)).fetchone()
+    if row is None:
+        raise NotFound("Accessory not found")
+    return row
+
+
+def get_accessory(conn: sqlite3.Connection, accessory_id: int) -> dict:
+    data = _accessory_dict(conn, _require_accessory(conn, accessory_id))
+    data["moves"] = [
+        dict(row)
+        for row in conn.execute(
+            "SELECT id, from_firearm_id, to_firearm_id, from_label, to_label, moved_at, notes FROM accessory_moves WHERE accessory_id = ? ORDER BY moved_at DESC, id DESC",
+            (accessory_id,),
+        )
+    ]
+    return data
+
+
+def _accessory_columns(conn: sqlite3.Connection, data: dict, partial: bool) -> dict:
+    columns: dict = {}
+    for key, label, limit in (
+        ("kind", "Kind", 60),
+        ("make", "Make", 80),
+        ("model", "Model", 120),
+        ("serial", "Serial number", 120),
+        ("notes", "Notes", 5000),
+    ):
+        if not partial or key in data:
+            columns[key] = clean_text(data.get(key), label, limit)
+    if not partial or "quantity" in data:
+        columns["quantity"] = parse_int(data.get("quantity") or 1, "Quantity", minimum=1)
+    if not partial or "purchase_date" in data:
+        columns["purchase_date"] = parse_date(data.get("purchase_date"), "Purchase date")
+    if not partial or "purchase_price" in data:
+        columns["purchase_price_cents"] = dollars_to_cents(data.get("purchase_price"), "Purchase price")
+    if not partial or "current_value" in data:
+        columns["current_value_cents"] = dollars_to_cents(data.get("current_value"), "Current value")
+    if not partial or "firearm_id" in data:
+        if data.get("firearm_id") in (None, ""):
+            columns["firearm_id"] = None
+        else:
+            firearm_id = parse_int(data.get("firearm_id"), "Firearm", minimum=1)
+            _require_firearm(conn, firearm_id)
+            columns["firearm_id"] = firearm_id
+    return columns
+
+
+def _record_accessory_move(conn, accessory_id: int, old_id, new_id, moved_at: str, notes: str) -> None:
+    if old_id == new_id:
+        return
+    conn.execute(
+        """
+        INSERT INTO accessory_moves (accessory_id, from_firearm_id, to_firearm_id, from_label, to_label, moved_at, notes)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (accessory_id, old_id, new_id, _firearm_label(conn, old_id), _firearm_label(conn, new_id), moved_at, notes),
+    )
+
+
+def create_accessory(conn: sqlite3.Connection, data: dict, today: str) -> dict:
+    columns = _accessory_columns(conn, data, partial=False)
+    if not (columns["kind"] or columns["make"] or columns["model"]):
+        raise BadInput("Enter a kind, make, or model")
+    now = utcnow_iso()
+    columns["created_at"] = now
+    columns["updated_at"] = now
+    keys = list(columns)
+    with transaction(conn):
+        cursor = conn.execute(
+            f"INSERT INTO accessories ({', '.join(keys)}) VALUES ({', '.join('?' for _ in keys)})",
+            [columns[key] for key in keys],
+        )
+        accessory_id = int(cursor.lastrowid)
+        if columns["firearm_id"] is not None:
+            _record_accessory_move(conn, accessory_id, None, columns["firearm_id"], today, "")
+    return get_accessory(conn, accessory_id)
+
+
+def update_accessory(conn: sqlite3.Connection, accessory_id: int, data: dict, today: str) -> dict:
+    current = _require_accessory(conn, accessory_id)
+    columns = _accessory_columns(conn, data, partial=True)
+    moved_at = parse_date(data.get("moved_at"), "Date moved") or today
+    move_note = clean_text(data.get("move_note"), "Move note", 500)
+    columns["updated_at"] = utcnow_iso()
+    assignments = ", ".join(f"{key} = ?" for key in columns)
+    with transaction(conn):
+        conn.execute(
+            f"UPDATE accessories SET {assignments} WHERE id = ?",
+            [columns[key] for key in columns] + [accessory_id],
+        )
+        if "firearm_id" in columns:
+            _record_accessory_move(conn, accessory_id, current["firearm_id"], columns["firearm_id"], moved_at, move_note)
+    return get_accessory(conn, accessory_id)
+
+
+def delete_accessory(conn: sqlite3.Connection, accessory_id: int) -> None:
+    _require_accessory(conn, accessory_id)
+    with transaction(conn):
+        conn.execute("DELETE FROM accessories WHERE id = ?", (accessory_id,))
 
 
 def dump_all(conn: sqlite3.Connection) -> dict:

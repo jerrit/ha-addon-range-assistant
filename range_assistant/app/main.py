@@ -17,12 +17,18 @@ from app.exporting import export_zip, import_zip
 from app.lock import data_lock
 from app.mqtt_pub import MqttPublisher
 from app.photos import resolve_stored, store_upload, thumb_or_original, unlink_stored
-from app.report import build_html, build_pdf
+from app.report import build_html, build_pdf, build_theft_pdf
 from app.photo_cleanup import cleanup_status, strip_existing
 from app.repository import (
     add_cleaning,
     adjust_ammo,
+    create_accessory,
     create_ammo,
+    delete_accessory,
+    get_accessory,
+    list_accessories,
+    set_status,
+    update_accessory,
     delete_ammo,
     get_ammo,
     list_ammo,
@@ -136,6 +142,7 @@ def create_app() -> FastAPI:
         base_href = f"{ingress}/" if ingress else "/"
         html = (STATIC / "index.html").read_text(encoding="utf-8")
         html = html.replace("__BASE_HREF__", base_href).replace("__INGRESS_BASE__", ingress)
+        html = html.replace("__ASSET_VERSION__", request.app.state.settings.version)
         return HTMLResponse(html)
 
     @app.get("/api/health")
@@ -188,8 +195,66 @@ def create_app() -> FastAPI:
         _touch(request)
 
     @app.get("/api/firearms")
-    def firearms(request: Request):
-        return with_db(request.app.state.settings, list_firearms)
+    def firearms(request: Request, status: str = "owned"):
+        return with_db(request.app.state.settings, lambda conn: list_firearms(conn, status))
+
+    @app.post("/api/firearms/{firearm_id}/status")
+    def firearm_status_route(request: Request, firearm_id: int, payload: dict = Body(...)):
+        today = local_today()
+        result = with_db(request.app.state.settings, lambda conn: set_status(conn, firearm_id, payload, today))
+        _touch(request)
+        return result
+
+    @app.get("/api/firearms/{firearm_id}/theft-report.pdf")
+    def theft_report_one(request: Request, firearm_id: int):
+        return _theft_pdf(request, [firearm_id])
+
+    @app.get("/api/theft-report.pdf")
+    def theft_report_many(request: Request, ids: str = ""):
+        try:
+            chosen = [int(part) for part in ids.split(",") if part.strip()]
+        except ValueError as exc:
+            raise BadInput("ids must be firearm ids separated by commas") from exc
+        if not chosen:
+            raise BadInput("Pick at least one firearm")
+        return _theft_pdf(request, chosen)
+
+    def _theft_pdf(request: Request, chosen: list[int]):
+        settings: Settings = request.app.state.settings
+        today = _today(settings)
+        blob = with_db(settings, lambda conn: build_theft_pdf(conn, settings.files_dir, today, chosen))
+        return Response(
+            blob,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="theft-report-{today.isoformat()}.pdf"'},
+        )
+
+    @app.get("/api/accessories")
+    def accessories_list(request: Request):
+        return with_db(request.app.state.settings, list_accessories)
+
+    @app.post("/api/accessories", status_code=201)
+    def create_accessory_route(request: Request, payload: dict = Body(...)):
+        today = local_today()
+        result = with_db(request.app.state.settings, lambda conn: create_accessory(conn, payload, today))
+        _touch(request)
+        return result
+
+    @app.get("/api/accessories/{accessory_id}")
+    def accessory_detail(request: Request, accessory_id: int):
+        return with_db(request.app.state.settings, lambda conn: get_accessory(conn, accessory_id))
+
+    @app.patch("/api/accessories/{accessory_id}")
+    def update_accessory_route(request: Request, accessory_id: int, payload: dict = Body(...)):
+        today = local_today()
+        result = with_db(request.app.state.settings, lambda conn: update_accessory(conn, accessory_id, payload, today))
+        _touch(request)
+        return result
+
+    @app.delete("/api/accessories/{accessory_id}", status_code=204)
+    def delete_accessory_route(request: Request, accessory_id: int):
+        with_db(request.app.state.settings, lambda conn: delete_accessory(conn, accessory_id))
+        _touch(request)
 
     @app.post("/api/firearms", status_code=201)
     def create_firearm_route(request: Request, payload: dict = Body(...)):

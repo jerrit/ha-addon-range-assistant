@@ -528,3 +528,16 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
 .shortcut { align-items: center; background: linear-gradient(150deg, var(--card) 40%, var(--accent-soft)); }
 .chev { font-size: 26px; color: var(--primary); line-height: 1; }
 .attn .title { font-size: 15px; }
+
+/* 1.2.0: ownership status and accessories */
+.status-banner { display: flex; flex-direction: column; gap: 2px; border-left: 4px solid var(--warn); }
+.status-banner.status-stolen, .status-banner.status-lost { border-left-color: #c0362c; }
+.status-banner.status-sold, .status-banner.status-transferred { border-left-color: var(--brand-mid); }
+.badge.status-sold, .badge.status-transferred { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent-line); }
+.badge.status-stolen, .badge.status-lost { background: #fde8e6; color: #8f1d14; border-color: #f2b8b1; }
+.ph-acc { background: linear-gradient(135deg, #5b4bb7, #2f7ad8); color: #fff; font-size: 12px; }
+.accent-text { color: var(--accent-ink); }
+.status-chips { margin-top: 4px; }
+@media (prefers-color-scheme: dark) {
+  .badge.status-stolen, .badge.status-lost { background: #3d1714; color: #ffb4ab; border-color: #6b2820; }
+}

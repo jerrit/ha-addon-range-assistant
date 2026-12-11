@@ -28,6 +28,12 @@ Records that only have a date — including ones saved before times existed — 
 
 **Needs attention** on Home lists what needs action first (cleaning due, licenses expiring or expired, ammo at or under its alert level), then firearms missing a serial number, a photo, a current value, or a receipt. Tap a row to fix it.
 
+**Status** (firearm page → Ownership → Change status): Owned, Sold, Transferred, Lost, or Stolen, with a date, the buyer or recipient (or a police report number), a price, and notes. Every change is kept as history, so you can mark a gun sold and later bought back. Guns that are not Owned are hidden from the Firearms list by default (use the **Sold, lost, stolen** or **All** chip), left out of collection value, Needs attention, the insurance report, and per-gun MQTT sensors. Their range days stay in your history and lifetime rounds. Prefer changing the status over deleting, so the record survives.
+
+**Theft / loss report** (firearm page) downloads a PDF for police or your insurer: the serial number in large type, extra serialized parts, the serial photo, status details, description and notes, purchase date, seller, price, value, attached accessories with their serials, every gallery photo, and receipts. It has blank lines for the agency and case number. For several guns, open `api/theft-report.pdf?ids=1,2` in the panel; it adds a summary page.
+
+**Accessories** (More → Accessories, or the Accessories section on a firearm): optics, lights, magazines, suppressors, and anything else, with kind, make, model, serial, quantity, purchase details, and current value. Attach one to a firearm and its value is added to that firearm's total and to collection value. **Move** it to another gun (or back to storage) and the move is recorded with date and note. Deleting a firearm detaches its accessories and records that.
+
 On a phone, **Take photo** uses the camera (`capture`). **Choose from library** picks an existing picture. Receipts and documents can be a photo or a PDF.
 
 **Photo location data.** From 1.1.0, photos have their GPS location and camera details (EXIF, XMP, IPTC) removed when they are saved. JPEG, PNG, and WebP pictures are not re-encoded, so the picture is unchanged; JPEG keeps only its rotation tag. iPhone HEIC photos are re-saved at high quality without metadata. PDFs are stored exactly as uploaded. Photos saved by 1.0.x can be cleaned once from **More → Photo location data**. That page counts the photos that still carry location data. When you confirm, every original that will change is first copied to `/data/backups/location-originals-<time>/` (with a `manifest.json`) and the copies are checked; only then are the photos replaced. To undo, copy a file from that folder back into `/data/files`. That folder still contains the location data, so delete it once you are happy.
@@ -48,7 +54,7 @@ The app copies the database into `/data/backups` before it migrates to a new sch
 
 **More → Download full backup** saves a zip of `manifest.json`, `data.json`, and every file under `files/`. Keep that zip somewhere other than the Home Assistant box if you want a second copy. **Restore** on the backup page replaces the current collection with the zip. Read the confirmation; a safety copy is written first.
 
-**Insurance / theft report** downloads a PDF or a printable HTML file. It lists every firearm with photos, the serial number, extra serialized parts, storage location, purchase details, and current value. Licenses are included with their numbers. That file is for you. It is not uploaded anywhere.
+**Insurance report** downloads a PDF or a printable HTML file. It lists every owned firearm with photos, the serial number, extra serialized parts, storage location, purchase details, and current value. Licenses are included with their numbers. That file is for you. It is not uploaded anywhere.
 
 ## MQTT entities
 
@@ -61,7 +67,7 @@ Discovery uses the prefix in the options (default `homeassistant`). States are r
 
 **These values are never published:** serial numbers, serial photos, license numbers, holder names, notes, purchase details, and the storage location of a specific firearm.
 
-Each firearm is a device named from make, model, and caliber (not the serial). Object ids use the firearm's internal id, which does not change if you rename it:
+Each owned firearm is a device named from make, model, and caliber (not the serial). Object ids use the firearm's internal id, which does not change if you rename it:
 
 | Entity | Meaning |
 | --- | --- |
@@ -76,8 +82,8 @@ Collection device **Range Assistant**:
 
 | Entity | Meaning |
 | --- | --- |
-| `sensor.ra_gun_count` | Number of firearms |
-| `sensor.ra_total_value` | Sum of current values, USD |
+| `sensor.ra_gun_count` | Number of owned firearms |
+| `sensor.ra_total_value` | Current value of owned firearms plus their attached and loose accessories, USD |
 | `sensor.ra_total_rounds` | All logged rounds, `total_increasing` |
 | `sensor.ra_days_since_range` | Days since the latest range day |
 | `sensor.ra_range_days_this_year` | Range days in the current year |

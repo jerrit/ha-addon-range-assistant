@@ -43,7 +43,7 @@ def _timestamp_state(value: str) -> str:
 def collect_snapshot(conn, today, warning_days: int) -> dict:
     """Fields that are safe to publish. Secrets are not copied onto this dict."""
     firearms = []
-    for gun in list_firearms(conn):
+    for gun in list_firearms(conn, status="owned"):
         firearms.append(
             {
                 "id": gun["id"],

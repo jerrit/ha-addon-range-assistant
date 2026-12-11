@@ -255,3 +255,21 @@ def test_suggestions_include_saved_caliber(conn):
     create_license(conn, {"doc_type": "CCW", "license_number": "N-1"}, date(2026, 1, 1), 90)
     with pytest.raises(BadInput):
         suggestions(conn, "nope")
+
+
+def test_v3_database_upgrades_to_v4_without_losing_guns(tmp_path):
+    database = tmp_path / "t.db"
+    backups = tmp_path / "backups"
+    connection = connect(database)
+    upto3 = [step for step in _all_migrations() if step.version <= 3]
+    assert migrate(connection, backups, migrations=upto3) == 3
+    connection.execute(
+        "INSERT INTO firearms (make, model, serial, created_at, updated_at) VALUES ('Ruger', '10/22', 'R-1', 'now', 'now')"
+    )
+    connection.commit()
+    assert migrate(connection, backups) >= 4
+    assert list(backups.glob("pre-migrate-v3-*.db"))
+    row = connection.execute("SELECT make, serial, status FROM firearms").fetchone()
+    assert tuple(row) == ("Ruger", "R-1", "owned")
+    assert connection.execute("SELECT COUNT(*) FROM accessories").fetchone()[0] == 0
+    connection.close()

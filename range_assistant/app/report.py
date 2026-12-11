@@ -29,7 +29,7 @@ def _esc(value) -> str:
 
 
 def _groups(conn) -> list[tuple[str, list[dict]]]:
-    firearms = [get_firearm(conn, item["id"]) for item in list_firearms(conn)]
+    firearms = [get_firearm(conn, item["id"]) for item in list_firearms(conn, status="owned")]
     buckets: dict[str, list[dict]] = {}
     for gun in firearms:
         buckets.setdefault(gun["location_name"] or "Unassigned", []).append(gun)
@@ -299,3 +299,134 @@ def build_pdf(conn, files_dir: Path, today: date) -> bytes:
 
     output = pdf.output()
     return bytes(output)
+
+
+_STATUS_WORDS = {
+    "owned": "Owned",
+    "sold": "Sold",
+    "transferred": "Transferred",
+    "lost": "Lost",
+    "stolen": "Stolen",
+}
+
+
+def _pdf_tools():
+    pdf = _Report(format="letter")
+    pdf.set_auto_page_break(auto=True, margin=16)
+    pdf.set_margins(14, 14, 14)
+    family = "Helvetica"
+    if _REGULAR.is_file():
+        pdf.add_font("DejaVu", "", str(_REGULAR))
+        pdf.add_font("DejaVu", "B", str(_BOLD if _BOLD.is_file() else _REGULAR))
+        family = "DejaVu"
+    pdf.family_name = family
+
+    def say(value, size=11, style="", height=6, color=(20, 24, 28)):
+        pdf.set_font(family, style, size)
+        pdf.set_text_color(*color)
+        pdf.multi_cell(0, height, _latin(value, family), new_x="LMARGIN", new_y="NEXT")
+
+    def image_block(blob: bytes | None, caption: str, width: int = 86) -> None:
+        if not blob:
+            return
+        if pdf.get_y() > 200:
+            pdf.add_page()
+        say(caption, size=9, height=5, color=(80, 80, 80))
+        handle = tempfile.NamedTemporaryFile(suffix=".jpg", delete=False)
+        try:
+            handle.write(blob)
+            handle.close()
+            pdf.image(handle.name, w=width)
+            pdf.ln(2)
+        finally:
+            os.unlink(handle.name)
+
+    return pdf, family, say, image_block
+
+
+def build_theft_pdf(conn, files_dir: Path, today: date, firearm_ids: list[int]) -> bytes:
+    """A report to hand to police or an insurer after a loss or theft.
+
+    One page per firearm: identification first (serials and the serial
+    photo), then description, purchase proof, attached accessories, and photos.
+    """
+    guns = [get_firearm(conn, firearm_id) for firearm_id in dict.fromkeys(firearm_ids)]
+    pdf, family, say, image_block = _pdf_tools()
+
+    def rule():
+        pdf.set_draw_color(11, 63, 134)
+        pdf.set_line_width(0.6)
+        y = pdf.get_y() + 1
+        pdf.line(14, y, 202, y)
+        pdf.ln(3)
+
+    if len(guns) > 1:
+        pdf.add_page()
+        say("Theft / loss report", size=20, style="B", height=10)
+        say(f"Prepared {today.isoformat()} · {len(guns)} firearms", size=11)
+        say("Contains serial numbers. Give it only to law enforcement or your insurer.", size=10, color=(107, 58, 0))
+        pdf.ln(2)
+        rule()
+        for gun in guns:
+            title = " ".join(part for part in (gun["make"], gun["model"]) if part) or "Firearm"
+            say(f"{title} · {gun['caliber'] or 'caliber not set'}", size=12, style="B")
+            say(f"Serial {gun['serial'] or 'not recorded'}    Value {_money(gun['total_value'])}", size=11, height=6)
+            pdf.ln(1)
+
+    for gun in guns:
+        pdf.add_page()
+        title = " ".join(part for part in (gun["make"], gun["model"]) if part) or "Firearm"
+        detail = gun.get("status_detail") or {}
+        status = _STATUS_WORDS.get(gun.get("status") or "owned", "Owned")
+        say("Theft / loss report", size=10, style="B", height=5, color=(11, 63, 134))
+        say(title, size=20, style="B", height=10)
+        say(f"{gun['firearm_type'] or 'Type not set'} · {gun['caliber'] or 'Caliber not set'}", size=12)
+        rule()
+        say("SERIAL NUMBER", size=9, height=5, color=(80, 80, 80))
+        say(gun["serial"] or "Not recorded", size=22, style="B", height=11)
+        for item in gun["serials"]:
+            say(f"{item['label']} serial: {item['serial']}", size=13, style="B", height=7)
+        image_block(_photo_jpeg(files_dir, gun["photos"]["serial"]), "Serial number photo", width=110)
+        pdf.ln(1)
+        say("STATUS", size=9, height=5, color=(80, 80, 80))
+        line = status
+        if detail.get("changed_on") and gun.get("status") != "owned":
+            line += f" on {detail['changed_on']}"
+        say(line, size=13, style="B", height=7)
+        if detail.get("counterparty") and gun.get("status") != "owned":
+            say(f"Details: {detail['counterparty']}")
+        if detail.get("notes") and gun.get("status") != "owned":
+            say(detail["notes"], size=10)
+        pdf.ln(1)
+        say("DESCRIPTION", size=9, height=5, color=(80, 80, 80))
+        say(f"Make: {gun['make'] or '—'}    Model: {gun['model'] or '—'}")
+        say(f"Type: {gun['firearm_type'] or '—'}    Caliber: {gun['caliber'] or '—'}")
+        if gun["notes"]:
+            say(f"Distinguishing details / notes: {gun['notes']}", size=10)
+        pdf.ln(1)
+        say("PURCHASE", size=9, height=5, color=(80, 80, 80))
+        say(f"Purchased {gun['purchase_date'] or '—'} from {gun['purchased_from'] or '—'} for {_money(gun['purchase_price'])}")
+        say(f"Current value: {_money(gun['current_value'])}" + (f"  (with accessories {_money(gun['total_value'])})" if gun.get("accessory_value") else ""))
+        if gun.get("accessories"):
+            pdf.ln(1)
+            say("ATTACHED ACCESSORIES", size=9, height=5, color=(80, 80, 80))
+            for item in gun["accessories"]:
+                bits = [item["kind"], item["label"]]
+                if item["serial"]:
+                    bits.append(f"serial {item['serial']}")
+                if item["quantity"] and item["quantity"] > 1:
+                    bits.append(f"x{item['quantity']}")
+                bits.append(_money(item["current_value"]))
+                say(" · ".join(bit for bit in bits if bit), size=10)
+        pdf.ln(2)
+        say("Reported to: ____________________________    Case / claim number: ____________________", size=10)
+        pdf.ln(2)
+        for item in gun["serials"]:
+            image_block(_photo_jpeg(files_dir, item["photo"]), f"{item['label']} serial photo")
+        for photo in gun["photos"]["gallery"]:
+            image_block(_photo_jpeg(files_dir, photo), photo["caption"] or "Photo")
+        for photo in gun["photos"]["receipts"]:
+            image_block(_photo_jpeg(files_dir, photo), "Receipt")
+        for photo in gun["photos"]["documents"]:
+            image_block(_photo_jpeg(files_dir, photo), photo["caption"] or "Document")
+    return bytes(pdf.output())

@@ -23,7 +23,7 @@ from app.errors import BadInput, Conflict
 from app.lock import data_lock
 from app.photos import SAFE_FILENAME, open_image
 from app.photos import _write_thumb
-from app.repository import ADDED_COLUMNS, ADDED_TABLES, IMPORT_ORDER, TABLES, dump_all, load_dump
+from app.repository import ADDED_COLUMNS, ADDED_TABLES, IMPORT_ORDER, STATUSES, TABLES, dump_all, load_dump
 from app.settings import Settings
 
 log = logging.getLogger(__name__)
@@ -154,6 +154,24 @@ def validate_backup(manifest: dict, data: dict, files: dict[str, bytes]) -> None
     for row in data["cleanings"]:
         if row["firearm_id"] not in ids["firearms"]:
             raise BadInput("A cleaning points at a missing firearm")
+    for row in data["firearms"]:
+        if row["status"] not in STATUSES:
+            raise BadInput("A firearm status is invalid")
+    for row in data["firearm_status_history"]:
+        if row["firearm_id"] not in ids["firearms"] or row["status"] not in STATUSES:
+            raise BadInput("Status history points at a missing firearm")
+        _optional_int(row["price_cents"], "A sale price is invalid")
+    for row in data["accessories"]:
+        _optional_int(row["firearm_id"], "An accessory points at a missing firearm")
+        if row["firearm_id"] is not None and row["firearm_id"] not in ids["firearms"]:
+            raise BadInput("An accessory points at a missing firearm")
+        _optional_int(row["current_value_cents"], "An accessory value is invalid")
+        _optional_int(row["purchase_price_cents"], "An accessory price is invalid")
+        if not _is_int(row["quantity"]) or row["quantity"] < 1:
+            raise BadInput("An accessory quantity is invalid")
+    for row in data["accessory_moves"]:
+        if row["accessory_id"] not in ids["accessories"]:
+            raise BadInput("Accessory history points at a missing accessory")
     for row in data["ammo"]:
         _optional_int(row["location_id"], "Ammo points at a missing location")
         if row["location_id"] is not None and row["location_id"] not in ids["locations"]:

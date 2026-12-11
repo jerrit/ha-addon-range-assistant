@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0
+
+- **Ownership status** on every firearm: Owned, Sold, Transferred, Lost, or Stolen, with date, buyer or recipient, price, and notes. Status history is kept.
+- Sold, transferred, lost, and stolen guns are hidden from the Firearms list by default (new filter chips), and left out of collection value, Needs attention, the insurance report, and per-gun MQTT sensors. Home shows how many are not counted.
+- **Theft / loss report** PDF per firearm: serials and serial photos, status, description, purchase proof, attached accessories, all photos, and lines for the agency and case number. `api/theft-report.pdf?ids=…` bundles several.
+- **Accessories** (More → Accessories): optics, lights, magazines and more, with serial, quantity, purchase details, and value. Attach to a firearm, move between firearms with history, and their value rolls into the firearm and collection totals.
+- The app's CSS and JavaScript now reload after each update instead of using a cached copy.
+- Database schema 4 (adds status, status history, accessories, and accessory moves). The database is copied to `/data/backups` before the upgrade. Backups include the new data; older backup zips still restore (every gun comes back as Owned).
+
 ## 1.1.0
 
 - **Ammo inventory** (More → Ammo, also linked from the Range tab): caliber, brand, load, cost per round, storage location, and a low-stock alert. Add rounds, record a count, and see the full history.

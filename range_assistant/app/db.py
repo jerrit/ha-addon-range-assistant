@@ -233,10 +233,70 @@ def _apply_v3(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_ammo_location ON ammo(location_id)")
 
 
+def _apply_v4(conn: sqlite3.Connection) -> None:
+    """Ownership status with history, and accessories linked to firearms.
+
+    Every existing firearm becomes 'owned'. Nothing is removed.
+    """
+    if "status" not in _column_names(conn, "firearms"):
+        conn.execute("ALTER TABLE firearms ADD COLUMN status TEXT NOT NULL DEFAULT 'owned'")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS firearm_status_history (
+          id INTEGER PRIMARY KEY,
+          firearm_id INTEGER NOT NULL REFERENCES firearms(id) ON DELETE CASCADE,
+          status TEXT NOT NULL,
+          changed_on TEXT,
+          counterparty TEXT NOT NULL DEFAULT '',
+          price_cents INTEGER,
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS accessories (
+          id INTEGER PRIMARY KEY,
+          kind TEXT NOT NULL DEFAULT '',
+          make TEXT NOT NULL DEFAULT '',
+          model TEXT NOT NULL DEFAULT '',
+          serial TEXT NOT NULL DEFAULT '',
+          quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity >= 1),
+          purchase_date TEXT,
+          purchase_price_cents INTEGER,
+          current_value_cents INTEGER,
+          firearm_id INTEGER REFERENCES firearms(id) ON DELETE SET NULL,
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS accessory_moves (
+          id INTEGER PRIMARY KEY,
+          accessory_id INTEGER NOT NULL REFERENCES accessories(id) ON DELETE CASCADE,
+          from_firearm_id INTEGER,
+          to_firearm_id INTEGER,
+          from_label TEXT NOT NULL DEFAULT '',
+          to_label TEXT NOT NULL DEFAULT '',
+          moved_at TEXT NOT NULL,
+          notes TEXT NOT NULL DEFAULT ''
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_status_firearm ON firearm_status_history(firearm_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_accessories_firearm ON accessories(firearm_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_accessory_moves ON accessory_moves(accessory_id)")
+
+
 MIGRATIONS: list[Migration] = [
     Migration(1, _apply_v1),
     Migration(2, _apply_v2),
     Migration(3, _apply_v3),
+    Migration(4, _apply_v4),
 ]
 
 
