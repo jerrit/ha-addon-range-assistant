@@ -1,8 +1,26 @@
+<p align="center">
+  <img src="range_assistant/icon.png" alt="Range Assistant logo" width="112" height="112">
+</p>
+
 # Range Assistant
 
 Home Assistant add-on for documenting firearms and logging range days, with photos. The database, serial numbers, and photo files stay on the Home Assistant host under the add-on's `/data` directory. Nothing in the app calls out to the internet.
 
-![Range Assistant](range_assistant/logo.png)
+
+## Screenshots
+
+Built for a phone in the Home Assistant companion app. These use demo data, not a real collection.
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/home-light.png" alt="Home screen, light mode" width="240"><br><sub>Home</sub></td>
+    <td align="center"><img src="docs/screenshots/home-dark.png" alt="Home screen, dark mode" width="240"><br><sub>Home (dark mode)</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/firearm-detail.png" alt="Firearm detail with rounds since cleaning and serial number" width="240"><br><sub>Firearm detail</sub></td>
+    <td align="center"><img src="docs/screenshots/firearms-dark.png" alt="Firearms list filtered by storage location, dark mode" width="240"><br><sub>Firearms list (dark mode)</sub></td>
+  </tr>
+</table>
 
 ## Add this repository in Home Assistant
 
