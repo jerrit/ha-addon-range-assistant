@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.1
+
+- Fix: on the firearm page, **Add a serial** opened the new wear-part form instead of the serial form. Both buttons now open the right sheet. Added a test that no button action is defined twice.
+
 ## 1.4.0
 
 - **Maintenance**: edit or delete cleanings (rounds since cleaning are recounted). Cleaning intervals by days as well as rounds; due when either is reached, with the reason shown.

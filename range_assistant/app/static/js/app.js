@@ -738,7 +738,7 @@ async function renderFirearm(id, alive) {
     <button class="ghost" type="button" data-action="clean-this">Log cleaning</button>
     <h2 class="section-title">Parts</h2>
     ${gun.parts.length ? gun.parts.map(partRow).join("") : `<p class="muted">Track springs, extractors, and other wear parts. Counts use lifetime rounds, including rounds before tracking.</p>`}
-    <button class="ghost" type="button" data-action="add-part">Add part</button>
+    <button class="ghost" type="button" data-action="add-maint-part">Add part</button>
     <h2 class="section-title">Round count adjustments</h2>
     ${gun.round_adjustments.length ? gun.round_adjustments.map((item) => `<button type="button" class="row list-button" data-action="edit-adjust" data-id="${item.id}"><span class="grow"><span class="title"><span class="tnum">${item.rounds > 0 ? "+" : "−"}${num(Math.abs(item.rounds))}</span> rounds</span><span class="small muted">${esc(prettyDate(item.happened_on))}${item.reason ? " · " + esc(item.reason) : ""}</span></span><span class="chev">›</span></button>`).join("") : `<p class="muted">Missed a range day? Use Adjust count. Each change is kept here.</p>`}
     <h2 class="section-title">Location history</h2>
@@ -2793,7 +2793,7 @@ function bindMaintenanceActions(gun) {
       } catch (error) { fail(form, error); }
     };
   };
-  actions["add-part"] = () => partSheet(null);
+  actions["add-maint-part"] = () => partSheet(null);
   actions["edit-part"] = (button) => partSheet(gun.parts.find((p) => String(p.id) === button.dataset.id));
   actions["replace-part"] = async (button) => {
     const note = prompt("Replaced. Add a note? (optional)", "") ;
