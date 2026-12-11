@@ -24,6 +24,14 @@ Built for a phone in the Home Assistant companion app. These use demo data, not 
     <td align="center"><img src="docs/screenshots/share-card.png" alt="Generated share image: rounds per gun over a target photo" width="240"><br><sub>Share image (4:5)</sub></td>
   </tr>
   <tr>
+    <td align="center"><img src="docs/screenshots/privacy-mode.png" alt="Privacy mode: serial shown as dots and the serial photo blurred" width="240"><br><sub>Privacy mode</sub></td>
+    <td align="center"><img src="docs/screenshots/pin-lock.png" alt="Optional PIN lock screen with a keypad" width="240"><br><sub>Optional app PIN</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/csv-import.png" alt="Spreadsheet import preview with add, skip, and problem rows" width="240"><br><sub>Import from a spreadsheet (preview)</sub></td>
+    <td align="center"><img src="docs/screenshots/insurance-report.png" alt="Insurance report builder: pick guns and details" width="240"><br><sub>Insurance report builder</sub></td>
+  </tr>
+  <tr>
     <td align="center"><img src="docs/screenshots/maintenance.png" alt="Firearm cleanings and wear parts with round-count replacement meters" width="240"><br><sub>Cleanings and parts</sub></td>
     <td align="center"><img src="docs/screenshots/range-day-weather.png" alt="Range day form with weather filled from Home Assistant" width="240"><br><sub>Weather from Home Assistant</sub></td>
   </tr>
@@ -86,7 +94,9 @@ Those copies are inside `/data`, so they ride along with Home Assistant backups.
 
 Use **More → Download full backup** when you want a zip you can keep somewhere else. The zip contains `manifest.json`, `data.json`, and a `files/` folder with every photo. **Restore** replaces the collection currently in the add-on. A safety copy is written first. A zip that fails validation does not change the live data.
 
-The insurance / theft report (PDF or printable HTML) includes photos, serial numbers, storage locations, and license numbers. Treat that file like the physical records.
+The insurance / theft report (PDF or printable HTML) includes photos, serial numbers, storage locations, and license numbers unless you leave them out in **More → Insurance report**. Treat that file like the physical records.
+
+The optional app PIN lives in `/data/security.json`. It is part of Home Assistant backups of `/data` but not of the in-app zip.
 
 ## MQTT
 

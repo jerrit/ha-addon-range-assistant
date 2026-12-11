@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0
+
+- **Privacy mode** (More → Privacy & PIN): serial numbers, license numbers, and dollar amounts show as dots and serial photos are blurred, on every screen. **Show for 10 seconds** on a firearm reveals its serial. Reports, backups, and MQTT are unchanged.
+- **Optional app PIN**: 4–8 digits, asked once per device, then unlocked for 12 hours or until **Lock now**. The server enforces it on every data and photo request. Wrong tries slow down after 5. Stored as a salted hash in `/data/security.json`, not in backup zips. Forgot it? Turn on the new `reset_pin` add-on option and restart.
+- **Import from a spreadsheet**: CSV of firearms with automatic column matching you can change, and a dry-run preview of every row (add, skip as duplicate serial, or problem) before anything is saved. Imports in one step after a database copy; new locations are created.
+- **Configurable insurance report**: pick the firearms and which details go in the PDF (serials, values, purchase, locations, photos, receipts, licenses, and more).
+- No database schema change. Older backup zips restore as before.
+
 ## 1.4.1
 
 - Fix: on the firearm page, **Add a serial** opened the new wear-part form instead of the serial form. Both buttons now open the right sheet. Added a test that no button action is defined twice.

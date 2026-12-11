@@ -20,8 +20,26 @@ function esc(value) {
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   }[ch]));
 }
+let privacyOn = false;
+// Privacy mode: on-screen masking only. Reports, backups, and forms keep real values.
+function sv(value) {
+  if (value == null || value === "") return value;
+  return privacyOn ? "••••••" : value;
+}
+function setPrivacy(on) {
+  privacyOn = !!on;
+  document.body.classList.toggle("privacy", privacyOn);
+}
+function unlockToken() {
+  try { return sessionStorage.getItem("ra-unlock") || ""; } catch (err) { return ""; }
+}
+function authHeaders(extra) {
+  const token = unlockToken();
+  return token ? { ...(extra || {}), "X-RA-Unlock": token } : { ...(extra || {}) };
+}
 function money(value) {
   if (value == null || value === "") return "—";
+  if (privacyOn) return "$•••";
   return new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(Number(value));
 }
 function num(value) {
@@ -54,7 +72,12 @@ function toast(message) {
   toast._t = setTimeout(() => { el.hidden = true; }, 1600);
 }
 async function api(path, options = {}) {
-  const response = await fetch(u(path), options);
+  const response = await fetch(u(path), { ...options, headers: authHeaders(options.headers) });
+  if (response.status === 401) {
+    let body = {};
+    try { body = await response.clone().json(); } catch (err) { /* not json */ }
+    if (body.locked) { showLock(); throw new Error("Locked"); }
+  }
   if (!response.ok) {
     let message = "Something went wrong";
     try {
@@ -82,7 +105,8 @@ async function upload(path, file, fields) {
   return api(path, { method: "POST", body });
 }
 async function download(path, filename) {
-  const response = await fetch(u(path));
+  const response = await fetch(u(path), { headers: authHeaders() });
+  if (response.status === 401) { showLock(); throw new Error("Locked"); }
   if (!response.ok) {
     let message = "Download failed";
     try {
@@ -254,7 +278,7 @@ async function openPhotoSheet(preset) {
     return;
   }
   const draft = Drafts.load("sheet:photo");
-  const gunOptions = guns.map((gun) => `<option value="gun:${gun.id}">${esc(gun.make)} ${esc(gun.model)} ${gun.serial ? "· " + esc(gun.serial) : ""}</option>`).join("");
+  const gunOptions = guns.map((gun) => `<option value="gun:${gun.id}">${esc(gun.make)} ${esc(gun.model)} ${gun.serial ? "· " + esc(sv(gun.serial)) : ""}</option>`).join("");
   const dayOptions = days.map((day) => `<option value="day:${day.id}">Target · ${esc(prettyDate(day.shot_date))} ${esc(day.location)}</option>`).join("");
   openSheet(`
     <h2>Add photo</h2>
@@ -330,7 +354,7 @@ async function openCleaningSheet(presetId) {
     <form id="clean-form">
       <label>Firearm
         <select name="firearm_id">
-          ${guns.map((gun) => `<option value="${gun.id}">${esc(gun.make)} ${esc(gun.model)}${gun.serial ? " · " + esc(gun.serial) : ""}</option>`).join("")}
+          ${guns.map((gun) => `<option value="${gun.id}">${esc(gun.make)} ${esc(gun.model)}${gun.serial ? " · " + esc(sv(gun.serial)) : ""}</option>`).join("")}
         </select>
       </label>
       <p class="muted small" id="clean-stat"></p>
@@ -407,6 +431,9 @@ function route() {
     [/^#\/more\/licenses\/(\d+)$/, "license", "more"],
     [/^#\/more\/licenses$/, "licenses", "more"],
     [/^#\/more\/backup$/, "backup", "more"],
+    [/^#\/more\/security$/, "security", "more"],
+    [/^#\/more\/import$/, "csv-import", "more"],
+    [/^#\/more\/report$/, "report-builder", "more"],
     [/^#\/more$/, "more", "more"],
     [/^#\/$/, "home", "home"],
   ];
@@ -444,6 +471,9 @@ async function render() {
     else if (current.name === "license") await renderLicense(current.id, alive);
     else if (current.name === "license-form") await renderLicenseForm(current.id, alive);
     else if (current.name === "backup") await renderBackup(alive);
+    else if (current.name === "security") await renderSecurity(alive);
+    else if (current.name === "csv-import") await renderCsvImport(alive);
+    else if (current.name === "report-builder") await renderReportBuilder(alive);
     else if (current.name === "ammo") await renderAmmo(alive);
     else if (current.name === "ammo-detail") await renderAmmoDetail(current.id, alive);
     else if (current.name === "ammo-form") await renderAmmoForm(current.id, alive);
@@ -509,7 +539,7 @@ function gunCard(gun) {
     <span class="grow">
       <span class="title">${esc(name)}</span>
       <span class="small muted">${esc(gun.caliber || "Caliber not set")}${gun.firearm_type ? " · " + esc(gun.firearm_type) : ""}</span>
-      <span class="small mono">${gun.serial ? esc(gun.serial) : "No serial"}</span>
+      <span class="small mono">${gun.serial ? esc(sv(gun.serial)) : "No serial"}</span>
       <span class="small muted">${gun.location_name ? kindIcon(gun.location_kind) + " " + esc(gun.location_name) : "Unassigned"} · ${num(gun.rounds_since_cleaning)} since cleaning</span>
       ${gun.status && gun.status !== "owned" ? `<span class="badge status-${esc(gun.status)}">${esc(STATUS_LABELS[gun.status] || gun.status)}</span>` : gun.cleaning_due ? `<span class="badge">Cleaning due</span>` : ""}
     </span>
@@ -663,7 +693,7 @@ async function renderFirearm(id, alive) {
   const parts = gun.serials.map((item) => `
     <div class="card">
       <p class="eyebrow">${esc(item.label)}</p>
-      <p class="serial-value" style="font-size:22px">${esc(item.serial)}</p>
+      <p class="serial-value" style="font-size:22px">${esc(sv(item.serial))}</p>
       ${item.photo ? `<button class="slot" type="button" data-action="zoom" data-url="${esc(u(item.photo.url))}"><img class="serial-shot" alt="" src="${esc(u(item.photo.thumb_url))}"></button>` : `<button class="ghost" type="button" data-action="part-photo" data-id="${item.id}">Add serial photo</button>`}
       <button class="danger" type="button" data-action="delete-part" data-id="${item.id}">Remove this serial</button>
     </div>
@@ -696,7 +726,8 @@ async function renderFirearm(id, alive) {
     ${gun.serial ? "" : `<div class="banner">No serial number recorded. Add one before you need it for a report.</div>`}
     <section class="serial-card">
       <p class="serial-label">Serial number</p>
-      <p class="serial-value" id="primary-serial">${gun.serial ? esc(gun.serial) : "Not recorded"}</p>
+      <p class="serial-value" id="primary-serial">${gun.serial ? esc(sv(gun.serial)) : "Not recorded"}</p>
+      ${gun.serial && privacyOn ? `<button class="ghost" type="button" data-action="reveal-serial">Show for 10 seconds</button>` : ""}
       ${gun.serial ? `<button class="ghost" type="button" data-action="copy-serial">Copy serial</button>` : ""}
       <p class="eyebrow">Serial photo</p>
       ${serialPhoto}
@@ -761,6 +792,13 @@ async function renderFirearm(id, alive) {
       document.querySelectorAll("#dots .dot").forEach((dot, dotIndex) => dot.classList.toggle("on", dotIndex === index));
     });
   }
+  actions["reveal-serial"] = (button) => {
+    const el = document.getElementById("primary-serial");
+    if (!el) return;
+    el.textContent = gun.serial;
+    button.disabled = true;
+    setTimeout(() => { if (el.isConnected) { el.textContent = sv(gun.serial); button.disabled = false; } }, 10000);
+  };
   actions["copy-serial"] = async () => {
     try {
       await navigator.clipboard.writeText(gun.serial);
@@ -1246,7 +1284,7 @@ function paintDetailGuns() {
   host.innerHTML = pageData.guns.map((gun, index) => `
     <div class="card">
       <p class="title">${esc(gun.make)} ${esc(gun.model)}</p>
-      <p class="small mono">${esc(gun.serial || "")}</p>
+      <p class="small mono">${esc(sv(gun.serial) || "")}</p>
       ${gun.ammo_label ? `<p class="small"><span class="badge info">Ammo</span> ${esc(gun.ammo_label)}</p>` : ""}
       ${(gun.malfunctions || []).length ? `<p class="small"><span class="badge">${gun.malfunctions.length} malfunction${gun.malfunctions.length === 1 ? "" : "s"}</span> ${gun.malfunctions.map((m) => esc(MALF_ICONS[m.type] || m.type) + (m.notes ? ` (${esc(m.notes)})` : "")).join(", ")}</p>` : ""}
       <div class="stepper">
@@ -1355,7 +1393,7 @@ async function renderRangeForm(id, alive) {
     const taken = new Set(pageData.guns.map((gun) => gun.firearm_id));
     const choices = guns.filter((gun) => !taken.has(gun.id) && (gun.status || "owned") === "owned");
     if (!choices.length) return toast(guns.length ? "Every firearm is already on this day" : "Add a firearm first");
-    openSheet(`<h2>Add a firearm</h2>${choices.map((gun) => `<button class="sheet-action" type="button" data-action="add-gun" data-id="${gun.id}">${esc(gun.make)} ${esc(gun.model)}<br><span class="small mono">${esc(gun.serial || "")}</span></button>`).join("")}`);
+    openSheet(`<h2>Add a firearm</h2>${choices.map((gun) => `<button class="sheet-action" type="button" data-action="add-gun" data-id="${gun.id}">${esc(gun.make)} ${esc(gun.model)}<br><span class="small mono">${esc(sv(gun.serial) || "")}</span></button>`).join("")}`);
   };
   actions["add-gun"] = (button) => {
     const gun = guns.find((item) => String(item.id) === button.dataset.id);
@@ -1412,7 +1450,7 @@ function paintFormGuns() {
   host.innerHTML = pageData.guns.map((gun, index) => `
     <div class="card">
       <p class="title">${esc(gun.make)} ${esc(gun.model)}</p>
-      <p class="small mono">${esc(gun.serial || "")}</p>
+      <p class="small mono">${esc(sv(gun.serial) || "")}</p>
       ${ammoPicker(gun, index)}
       <div class="stepper">
         <button type="button" data-step="-1" data-index="${index}" aria-label="Fewer rounds">−</button>
@@ -1438,7 +1476,10 @@ async function renderMore(alive) {
     <button class="row list-button" type="button" data-href="#/more/locations"><span class="grow"><span class="title">Locations</span><span class="small muted">Safes, vehicles, loaned out</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/licenses"><span class="grow"><span class="title">Licenses & documents</span><span class="small muted">Carry licenses, stamps, expiration</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/photos"><span class="grow"><span class="title">Photo location data</span><span class="small muted">Remove GPS from photos saved before 1.1.0</span></span></button>
-    <button class="row list-button" type="button" data-href="#/more/backup"><span class="grow"><span class="title">Restore and insurance report</span><span class="small muted">Zip import, printable collection</span></span></button>
+    <button class="row list-button" type="button" data-href="#/more/security"><span class="grow"><span class="title">Privacy & PIN ${privacyOn ? `<span class="badge info">Privacy on</span>` : ""}</span><span class="small muted">Hide serials and values on screen, lock the app with a PIN</span></span></button>
+    <button class="row list-button" type="button" data-href="#/more/report"><span class="grow"><span class="title">Insurance report</span><span class="small muted">Pick the guns and what to include, then download a PDF</span></span></button>
+    <button class="row list-button" type="button" data-href="#/more/import"><span class="grow"><span class="title">Import from a spreadsheet</span><span class="small muted">CSV of firearms, with a preview before anything is saved</span></span></button>
+    <button class="row list-button" type="button" data-href="#/more/backup"><span class="grow"><span class="title">Backup and restore</span><span class="small muted">Zip download and restore, printable HTML</span></span></button>
     <section class="card">
       <p>Home Assistant backups include everything under <span class="mono">/data</span>. The in-app zip is the copy you can keep somewhere else: the database plus every photo.</p>
     </section>
@@ -1634,7 +1675,7 @@ function accessoryRow(item) {
     <span class="grow">
       <span class="title">${esc(item.label)}${item.quantity > 1 ? ` <span class="muted">×${num(item.quantity)}</span>` : ""}</span>
       <span class="small muted">${esc(item.kind || "Accessory")} · ${esc(item.firearm_label || "Not attached")}</span>
-      ${item.serial ? `<span class="small mono">${esc(item.serial)}</span>` : ""}
+      ${item.serial ? `<span class="small mono">${esc(sv(item.serial))}</span>` : ""}
     </span>
     <span class="qty">${item.current_value != null ? money(item.current_value) : "—"}</span>
   </button>`;
@@ -1674,7 +1715,7 @@ async function renderAccessoryDetail(id, alive) {
       <button class="primary" type="button" data-action="move-acc">${item.firearm_id ? "Move to another firearm" : "Attach to a firearm"}</button>
     </section>
     <section class="card kv">
-      <span>Serial</span><b class="mono">${esc(item.serial || "—")}</b>
+      <span>Serial</span><b class="mono">${esc(sv(item.serial) || "—")}</b>
       <span>Quantity</span><b>${num(item.quantity)}</b>
       <span>Purchased</span><b>${esc(prettyDate(item.purchase_date))}</b>
       <span>Price</span><b>${money(item.purchase_price)}</b>
@@ -1948,7 +1989,7 @@ async function renderLicense(id, alive) {
   main.innerHTML = `
     <section class="serial-card">
       <p class="serial-label">License number</p>
-      <p class="serial-value">${item.license_number ? esc(item.license_number) : "Not recorded"}</p>
+      <p class="serial-value">${item.license_number ? esc(sv(item.license_number)) : "Not recorded"}</p>
       <p class="${item.expiring_soon ? "warn-text" : "muted"}">${esc(when)}</p>
     </section>
     <section class="card kv">
@@ -2008,7 +2049,7 @@ async function renderLicenseForm(id, alive) {
       <label>Linked firearm
         <select name="firearm_id">
           <option value="">None</option>
-          ${guns.map((gun) => `<option value="${gun.id}"${String(source.firearm_id) === String(gun.id) ? " selected" : ""}>${esc(gun.make)} ${esc(gun.model)}${gun.serial ? " · " + esc(gun.serial) : ""}</option>`).join("")}
+          ${guns.map((gun) => `<option value="${gun.id}"${String(source.firearm_id) === String(gun.id) ? " selected" : ""}>${esc(gun.make)} ${esc(gun.model)}${gun.serial ? " · " + esc(sv(gun.serial)) : ""}</option>`).join("")}
         </select>
       </label>
       <p class="small muted">Use this for a tax stamp or Form 4 that belongs to one firearm. The license number stays out of Home Assistant.</p>
@@ -2066,7 +2107,8 @@ async function renderBackup(alive) {
     <button class="primary" type="button" id="export-again">Download full backup</button>
     <h2 class="section-title">Insurance / theft report</h2>
     <p class="muted">Includes photos, serials, locations, and license numbers. It is not sent to MQTT.</p>
-    <button class="ghost" type="button" id="get-pdf">Download PDF</button>
+    <button class="ghost" type="button" data-href="#/more/report">Choose guns and fields for a PDF</button>
+    <button class="ghost" type="button" id="get-pdf">Download full PDF</button>
     <button class="ghost" type="button" id="get-html">Download printable HTML</button>
     <h2 class="section-title">Restore</h2>
     <form id="restore-form">
@@ -3098,7 +3140,16 @@ window.addEventListener("hashchange", () => {
   render();
 });
 window.addEventListener("pagehide", () => { if (flushDraft) flushDraft(); });
-function start() {
+async function loadPrefs() {
+  try { setPrivacy((await api("api/prefs")).privacy_mode); } catch (err) { /* keep current */ }
+}
+async function start() {
+  try {
+    const response = await fetch(u("api/pin/status"), { headers: authHeaders() });
+    const status = await response.json();
+    if (status.enabled && !status.unlocked) { showLock(status.wait_seconds); return; }
+  } catch (err) { /* older server or offline: carry on */ }
+  await loadPrefs();
   if (!location.hash) location.hash = "#/";
   else render();
 }
@@ -3579,4 +3630,257 @@ function openShareViewer(blob) {
     document.getElementById("share-viewer-close").onclick = () => view.remove();
   };
   reader.readAsDataURL(blob);
+}
+
+// --- 1.5.0: lock screen, privacy & PIN, CSV import, insurance report builder ---
+function showLock(waitSeconds) {
+  if (document.getElementById("lock-screen")) return;
+  closeSheet();
+  const el = document.createElement("div");
+  el.id = "lock-screen";
+  el.className = "lock-screen";
+  el.setAttribute("role", "dialog");
+  el.setAttribute("aria-label", "Enter PIN");
+  const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del"];
+  el.innerHTML = `
+    <div class="lock-box">
+      <img class="lock-logo" src="${esc(u("static/logo-mark.png"))}" alt="" onerror="this.remove()">
+      <h1>Range Assistant</h1>
+      <p class="muted">Enter your PIN</p>
+      <div class="pin-dots" aria-live="polite"></div>
+      <p class="form-error lock-error" hidden></p>
+      <div class="keypad">${keys.map((k) => k === "" ? `<span></span>` : `<button type="button" class="key" data-key="${k}" aria-label="${k === "del" ? "Delete" : k}">${k === "del" ? "⌫" : k}</button>`).join("")}</div>
+      <button type="button" class="primary" id="pin-go">Unlock</button>
+      <p class="small muted">Forgot it? In Home Assistant, turn on <b>Reset app PIN</b> in this add-on's options and restart it.</p>
+    </div>`;
+  document.body.appendChild(el);
+  document.body.classList.add("locked");
+  let pin = "";
+  const dots = el.querySelector(".pin-dots");
+  const error = el.querySelector(".lock-error");
+  const paint = () => { dots.innerHTML = Array.from({ length: Math.max(4, pin.length) }, (_, i) => `<i class="${i < pin.length ? "on" : ""}"></i>`).join(""); };
+  const say = (text) => { error.textContent = text; error.hidden = !text; };
+  const go = async () => {
+    if (pin.length < 4) return say("At least 4 digits");
+    const button = el.querySelector("#pin-go");
+    button.disabled = true;
+    try {
+      const response = await fetch(u("api/pin/unlock"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin }) });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) { pin = ""; paint(); say(body.detail || "Wrong PIN"); button.disabled = false; return; }
+      try { if (body.token) sessionStorage.setItem("ra-unlock", body.token); } catch (err) { /* cookie still works */ }
+      el.remove();
+      document.body.classList.remove("locked");
+      await loadPrefs();
+      if (!location.hash) location.hash = "#/"; else render();
+    } catch (err) { say("Could not reach the add-on"); button.disabled = false; }
+  };
+  const press = (key) => {
+    say("");
+    if (key === "del") pin = pin.slice(0, -1);
+    else if (/^\d$/.test(key) && pin.length < 8) pin += key;
+    paint();
+  };
+  el.addEventListener("click", (event) => {
+    const key = event.target.closest("[data-key]");
+    if (key) press(key.dataset.key);
+    if (event.target.closest("#pin-go")) go();
+  });
+  el.tabIndex = -1;
+  el.addEventListener("keydown", (event) => {
+    if (/^\d$/.test(event.key)) press(event.key);
+    else if (event.key === "Backspace") press("del");
+    else if (event.key === "Enter") go();
+  });
+  paint();
+  el.focus();
+  if (waitSeconds) say(`Too many tries. Wait ${waitSeconds} seconds.`);
+}
+
+async function renderSecurity(alive) {
+  bar({ title: "Privacy & PIN", tab: "more", back: "#/more" });
+  const [status, prefs] = await Promise.all([api("api/pin/status"), api("api/prefs")]);
+  if (!alive()) return;
+  setPrivacy(prefs.privacy_mode);
+  main.innerHTML = `
+    <h2 class="section-title">Privacy mode</h2>
+    <button type="button" class="row list-button toggle-row" data-action="toggle-privacy" aria-pressed="${privacyOn}">
+      <span class="grow"><span class="title">Hide serials and values</span>
+      <span class="small muted">Serial numbers, license numbers, and dollar amounts show as dots, and serial photos are blurred. Good for screenshots or showing the app to someone. Reports, backups, and edit forms are not changed.</span></span>
+      <span class="switch ${privacyOn ? "on" : ""}" aria-hidden="true"><i></i></span>
+    </button>
+    <h2 class="section-title">App PIN</h2>
+    <section class="card">
+      <p>${status.enabled ? "A PIN is set. The app asks for it on each device, then stays unlocked for 12 hours or until you lock it." : "No PIN. Anyone who can open Home Assistant can open Range Assistant."}</p>
+      <p class="small muted">The PIN is an extra lock inside Home Assistant, which still requires its own login. It is stored as a salted hash in <span class="mono">/data/security.json</span> and is not part of backup zips.</p>
+      ${status.reset_pin_on ? `<div class="banner">Reset app PIN is on in the add-on options, so the PIN is removed at every start. Turn it off and restart before setting a PIN.</div>` : ""}
+    </section>
+    ${status.enabled ? `
+      <button class="primary" type="button" data-action="lock-now">Lock now</button>
+      <button class="ghost" type="button" data-action="pin-sheet" data-mode="change">Change PIN</button>
+      <button class="danger" type="button" data-action="pin-sheet" data-mode="remove">Remove PIN</button>`
+    : `<button class="primary" type="button" data-action="pin-sheet" data-mode="set" ${status.reset_pin_on ? "disabled" : ""}>Set a PIN</button>`}
+  `;
+  actions["toggle-privacy"] = async () => {
+    const next = await send("api/prefs", "PATCH", { privacy_mode: !privacyOn });
+    setPrivacy(next.privacy_mode);
+    toast(privacyOn ? "Privacy mode on" : "Privacy mode off");
+    render();
+  };
+  actions["lock-now"] = async () => {
+    try { sessionStorage.removeItem("ra-unlock"); } catch (err) { /* ignore */ }
+    await fetch(u("api/pin/lock"), { method: "POST" });
+    showLock();
+  };
+  actions["pin-sheet"] = (button) => {
+    const mode = button.dataset.mode;
+    const title = { set: "Set a PIN", change: "Change PIN", remove: "Remove PIN" }[mode];
+    const field = (name, label) => `<label>${label}<input name="${name}" type="password" inputmode="numeric" pattern="[0-9]*" minlength="4" maxlength="8" autocomplete="off" required></label>`;
+    openSheet(`
+      <h2>${title}</h2>
+      <form id="pin-form">
+        ${mode !== "set" ? field("current_pin", "Current PIN") : ""}
+        ${mode !== "remove" ? field("pin", "New PIN (4–8 digits)") + field("again", "New PIN again") : ""}
+        <p class="form-error" hidden></p>
+        <button class="${mode === "remove" ? "danger" : "primary"}" type="submit">${title}</button>
+      </form>`);
+    stashSubmit();
+    actions.submit = async (form) => {
+      try {
+        if (mode !== "remove" && form.pin.value !== form.again.value) throw new Error("The two PINs don't match");
+        if (mode === "remove") {
+          await api("api/pin", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ current_pin: form.current_pin.value }) });
+          try { sessionStorage.removeItem("ra-unlock"); } catch (err) { /* ignore */ }
+          toast("PIN removed");
+        } else {
+          const body = await send("api/pin", "PUT", { pin: form.pin.value, current_pin: form.current_pin ? form.current_pin.value : null });
+          try { if (body.token) sessionStorage.setItem("ra-unlock", body.token); } catch (err) { /* ignore */ }
+          toast(mode === "set" ? "PIN set" : "PIN changed");
+        }
+        closeSheet();
+        render();
+      } catch (error) { fail(form, error); }
+    };
+  };
+}
+
+function csvStatusBadge(status) {
+  return { create: `<span class="badge ok">Add</span>`, skip: `<span class="badge">Skip</span>`, error: `<span class="badge bad">Problem</span>` }[status] || "";
+}
+async function renderCsvImport(alive) {
+  bar({ title: "Import from a spreadsheet", tab: "more", back: "#/more" });
+  if (!alive()) return;
+  const state = { file: null, plan: null, mapping: null };
+  main.innerHTML = `
+    <section class="card">
+      <p>Export your spreadsheet as <b>CSV</b> with a header row, one firearm per row. You'll match its columns to Range Assistant fields and see exactly what will happen before anything is saved.</p>
+      <p class="small muted">Rows whose serial number is already in your collection, or repeats an earlier row, are skipped. Locations that don't exist yet are created. A copy of the database is saved to <span class="mono">/data/backups</span> before the import.</p>
+    </section>
+    <label>CSV file <input id="csv-file" type="file" accept=".csv,text/csv,text/plain"></label>
+    <div id="csv-work"></div>`;
+  const work = document.getElementById("csv-work");
+  const preview = async () => {
+    work.innerHTML = `<p class="muted">Reading…</p>`;
+    try {
+      const fields = { dry_run: "true" };
+      if (state.mapping) fields.mapping = JSON.stringify(state.mapping);
+      state.plan = await upload("api/import/csv", state.file, fields);
+      state.mapping = state.plan.mapping;
+      paint();
+    } catch (error) { work.innerHTML = `<p class="form-error">${esc(error.message)}</p>`; }
+  };
+  const paint = () => {
+    const plan = state.plan;
+    const options = (current) => `<option value="">— not imported —</option>` + plan.headers.map((h) => `<option value="${esc(h)}"${h === current ? " selected" : ""}>${esc(h)}</option>`).join("");
+    const shown = (row) => {
+      const v = row.values;
+      const bits = [v.caliber, v.serial ? sv(v.serial) : "", v.location, v.current_value ? (privacyOn ? "$•••" : v.current_value) : ""].filter(Boolean);
+      return bits.map(esc).join(" · ");
+    };
+    work.innerHTML = `
+      <h2 class="section-title">Match columns</h2>
+      <section class="card csv-map">
+        ${plan.fields.map((f) => `<label><span>${esc(f.label)}</span><select data-map="${f.key}">${options(plan.mapping[f.key])}</select></label>`).join("")}
+      </section>
+      <h2 class="section-title">Preview (nothing saved yet)</h2>
+      <div class="chips csv-counts">
+        <span class="chip static">${plan.counts.create} to add</span>
+        <span class="chip static">${plan.counts.skip} skipped</span>
+        <span class="chip static ${plan.counts.error ? "warn" : ""}">${plan.counts.error} with problems</span>
+        ${plan.new_locations.length ? `<span class="chip static">New locations: ${esc(plan.new_locations.join(", "))}</span>` : ""}
+      </div>
+      <div class="csv-rows">
+        ${plan.rows.map((row) => `<div class="row csv-row ${row.status}">
+          <span class="grow"><span class="title">${csvStatusBadge(row.status)} ${esc(row.label)}</span>
+          <span class="small muted">Row ${row.line}${shown(row) ? " · " + shown(row) : ""}</span>
+          ${row.messages.length ? `<span class="small ${row.status === "error" ? "warn-text" : "muted"}">${row.messages.map(esc).join(" · ")}</span>` : ""}</span>
+        </div>`).join("")}
+      </div>
+      <button class="primary" type="button" id="csv-go" ${plan.counts.create ? "" : "disabled"}>Import ${plan.counts.create} firearm${plan.counts.create === 1 ? "" : "s"}</button>`;
+    work.querySelectorAll("[data-map]").forEach((select) => {
+      select.onchange = () => { state.mapping = { ...state.mapping, [select.dataset.map]: select.value || null }; preview(); };
+    });
+    document.getElementById("csv-go").onclick = async (event) => {
+      const button = event.currentTarget;
+      if (!confirm(`Add ${plan.counts.create} firearms to your collection?`)) return;
+      button.disabled = true;
+      try {
+        const result = await upload("api/import/csv", state.file, { dry_run: "false", mapping: JSON.stringify(state.mapping) });
+        toast(`Imported ${result.applied.created} firearms`);
+        location.hash = "#/firearms";
+      } catch (error) { toast(error.message); button.disabled = false; }
+    };
+  };
+  document.getElementById("csv-file").onchange = (event) => {
+    state.file = event.target.files[0] || null;
+    state.mapping = null;
+    if (state.file) preview(); else work.innerHTML = "";
+  };
+}
+
+async function renderReportBuilder(alive) {
+  bar({ title: "Insurance report", tab: "more", back: "#/more" });
+  const [guns, fields] = await Promise.all([api("api/firearms"), api("api/report/fields")]);
+  if (!alive()) return;
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem("ra-report-choice") || "{}"); } catch (err) { saved = {}; }
+  const savedFields = Array.isArray(saved.fields) ? new Set(saved.fields) : new Set(fields.map((f) => f.key));
+  main.innerHTML = `
+    <section class="card"><p>Pick the firearms and what the PDF should show. An insurer usually wants make, model, serial, value, and photos. Leave out storage locations or licenses if you don't want them in the file.</p></section>
+    <h2 class="section-title">Include</h2>
+    <section class="card check-list" id="report-fields">
+      ${fields.map((f) => `<label class="check"><input type="checkbox" value="${f.key}" ${savedFields.has(f.key) ? "checked" : ""}> ${esc(f.label)}</label>`).join("")}
+    </section>
+    <h2 class="section-title">Firearms <span class="small muted" id="report-count"></span></h2>
+    <div class="chips"><button type="button" class="chip" data-action="report-all">All</button><button type="button" class="chip" data-action="report-none">None</button></div>
+    <section class="card check-list" id="report-guns">
+      ${guns.map((g) => `<label class="check"><input type="checkbox" value="${g.id}" checked> ${esc(g.make)} ${esc(g.model)} <span class="small muted">${esc(g.caliber || "")}</span></label>`).join("") || `<p class="muted">No owned firearms yet.</p>`}
+    </section>
+    <p class="form-error" id="report-error" hidden></p>
+    <button class="primary" type="button" id="report-go">Download PDF</button>`;
+  const count = () => {
+    const n = main.querySelectorAll("#report-guns input:checked").length;
+    document.getElementById("report-count").textContent = `${n} of ${guns.length}`;
+  };
+  main.querySelector("#report-guns").addEventListener("change", count);
+  count();
+  actions["report-all"] = () => { main.querySelectorAll("#report-guns input").forEach((i) => { i.checked = true; }); count(); };
+  actions["report-none"] = () => { main.querySelectorAll("#report-guns input").forEach((i) => { i.checked = false; }); count(); };
+  document.getElementById("report-go").onclick = async (event) => {
+    const ids = [...main.querySelectorAll("#report-guns input:checked")].map((i) => i.value);
+    const chosen = [...main.querySelectorAll("#report-fields input:checked")].map((i) => i.value);
+    const error = document.getElementById("report-error");
+    error.hidden = true;
+    if (!ids.length) { error.textContent = "Pick at least one firearm"; error.hidden = false; return; }
+    localStorage.setItem("ra-report-choice", JSON.stringify({ fields: chosen }));
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.textContent = "Building PDF…";
+    try {
+      await download(`api/report.pdf?ids=${ids.join(",")}&fields=${chosen.length ? chosen.join(",") : "none"}`, `insurance-report-${todayISO()}.pdf`);
+      toast("Report downloaded");
+    } catch (err) { error.textContent = err.message; error.hidden = false; }
+    button.disabled = false;
+    button.textContent = "Download PDF";
+  };
 }

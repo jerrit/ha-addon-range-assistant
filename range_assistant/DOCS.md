@@ -66,6 +66,28 @@ On the firearm page:
 - **Cleanings** are listed newest first. Tap one to change its date, time, or notes, or delete it; rounds since cleaning are recounted.
 - **Parts**: recoil springs, extractors, and other wear parts, each with an optional "replace every N rounds". Counts use **lifetime rounds**, including rounds before tracking and adjustments. Adding a part that's already in the gun? Enter the rounds already on it. **Replaced it today** starts the count over and keeps the old part in the history, with how many rounds it lasted. A part past its interval shows **Replace** and appears in Needs attention.
 
+## Privacy mode and PIN
+
+**More → Privacy & PIN.**
+
+- **Privacy mode** hides serial numbers, license numbers, and dollar amounts on screen (they show as dots) and blurs serial photos. Use it for screenshots or when showing the app to someone. On a firearm page, **Show for 10 seconds** reveals the serial. Edit forms, reports, backups, and MQTT are not affected. The setting is saved in the add-on, so it applies on every phone.
+- **App PIN** (optional, 4–8 digits) is a second lock inside Home Assistant, which still needs its own login. Each device asks for it once, then stays unlocked for 12 hours or until **Lock now**. After 5 wrong tries the app waits 30 seconds, doubling up to 15 minutes. The PIN is stored as a salted hash in `/data/security.json`. It is not in backup zips, and restoring a zip does not change it.
+- **Forgot the PIN?** In Home Assistant, open this add-on's **Configuration**, turn on **Reset app PIN** (`reset_pin`), save, and restart the add-on. The PIN is removed; nothing else changes. Then turn `reset_pin` off again. While it is on, the app won't let you set a new PIN.
+
+## Import from a spreadsheet
+
+**More → Import from a spreadsheet** adds firearms from a CSV file (export one from Excel, Numbers, or Google Sheets). The first row must be column names.
+
+1. Choose the file. Columns are matched to fields by name ("Manufacturer" → Make, "Serial #" → Serial number, "Insured Value" → Current value, and so on). Change any match, or set it to "not imported".
+2. The preview shows every row: **Add**, **Skip** (the serial is already in your collection, or repeats an earlier row), or **Problem** (for example a date it can't read). Nothing is saved yet.
+3. **Import** adds the "Add" rows in one step. Rows with problems are left out; fix them in the file and import again (rows already added are skipped by serial). Locations that don't exist yet are created. A copy of the database is saved to `/data/backups/pre-csv-import-….db` first.
+
+Dates can be `2023-04-12`, `4/12/2023`, or `Apr 12, 2023`. Prices can include `$` and commas. Up to 2,000 rows and 2 MB per file.
+
+## Insurance report
+
+**More → Insurance report** builds a PDF for the firearms you pick, with the details you choose: serial numbers, serial photos, current values, purchase details, storage locations, round counts, notes, firearm photos, receipts, and licenses. Your last choice of details is remembered on that device. When serials and licenses are both left out, the PDF no longer says it contains them. **Backup and restore** still has the full PDF and the printable HTML.
+
 ## Backups and export
 
 Home Assistant backups include this add-on's `/data` directory:
@@ -233,6 +255,7 @@ actions:
 | MQTT username / password | empty | Used when a host is set, or filled from Supervisor |
 | MQTT discovery prefix | homeassistant | Discovery topic prefix |
 | License expiration warning | 90 | Days before expiration for the binary sensor |
+| Reset app PIN | off | Turn on and restart to remove a forgotten app PIN. Turn it back off afterwards. |
 | Weather entity | empty | A Home Assistant weather entity, for example `weather.forecast_home`. When set, a range day logged for today (or ended in Range Mode) gets the current weather filled in if you left it blank, and the range day form shows **Fill from Home Assistant**. If Home Assistant can't be reached, the range day saves without weather. |
 
 ## If something looks wrong

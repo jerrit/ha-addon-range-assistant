@@ -28,3 +28,8 @@ configuration:
     description: >-
       Optional. A weather entity such as weather.forecast_home. Today's range
       days get the current weather filled in when you leave it blank.
+  reset_pin:
+    name: Reset app PIN
+    description: >-
+      Forgot the Range Assistant PIN? Turn this on and restart the add-on to
+      remove it, then turn it back off. Your data is not touched.

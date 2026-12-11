@@ -11,13 +11,13 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
-from app.db import connect, current_version, migrate, prune_backups
+from app.db import connect, current_version, migrate, prune_backups, transaction
 from app.errors import AppError, BadInput, Conflict, NotFound
 from app.exporting import export_zip, import_zip
 from app.lock import data_lock
 from app.mqtt_pub import MqttPublisher
 from app.photos import resolve_stored, store_upload, thumb_or_original, unlink_stored
-from app.report import build_html, build_pdf, build_theft_pdf
+from app.report import REPORT_FIELDS, build_html, build_pdf, build_theft_pdf, parse_fields
 from app.photo_cleanup import cleanup_status, strip_existing
 from app.repository import (
     add_cleaning,
@@ -71,7 +71,8 @@ from app.repository import (
     update_range_day,
     update_serial,
 )
-from app import maintenance, sessions, weather
+from app import csv_import, maintenance, sessions, weather
+from app.pin import COOKIE as PIN_COOKIE, HEADER as PIN_HEADER, OPEN_PATHS as PIN_OPEN, TOKEN_TTL, Locked, PinStore
 from app.rounds import local_now_naive
 from app.settings import Settings, load_settings
 from app.suggestions import suggestions
@@ -122,6 +123,10 @@ def create_app() -> FastAPI:
         settings = load_settings()
         settings.ensure_dirs()
         app.state.settings = settings
+        app.state.pin = PinStore(settings.data_dir)
+        if settings.reset_pin and app.state.pin.enabled:
+            app.state.pin.clear()
+            log.warning("reset_pin is on: the app PIN was removed. Turn reset_pin off in the add-on options.")
         conn = connect(settings.db_path)
         try:
             version = migrate(conn, settings.backup_dir)
@@ -156,6 +161,147 @@ def create_app() -> FastAPI:
             response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
+
+    @app.middleware("http")
+    async def pin_gate(request: Request, call_next):
+        path = request.url.path
+        store = getattr(request.app.state, "pin", None)
+        if store is not None and path.startswith("/api/") and path not in PIN_OPEN and store.enabled:
+            token = request.headers.get(PIN_HEADER) or request.cookies.get(PIN_COOKIE)
+            if not store.token_ok(token):
+                return JSONResponse({"detail": "Locked. Enter your PIN.", "locked": True}, status_code=401, headers={"Cache-Control": "no-store"})
+        return await call_next(request)
+
+    def _unlocked(request: Request) -> bool:
+        store: PinStore = request.app.state.pin
+        if not store.enabled:
+            return True
+        return store.token_ok(request.headers.get(PIN_HEADER) or request.cookies.get(PIN_COOKIE))
+
+    @app.get("/api/pin/status")
+    def pin_status(request: Request):
+        store: PinStore = request.app.state.pin
+        return {
+            "enabled": store.enabled,
+            "unlocked": _unlocked(request),
+            "reset_pin_on": request.app.state.settings.reset_pin,
+            "wait_seconds": store.wait_seconds(),
+        }
+
+    def _with_cookie(request: Request, body: dict) -> JSONResponse:
+        store: PinStore = request.app.state.pin
+        token = store.token()
+        response = JSONResponse({**body, "token": token})
+        ingress = request.headers.get("x-ingress-path", "").rstrip("/")
+        response.set_cookie(PIN_COOKIE, token, max_age=TOKEN_TTL, path=(ingress or "") + "/", httponly=True, samesite="strict", secure=request.url.scheme == "https")
+        return response
+
+    @app.post("/api/pin/unlock")
+    def pin_unlock(request: Request, payload: dict = Body(...)):
+        store: PinStore = request.app.state.pin
+        if not store.enabled:
+            return {"enabled": False, "unlocked": True, "token": None}
+        try:
+            ok = store.verify(str(payload.get("pin") or ""))
+        except Locked as exc:
+            return JSONResponse({"detail": f"Too many tries. Wait {exc.args[0]} seconds.", "wait_seconds": exc.args[0]}, status_code=429)
+        if not ok:
+            wait = store.wait_seconds()
+            detail = f"Wrong PIN. Wait {wait} seconds." if wait else "Wrong PIN"
+            return JSONResponse({"detail": detail, "wait_seconds": wait}, status_code=403)
+        return _with_cookie(request, {"enabled": True, "unlocked": True})
+
+    @app.post("/api/pin/lock")
+    def pin_lock(request: Request):
+        response = JSONResponse({"locked": request.app.state.pin.enabled})
+        ingress = request.headers.get("x-ingress-path", "").rstrip("/")
+        response.delete_cookie(PIN_COOKIE, path=(ingress or "") + "/")
+        return response
+
+    @app.put("/api/pin")
+    def pin_set(request: Request, payload: dict = Body(...)):
+        if request.app.state.settings.reset_pin:
+            raise BadInput("Turn off reset_pin in the add-on options and restart before setting a PIN")
+        store: PinStore = request.app.state.pin
+        try:
+            store.set_pin(str(payload.get("pin") or ""), payload.get("current_pin"))
+        except Locked as exc:
+            raise BadInput(f"Too many tries. Wait {exc.args[0]} seconds.") from exc
+        return _with_cookie(request, {"enabled": True, "unlocked": True})
+
+    @app.delete("/api/pin")
+    def pin_remove(request: Request, payload: dict = Body(default={})):
+        store: PinStore = request.app.state.pin
+        try:
+            store.remove(payload.get("current_pin"))
+        except Locked as exc:
+            raise BadInput(f"Too many tries. Wait {exc.args[0]} seconds.") from exc
+        response = JSONResponse({"enabled": False})
+        ingress = request.headers.get("x-ingress-path", "").rstrip("/")
+        response.delete_cookie(PIN_COOKIE, path=(ingress or "") + "/")
+        return response
+
+    @app.get("/api/prefs")
+    def prefs_get(request: Request):
+        def read(conn):
+            row = conn.execute("SELECT value FROM app_settings WHERE key = 'privacy_mode'").fetchone()
+            return {"privacy_mode": bool(row and row[0] == "1")}
+
+        return with_db(request.app.state.settings, read)
+
+    @app.patch("/api/prefs")
+    def prefs_set(request: Request, payload: dict = Body(...)):
+        def write(conn):
+            if "privacy_mode" in payload:
+                value = "1" if payload.get("privacy_mode") in (True, 1, "1", "true") else "0"
+                with transaction(conn):
+                    conn.execute(
+                        "INSERT INTO app_settings (key, value) VALUES ('privacy_mode', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                        (value,),
+                    )
+            row = conn.execute("SELECT value FROM app_settings WHERE key = 'privacy_mode'").fetchone()
+            return {"privacy_mode": bool(row and row[0] == "1")}
+
+        return with_db(request.app.state.settings, write)
+
+    @app.post("/api/import/csv")
+    async def csv_import_route(
+        request: Request,
+        file: UploadFile = File(...),
+        mapping: str = Form(""),
+        dry_run: str = Form("true"),
+    ):
+        import json as _json
+
+        settings: Settings = request.app.state.settings
+        raw = await file.read()
+        chosen = None
+        if mapping.strip():
+            try:
+                chosen = _json.loads(mapping)
+            except ValueError as exc:
+                raise BadInput("Column mapping is not valid") from exc
+            if not isinstance(chosen, dict):
+                raise BadInput("Column mapping is not valid")
+        apply_it = str(dry_run).strip().lower() in {"false", "0", "no"}
+        today = local_today()
+
+        def run(conn):
+            result = csv_import.plan(conn, raw, chosen)
+            out = csv_import.public(result)
+            out["dry_run"] = not apply_it
+            if apply_it:
+                out["applied"] = csv_import.apply(conn, result, settings.backup_dir, today)
+            return out
+
+        out = with_db(settings, run)
+        if apply_it:
+            _touch(request)
+        return out
+
+    @app.get("/api/report/fields")
+    def report_fields():
+        return [{"key": key, "label": label} for key, label in REPORT_FIELDS.items()]
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
@@ -802,10 +948,15 @@ def create_app() -> FastAPI:
         return result
 
     @app.get("/api/report.pdf")
-    def report_pdf(request: Request):
+    def report_pdf(request: Request, ids: str = "", fields: str | None = None):
         settings: Settings = request.app.state.settings
         today = _today(settings)
-        blob = with_db(settings, lambda conn: build_pdf(conn, settings.files_dir, today))
+        try:
+            chosen = [int(part) for part in ids.split(",") if part.strip()] or None
+        except ValueError as exc:
+            raise BadInput("ids must be firearm ids separated by commas") from exc
+        shown = parse_fields(fields)
+        blob = with_db(settings, lambda conn: build_pdf(conn, settings.files_dir, today, chosen, shown))
         return Response(
             blob,
             media_type="application/pdf",

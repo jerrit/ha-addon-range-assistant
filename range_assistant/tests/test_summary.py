@@ -71,6 +71,7 @@ def test_share_editor_ships_and_never_draws_serials():
     from pathlib import Path
     js = (Path(__file__).resolve().parents[1] / "app" / "static" / "js" / "app.js").read_text()
     share = js[js.index("// --- Share range day"):]
+    share = share.split("// --- 1.5.0")[0]
     assert "navigator.canShare" in share and "openShareViewer" in share and 'a.download' in share
     assert ".serial" not in share and "current_value" not in share and "license" not in share.lower().replace("license details are never", "")
     assert '["place", "Range name", false]' in share
@@ -80,5 +81,6 @@ def test_share_fits_names_instead_of_ellipsizing_and_mags_share_a_row_scale():
     from pathlib import Path
     js = (Path(__file__).resolve().parents[1] / "app" / "static" / "js" / "app.js").read_text()
     share = js[js.index("// --- Share range day"):]
+    share = share.split("// --- 1.5.0")[0]
     assert "function fitLines" in share and "fitText(" not in share.replace("function fitText(", "")
     assert "function rowMagScale" in js and "magSvg(mag, { vbH })" in js

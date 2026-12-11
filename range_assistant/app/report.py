@@ -196,12 +196,13 @@ def build_html(conn, files_dir: Path, today: date) -> str:
 
 class _Report(FPDF):
     family_name = "Helvetica"
+    private = True
 
     def footer(self):
         self.set_y(-12)
         self.set_font(self.family_name, size=8)
         self.set_text_color(90, 90, 90)
-        label = f"Private — contains serial numbers    page {self.page_no()}"
+        label = f"Private — contains serial numbers    page {self.page_no()}" if self.private else f"Range Assistant    page {self.page_no()}"
         if self.family_name == "Helvetica":
             label = label.encode("latin-1", "replace").decode("latin-1")
         self.cell(0, 8, label, align="C")
@@ -214,14 +215,51 @@ def _latin(value: str, family: str) -> str:
     return value
 
 
-def build_pdf(conn, files_dir: Path, today: date) -> bytes:
+REPORT_FIELDS: dict[str, str] = {
+    "serials": "Serial numbers",
+    "serial_photos": "Serial photos",
+    "values": "Current values",
+    "purchase": "Purchase date, seller and price",
+    "locations": "Storage locations",
+    "rounds": "Round counts",
+    "notes": "Notes",
+    "photos": "Firearm photos",
+    "receipts": "Receipts",
+    "licenses": "Licenses and documents",
+}
+
+
+def parse_fields(raw: str | None) -> set[str]:
+    if raw is None or raw.strip() == "":
+        return set(REPORT_FIELDS)
+    chosen = {part.strip() for part in raw.split(",") if part.strip()}
+    unknown = chosen - set(REPORT_FIELDS) - {"none"}
+    if unknown:
+        from app.errors import BadInput
+
+        raise BadInput("Unknown report field: " + ", ".join(sorted(unknown)))
+    return chosen & set(REPORT_FIELDS)
+
+
+def build_pdf(conn, files_dir: Path, today: date, ids: list[int] | None = None, fields: set[str] | None = None) -> bytes:
+    show = set(REPORT_FIELDS) if fields is None else set(fields)
     groups = _groups(conn)
+    if ids is not None:
+        wanted = set(ids)
+        groups = [(name, [gun for gun in items if gun["id"] in wanted]) for name, items in groups]
+        groups = [(name, items) for name, items in groups if items]
+        if not groups:
+            from app.errors import BadInput
+
+            raise BadInput("Pick at least one owned firearm")
     guns = [gun for _, items in groups for gun in items]
     values = [gun["current_value"] for gun in guns if gun["current_value"] is not None]
     total = round(sum(values), 2) if values else 0.0
-    licenses = list_licenses(conn, today, 90)
+    licenses = list_licenses(conn, today, 90) if "licenses" in show else []
+    private = bool({"serials", "serial_photos", "licenses"} & show)
 
     pdf = _Report(format="letter")
+    pdf.private = private
     pdf.set_auto_page_break(auto=True, margin=16)
     pdf.set_margins(14, 14, 14)
     family = "Helvetica"
@@ -254,42 +292,58 @@ def build_pdf(conn, files_dir: Path, today: date) -> bytes:
     pdf.add_page()
     say("Range Assistant", size=20, style="B", height=10)
     say(f"Firearm collection report · {today.isoformat()}", size=11)
-    say("This report contains serial numbers and license numbers. Keep it private.", size=10)
-    say(f"{len(guns)} firearms · total current value {_money(total)}", size=12, style="B")
+    if private:
+        say("This report contains serial numbers or license numbers. Keep it private.", size=10)
+    summary = f"{len(guns)} firearm{'s' if len(guns) != 1 else ''}"
+    if "values" in show:
+        summary += f" · total current value {_money(total)}"
+    say(summary, size=12, style="B")
     pdf.ln(2)
     for gun in guns:
         title = " ".join(part for part in (gun["make"], gun["model"]) if part) or "Firearm"
-        say(
-            f"{title}    {gun['serial'] or 'no serial'}    {gun['location_name'] or 'Unassigned'}    {_money(gun['current_value'])}",
-            size=10,
-            height=5,
-        )
+        bits = [title]
+        if "serials" in show:
+            bits.append(gun["serial"] or "no serial")
+        if "locations" in show:
+            bits.append(gun["location_name"] or "Unassigned")
+        if "values" in show:
+            bits.append(_money(gun["current_value"]))
+        say("    ".join(bits), size=10, height=5)
 
-    for location, items in groups:
+    for _location, items in groups:
         for gun in items:
             pdf.add_page()
             title = " ".join(part for part in (gun["make"], gun["model"]) if part) or "Firearm"
             say(title, size=18, style="B", height=9)
             say(f"{gun['firearm_type'] or 'Type not set'} · {gun['caliber'] or 'Caliber not set'}")
-            say("SERIAL NUMBER", size=9, height=5)
-            say(gun["serial"] or "Not recorded", size=16, style="B", height=8)
-            for item in gun["serials"]:
-                say(f"{item['label']}: {item['serial']}", size=12, style="B")
-            say(f"Location: {gun['location_name'] or 'Unassigned'}")
-            say(
-                f"Purchased: {gun['purchase_date'] or '—'} from {gun['purchased_from'] or '—'} for {_money(gun['purchase_price'])}"
-            )
-            say(f"Current value: {_money(gun['current_value'])}")
-            say(f"Lifetime rounds: {lifetime_text(gun)}")
-            if gun["notes"]:
+            if "serials" in show:
+                say("SERIAL NUMBER", size=9, height=5)
+                say(gun["serial"] or "Not recorded", size=16, style="B", height=8)
+                for item in gun["serials"]:
+                    say(f"{item['label']}: {item['serial']}", size=12, style="B")
+            if "locations" in show:
+                say(f"Location: {gun['location_name'] or 'Unassigned'}")
+            if "purchase" in show:
+                say(
+                    f"Purchased: {gun['purchase_date'] or '—'} from {gun['purchased_from'] or '—'} for {_money(gun['purchase_price'])}"
+                )
+            if "values" in show:
+                say(f"Current value: {_money(gun['current_value'])}")
+            if "rounds" in show:
+                say(f"Lifetime rounds: {lifetime_text(gun)}")
+            if "notes" in show and gun["notes"]:
                 say(gun["notes"], size=10)
-            image_block(_photo_jpeg(files_dir, gun["photos"]["serial"]), "Serial photo")
-            for photo in gun["photos"]["gallery"]:
-                image_block(_photo_jpeg(files_dir, photo), photo["caption"] or "Photo")
-            for photo in gun["photos"]["receipts"]:
-                image_block(_photo_jpeg(files_dir, photo), "Receipt")
-            for item in gun["serials"]:
-                image_block(_photo_jpeg(files_dir, item["photo"]), f"{item['label']} serial photo")
+            if "serial_photos" in show:
+                image_block(_photo_jpeg(files_dir, gun["photos"]["serial"]), "Serial photo")
+            if "photos" in show:
+                for photo in gun["photos"]["gallery"]:
+                    image_block(_photo_jpeg(files_dir, photo), photo["caption"] or "Photo")
+            if "receipts" in show:
+                for photo in gun["photos"]["receipts"]:
+                    image_block(_photo_jpeg(files_dir, photo), "Receipt")
+            if "serial_photos" in show:
+                for item in gun["serials"]:
+                    image_block(_photo_jpeg(files_dir, item["photo"]), f"{item['label']} serial photo")
 
     if licenses:
         pdf.add_page()
