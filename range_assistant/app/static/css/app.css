@@ -411,6 +411,7 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
 .kv { display: grid; grid-template-columns: 120px 1fr; gap: 6px 10px; font-size: 15px; }
 .kv span { color: var(--muted); }
 .notes { white-space: pre-wrap; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; transition: none !important; }

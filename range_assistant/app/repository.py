@@ -1,8 +1,9 @@
 """All collection reads and writes.
 
-Rounds since cleaning count range days strictly after the cleaning date.
-Rounds logged on the cleaning date itself are treated as already cleaned,
-so log the range day first and the cleaning second on the same day.
+Rounds since cleaning are rounds whose range day is strictly after the
+latest cleaning. A time entered on either record is used. When neither
+record has a time, same-day order follows created_at: rounds logged
+before the cleaning do not count, and rounds logged after it do.
 """
 
 from __future__ import annotations
@@ -13,7 +14,8 @@ from datetime import date, datetime
 from app.db import transaction, utcnow_iso
 from app.errors import BadInput, Conflict, NotFound
 from app.photos import is_singleton, kinds_for
-from app.validate import cents_to_dollars, clean_text, dollars_to_cents, parse_date, parse_int
+from app.rounds import display_clock, happened_after, latest_event, local_now_naive
+from app.validate import cents_to_dollars, clean_text, dollars_to_cents, parse_clock, parse_date, parse_int
 
 # Column order is the backup format. Import rejects rows that don't match.
 TABLES: dict[str, list[str]] = {
@@ -36,9 +38,19 @@ TABLES: dict[str, list[str]] = {
         "updated_at",
     ],
     "firearm_serials": ["id", "firearm_id", "label", "serial", "sort_order"],
-    "range_days": ["id", "shot_date", "location", "weather", "notes", "created_at", "updated_at"],
+    "range_days": [
+        "id",
+        "shot_date",
+        "shot_at",
+        "time_explicit",
+        "location",
+        "weather",
+        "notes",
+        "created_at",
+        "updated_at",
+    ],
     "range_day_firearms": ["id", "range_day_id", "firearm_id", "rounds"],
-    "cleanings": ["id", "firearm_id", "cleaned_at", "notes", "created_at"],
+    "cleanings": ["id", "firearm_id", "cleaned_at", "time_explicit", "notes", "created_at"],
     "licenses": [
         "id",
         "doc_type",
@@ -121,6 +133,28 @@ def get_photo_row(conn: sqlite3.Connection, photo_id: int) -> sqlite3.Row:
     return row
 
 
+def _cleaning_event(row: sqlite3.Row) -> dict:
+    at = row["cleaned_at"]
+    explicit = bool(row["time_explicit"])
+    return {
+        "date": at[:10],
+        "at": at,
+        "explicit": explicit,
+        "created_at": row["created_at"],
+    }
+
+
+def _range_event(row: sqlite3.Row, rounds: int) -> dict:
+    explicit = bool(row["time_explicit"])
+    return {
+        "date": row["shot_date"],
+        "at": row["shot_at"],
+        "explicit": explicit,
+        "created_at": row["created_at"],
+        "rounds": rounds,
+    }
+
+
 def round_stats(conn: sqlite3.Connection, firearm_id: int) -> dict:
     lifetime = int(
         conn.execute(
@@ -128,40 +162,38 @@ def round_stats(conn: sqlite3.Connection, firearm_id: int) -> dict:
             (firearm_id,),
         ).fetchone()[0]
     )
-    last_cleaned = conn.execute(
-        "SELECT MAX(cleaned_at) FROM cleanings WHERE firearm_id = ?",
-        (firearm_id,),
-    ).fetchone()[0]
-    if last_cleaned:
-        since = int(
-            conn.execute(
-                """
-                SELECT COALESCE(SUM(rdf.rounds), 0)
-                FROM range_day_firearms rdf
-                JOIN range_days rd ON rd.id = rdf.range_day_id
-                WHERE rdf.firearm_id = ? AND rd.shot_date > ?
-                """,
-                (firearm_id, last_cleaned),
-            ).fetchone()[0]
+    cleanings = [
+        _cleaning_event(row)
+        for row in conn.execute(
+            "SELECT cleaned_at, time_explicit, created_at FROM cleanings WHERE firearm_id = ?",
+            (firearm_id,),
         )
-    else:
+    ]
+    sessions = [
+        _range_event(row, int(row["rounds"]))
+        for row in conn.execute(
+            """
+            SELECT rd.shot_date, rd.shot_at, rd.time_explicit, rd.created_at, rdf.rounds
+            FROM range_day_firearms rdf
+            JOIN range_days rd ON rd.id = rdf.range_day_id
+            WHERE rdf.firearm_id = ?
+            """,
+            (firearm_id,),
+        )
+    ]
+    latest_cleaning = latest_event(cleanings)
+    if latest_cleaning is None:
         since = lifetime
-    last_fired = conn.execute(
-        """
-        SELECT rd.shot_date
-        FROM range_day_firearms rdf
-        JOIN range_days rd ON rd.id = rdf.range_day_id
-        WHERE rdf.firearm_id = ?
-        ORDER BY rd.shot_date DESC, rd.id DESC
-        LIMIT 1
-        """,
-        (firearm_id,),
-    ).fetchone()
+    else:
+        since = sum(item["rounds"] for item in sessions if happened_after(item, latest_cleaning))
+    last_session = latest_event(sessions)
     return {
         "lifetime_rounds": lifetime,
         "rounds_since_cleaning": since,
-        "last_cleaned": last_cleaned,
-        "last_fired": last_fired[0] if last_fired else None,
+        "last_cleaned": latest_cleaning["at"] if latest_cleaning else None,
+        "last_cleaned_time": display_clock(latest_cleaning["at"], latest_cleaning["explicit"]) if latest_cleaning else "",
+        "last_fired": last_session["at"] if last_session else None,
+        "last_fired_time": display_clock(last_session["at"], last_session["explicit"]) if last_session else "",
     }
 
 
@@ -287,6 +319,8 @@ def list_cleanings(conn: sqlite3.Connection, firearm_id: int) -> list[dict]:
         {
             "id": row["id"],
             "cleaned_at": row["cleaned_at"],
+            "time_explicit": bool(row["time_explicit"]),
+            "cleaned_time": display_clock(row["cleaned_at"], bool(row["time_explicit"])),
             "notes": row["notes"],
             "created_at": row["created_at"],
         }
@@ -544,17 +578,41 @@ def delete_serial(conn: sqlite3.Connection, serial_id: int) -> list[str]:
     return names
 
 
+def _resolve_cleaned(data: dict) -> tuple[str, int]:
+    """Return (timestamp, time_explicit). A missing time keeps the row date-only."""
+    raw = data.get("cleaned_at")
+    has_time_key = "cleaned_time" in data
+    if isinstance(raw, str) and "T" in raw and not has_time_key:
+        date = parse_date(raw[:10], "Date", required=True)
+        clock = parse_clock(raw[11:19], "Time")
+        if not clock:
+            raise BadInput("Time must be HH:MM")
+        return f"{date}T{clock}", 1
+    if (raw is None or raw == "") and not has_time_key:
+        return local_now_naive(), 1
+    date = parse_date(raw, "Date") if raw else local_now_naive()[:10]
+    if has_time_key:
+        clock = parse_clock(data.get("cleaned_time"), "Time")
+        if clock:
+            return f"{date}T{clock}", 1
+        return f"{date}T00:00:00", 0
+    return f"{date}T00:00:00", 0
+
+
 def add_cleaning(conn: sqlite3.Connection, firearm_id: int, data: dict, today: str) -> dict:
     _require_firearm(conn, firearm_id)
-    cleaned_at = parse_date(data.get("cleaned_at"), "Date") or today
+    if not data.get("cleaned_at") and "cleaned_time" not in data:
+        cleaned_at, explicit = local_now_naive(), 1
+    else:
+        cleaned_at, explicit = _resolve_cleaned(data)
     notes = clean_text(data.get("notes"), "Notes", 5000)
     with transaction(conn):
         conn.execute(
             """
-            INSERT INTO cleanings (firearm_id, cleaned_at, notes, created_at)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO cleanings (firearm_id, cleaned_at, time_explicit, notes, created_at)
+            VALUES (?, ?, ?, ?, ?)
             """,
-            (firearm_id, cleaned_at, notes, utcnow_iso()),
+            (firearm_id, cleaned_at, explicit, notes, utcnow_iso()),
         )
     return get_firearm(conn, firearm_id)
 
@@ -716,9 +774,13 @@ def _range_day_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
     ).fetchall()
     gun_rows = [dict(gun) for gun in guns]
     photos = [photo for photo in list_photos(conn, "range_day", row["id"]) if photo["kind"] == "target"]
+    explicit = bool(row["time_explicit"])
     return {
         "id": row["id"],
         "shot_date": row["shot_date"],
+        "shot_at": row["shot_at"],
+        "shot_time": display_clock(row["shot_at"], explicit),
+        "time_explicit": explicit,
         "location": row["location"],
         "weather": row["weather"],
         "notes": row["notes"],
@@ -732,7 +794,7 @@ def _range_day_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
 
 def list_range_days(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
-        "SELECT * FROM range_days ORDER BY shot_date DESC, id DESC"
+        "SELECT * FROM range_days ORDER BY shot_at DESC, id DESC"
     ).fetchall()
     out = []
     for row in rows:
@@ -755,6 +817,9 @@ def list_range_days(conn: sqlite3.Connection) -> list[dict]:
             {
                 "id": row["id"],
                 "shot_date": row["shot_date"],
+                "shot_at": row["shot_at"],
+                "shot_time": display_clock(row["shot_at"], bool(row["time_explicit"])),
+                "time_explicit": bool(row["time_explicit"]),
                 "location": row["location"],
                 "weather": row["weather"],
                 "notes": row["notes"],
@@ -787,8 +852,38 @@ def _write_guns(conn: sqlite3.Connection, day_id: int, guns: list[dict]) -> None
         )
 
 
+def _resolve_shot(data: dict, existing: sqlite3.Row | None = None) -> tuple[str, str, int]:
+    """Return (calendar date, timestamp, time_explicit).
+
+    Omitting the time on a new or edited day leaves it date-only. Omitting
+    the date entirely defaults to the current local time.
+    """
+    raw_at = data.get("shot_at")
+    if isinstance(raw_at, str) and raw_at.strip():
+        at = raw_at.strip()
+        date = parse_date(at[:10], "Date", required=True)
+        clock = parse_clock(at[11:19] if len(at) >= 19 else "", "Time")
+        if not clock:
+            raise BadInput("Time must be HH:MM")
+        return date, f"{date}T{clock}", 1
+    if existing is None and "shot_date" not in data:
+        now = local_now_naive()
+        return now[:10], now, 1
+    date = existing["shot_date"] if existing is not None else None
+    if "shot_date" in data or existing is None:
+        date = parse_date(data.get("shot_date"), "Date", required=True)
+    if "shot_time" in data:
+        clock = parse_clock(data.get("shot_time"), "Time")
+        if clock:
+            return date, f"{date}T{clock}", 1
+        return date, f"{date}T00:00:00", 0
+    if existing is not None and existing["time_explicit"]:
+        return date, f"{date}T{existing['shot_at'][11:19]}", 1
+    return date, f"{date}T00:00:00", 0
+
+
 def create_range_day(conn: sqlite3.Connection, data: dict) -> dict:
-    shot_date = parse_date(data.get("shot_date"), "Date", required=True)
+    shot_date, shot_at, explicit = _resolve_shot(data)
     location = clean_text(data.get("location"), "Location", 200)
     weather = clean_text(data.get("weather"), "Weather", 80)
     notes = clean_text(data.get("notes"), "Notes", 20000)
@@ -797,10 +892,11 @@ def create_range_day(conn: sqlite3.Connection, data: dict) -> dict:
     with transaction(conn):
         cursor = conn.execute(
             """
-            INSERT INTO range_days (shot_date, location, weather, notes, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO range_days (
+                shot_date, shot_at, time_explicit, location, weather, notes, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (shot_date, location, weather, notes, now, now),
+            (shot_date, shot_at, explicit, location, weather, notes, now, now),
         )
         day_id = int(cursor.lastrowid)
         _write_guns(conn, day_id, guns)
@@ -812,11 +908,13 @@ def update_range_day(conn: sqlite3.Connection, day_id: int, data: dict) -> dict:
     if current is None:
         raise NotFound("Range day not found")
     shot_date = current["shot_date"]
+    shot_at = current["shot_at"]
+    explicit = int(current["time_explicit"])
     location = current["location"]
     weather = current["weather"]
     notes = current["notes"]
-    if "shot_date" in data:
-        shot_date = parse_date(data.get("shot_date"), "Date", required=True)
+    if any(key in data for key in ("shot_date", "shot_time", "shot_at")):
+        shot_date, shot_at, explicit = _resolve_shot(data, current)
     if "location" in data:
         location = clean_text(data.get("location"), "Location", 200)
     if "weather" in data:
@@ -828,10 +926,10 @@ def update_range_day(conn: sqlite3.Connection, day_id: int, data: dict) -> dict:
         conn.execute(
             """
             UPDATE range_days
-            SET shot_date = ?, location = ?, weather = ?, notes = ?, updated_at = ?
+            SET shot_date = ?, shot_at = ?, time_explicit = ?, location = ?, weather = ?, notes = ?, updated_at = ?
             WHERE id = ?
             """,
-            (shot_date, location, weather, notes, utcnow_iso(), day_id),
+            (shot_date, shot_at, explicit, location, weather, notes, utcnow_iso(), day_id),
         )
         if guns is not None:
             _write_guns(conn, day_id, guns)

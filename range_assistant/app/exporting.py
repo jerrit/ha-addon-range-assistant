@@ -62,6 +62,33 @@ def _optional_int(value, label: str) -> None:
     raise BadInput(label)
 
 
+def prepare_dump(data: dict) -> dict:
+    """Fill timestamps on backups written before range days stored a clock time."""
+    for row in data.get("range_days") or []:
+        if not isinstance(row, dict):
+            continue
+        if not row.get("shot_at"):
+            day = str(row.get("shot_date") or "")
+            row["shot_at"] = f"{day}T00:00:00" if len(day) == 10 else row.get("shot_at")
+            row["time_explicit"] = 0
+        if row.get("time_explicit") is None:
+            row["time_explicit"] = 0
+        if isinstance(row.get("time_explicit"), bool):
+            row["time_explicit"] = int(row["time_explicit"])
+    for row in data.get("cleanings") or []:
+        if not isinstance(row, dict):
+            continue
+        cleaned = row.get("cleaned_at") or ""
+        if isinstance(cleaned, str) and len(cleaned) == 10:
+            row["cleaned_at"] = f"{cleaned}T00:00:00"
+            row["time_explicit"] = 0
+        elif row.get("time_explicit") is None:
+            row["time_explicit"] = 1
+        if isinstance(row.get("time_explicit"), bool):
+            row["time_explicit"] = int(row["time_explicit"])
+    return data
+
+
 def validate_backup(manifest: dict, data: dict, files: dict[str, bytes]) -> None:
     if not isinstance(manifest, dict) or manifest.get("app") != "range_assistant" or manifest.get("format") != 1:
         raise BadInput("That file is not a Range Assistant backup")
@@ -223,6 +250,7 @@ def _restore_thumbs(settings: Settings) -> None:
 
 def import_zip(settings: Settings, source: Path) -> dict:
     manifest, data, files = _read_zip(source)
+    prepare_dump(data)
     validate_backup(manifest, data, files)
     with data_lock:
         settings.ensure_dirs()

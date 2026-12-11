@@ -129,7 +129,7 @@ CREATE INDEX idx_licenses_exp ON licenses(expiration_date);
 
 
 def utcnow_iso() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
 
 class Migration:
@@ -145,8 +145,53 @@ def _apply_v1(conn: sqlite3.Connection) -> None:
             conn.execute(sql)
 
 
+def _column_names(conn: sqlite3.Connection, table: str) -> set[str]:
+    return {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def _apply_v2(conn: sqlite3.Connection) -> None:
+    """Give range days and cleanings a timestamp.
+
+    Older rows only had a calendar date. Those stay date-only: the clock is
+    midnight as a placeholder and time_explicit is 0, so same-day order uses
+    created_at instead of pretending a time was entered.
+    """
+    range_columns = _column_names(conn, "range_days")
+    if "shot_at" not in range_columns:
+        conn.execute("ALTER TABLE range_days ADD COLUMN shot_at TEXT")
+    if "time_explicit" not in range_columns:
+        conn.execute(
+            "ALTER TABLE range_days ADD COLUMN time_explicit INTEGER NOT NULL DEFAULT 0"
+        )
+    conn.execute(
+        """
+        UPDATE range_days
+        SET shot_at = shot_date || 'T00:00:00',
+            time_explicit = 0
+        WHERE shot_at IS NULL OR shot_at = ''
+        """
+    )
+    cleaning_columns = _column_names(conn, "cleanings")
+    if "time_explicit" not in cleaning_columns:
+        conn.execute(
+            "ALTER TABLE cleanings ADD COLUMN time_explicit INTEGER NOT NULL DEFAULT 0"
+        )
+    conn.execute(
+        """
+        UPDATE cleanings
+        SET cleaned_at = cleaned_at || 'T00:00:00',
+            time_explicit = 0
+        WHERE length(cleaned_at) = 10
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_range_days_shot_at ON range_days(shot_at)"
+    )
+
+
 MIGRATIONS: list[Migration] = [
     Migration(1, _apply_v1),
+    Migration(2, _apply_v2),
 ]
 
 

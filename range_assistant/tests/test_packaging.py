@@ -39,7 +39,7 @@ def test_ingress_base_and_shell(client):
     assert 'base href="/"' in page.text
     health = http.get("/api/health")
     assert health.status_code == 200
-    assert health.json()["schema"] == 1
+    assert health.json()["schema"] == 2
     ingress = http.get("/", headers={"X-Ingress-Path": "/api/hassio_ingress/abc"})
     assert 'base href="/api/hassio_ingress/abc/"' in ingress.text
     assert 'content="/api/hassio_ingress/abc"' in ingress.text

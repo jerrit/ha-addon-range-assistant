@@ -16,9 +16,11 @@ Caliber is not a fixed list. Suggestions are there to tap; you can type anything
 
 **Locations** (More → Locations) are a list you define: Main safe, Bedroom safe, Truck, Loaned to someone, Gunsmith. Each firearm has one location. The firearms list can filter or group by it. Changing the location records a short history (date, from, to). The location is on the firearm page and in the insurance report. It is not published as a per-gun Home Assistant sensor.
 
-**Range days** have a date, a range name, optional weather you type yourself, notes, and one or more firearms. Rounds use **+** and **−**. Target photos attach to the day. If you leave a form, the draft is kept in the browser and restored when you come back.
+**Range days** have a date and time, a range name, optional weather you type yourself, notes, and one or more firearms. Rounds use **+** and **−**. Target photos attach to the day. If you leave a form, the draft is kept in the browser and restored when you come back.
 
-**Cleaning** is logged per firearm. Set a cleaning interval in rounds on the firearm. Rounds since cleaning are the rounds from range days dated *after* the last cleaning. Rounds on the cleaning date itself count as already cleaned, so log the range day first and the cleaning second when they happen the same day. Lifetime rounds are every round ever logged for that gun.
+**Cleaning** is logged per firearm. Set a cleaning interval in rounds on the firearm. Rounds since cleaning are every round whose range day is *after* the latest cleaning, including later the same day. New range days and cleanings store a date and time (defaulting to now, and you can change the time when you backdate). Lifetime rounds are every round ever logged for that gun.
+
+Records that only have a date — including ones saved before times existed — do not invent a clock time. On a shared day, those are ordered by when they were logged: the range day's rounds count only if that range day was logged after the cleaning.
 
 **Licenses & documents** (under More) cover carry licenses (LTC, CHL, CCW), C&R, FFL, NFA tax stamps, and Form 4. Each one has type, issuing state, license number, holder, issue date, expiration, notes, and front/back photos. A stamp or Form 4 can be linked to one firearm. You can keep more than one.
 
@@ -136,6 +138,6 @@ actions:
 ## If something looks wrong
 
 - The sidebar panel is blank after an update: pull to refresh. The page itself is not cached.
-- Rounds since cleaning did not drop: the cleaning date has to be on or after the range day. Same-day rounds are treated as already cleaned only when the cleaning date is that day.
+- Rounds since cleaning did not drop: only rounds timestamped after the cleaning are cleared. Same-day rounds later than the cleaning still count. If an older entry has no time, it counts only when that range day was logged after the cleaning.
 - MQTT entities never appear: confirm the broker, or install the Mosquitto add-on and leave the host empty. Check the add-on log. The app keeps working when the broker is down.
 - A restore was refused: the zip has to be a Range Assistant backup (`format` 1) with every photo file present. The current collection is unchanged.

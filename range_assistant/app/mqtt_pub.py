@@ -12,7 +12,7 @@ import logging
 import os
 import threading
 import urllib.request
-from datetime import date
+from datetime import datetime
 
 import paho.mqtt.client as mqtt
 
@@ -30,7 +30,17 @@ def _one_line(value, limit: int = 80) -> str:
     return " ".join(str(value or "").split())[:limit]
 
 
-def collect_snapshot(conn, today: date, warning_days: int) -> dict:
+def _timestamp_state(value: str) -> str:
+    text = value if "T" in value else f"{value}T00:00:00"
+    if text.endswith("Z") or "+" in text[10:] or (len(text) > 19 and text[19] == "-"):
+        return text
+    offset = datetime.now().astimezone().strftime("%z") or "+0000"
+    if len(offset) == 5:
+        offset = offset[:3] + ":" + offset[3:]
+    return text + offset
+
+
+def collect_snapshot(conn, today, warning_days: int) -> dict:
     """Fields that are safe to publish. Secrets are not copied onto this dict."""
     firearms = []
     for gun in list_firearms(conn):
@@ -235,7 +245,7 @@ def build_messages(snapshot: dict, prefix: str = "homeassistant") -> list[tuple[
                 f"ra_firearm_{gun['id']}_last_fired",
                 "Last fired",
                 f"{base}/last_fired",
-                f"{gun['last_fired']}T00:00:00+00:00",
+                _timestamp_state(gun["last_fired"]),
                 device_class="timestamp",
                 icon="mdi:calendar",
             )

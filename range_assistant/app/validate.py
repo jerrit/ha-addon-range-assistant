@@ -20,6 +20,23 @@ def clean_text(value, field: str, limit: int, required: bool = False) -> str:
     return value
 
 
+def parse_clock(value, field: str = "Time") -> str | None:
+    """HH:MM or HH:MM:SS. Blank means no clock time was entered."""
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        raise BadInput(f"{field} must be a time")
+    pieces = value.strip().split(":")
+    if len(pieces) == 2:
+        pieces.append("00")
+    if len(pieces) != 3 or not all(part.isdigit() for part in pieces):
+        raise BadInput(f"{field} must be HH:MM")
+    hour, minute, second = (int(part) for part in pieces)
+    if hour > 23 or minute > 59 or second > 59:
+        raise BadInput(f"{field} must be HH:MM")
+    return f"{hour:02d}:{minute:02d}:{second:02d}"
+
+
 def parse_date(value, field: str, required: bool = False) -> str | None:
     if value is None or value == "":
         if required:

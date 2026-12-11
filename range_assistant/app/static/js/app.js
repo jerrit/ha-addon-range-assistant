@@ -29,9 +29,16 @@ function num(value) {
 }
 function prettyDate(iso) {
   if (!iso) return "—";
-  const [y, m, d] = iso.split("-").map(Number);
+  const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number);
   if (!y || !m || !d) return iso;
   return new Date(y, m - 1, d).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+function nowTime() {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+}
+function whenLabel(day) {
+  return prettyDate(day.shot_date) + (day.shot_time ? ` ${day.shot_time}` : "");
 }
 function todayISO() {
   const now = new Date();
@@ -103,9 +110,10 @@ const Drafts = {
   },
   clear(key) { localStorage.removeItem("ra-draft:" + key); },
 };
-function meaningful(values) {
+function meaningful(values, defaults) {
+  const skip = defaults || {};
   return Object.entries(values).some(([key, value]) => {
-    if (key === "shot_date" && value === todayISO()) return false;
+    if (Object.prototype.hasOwnProperty.call(skip, key) && value === skip[key]) return false;
     if (Array.isArray(value)) return value.length > 0;
     return String(value ?? "").trim() !== "";
   });
@@ -124,7 +132,7 @@ function writeForm(form, values) {
 function armDraft(key, read, opts = {}) {
   flushDraft = () => {
     const values = read();
-    if (!opts.always && !meaningful(values)) Drafts.clear(key);
+    if (!opts.always && !meaningful(values, opts.defaults)) Drafts.clear(key);
     else Drafts.save(key, values);
   };
   return flushDraft;
@@ -323,9 +331,12 @@ async function openCleaningSheet(presetId) {
         </select>
       </label>
       <p class="muted small" id="clean-stat"></p>
-      <label>Date <input type="date" name="cleaned_at" required value="${todayISO()}"></label>
+      <div class="pair">
+        <label>Date <input type="date" name="cleaned_at" required value="${todayISO()}"></label>
+        <label>Time <input type="time" name="cleaned_time" value="${nowTime()}"></label>
+      </div>
       <label>Notes <textarea name="notes"></textarea></label>
-      <p class="muted small">Rounds fired on the cleaning date count as already cleaned. Log the range day first, then the cleaning.</p>
+      <p class="muted small">Rounds fired after this time count toward the next cleaning, including later the same day. Clear the time if you only know the date.</p>
       <p class="form-error" hidden></p>
       <button class="primary" type="submit">Save cleaning</button>
     </form>
@@ -349,6 +360,7 @@ async function openCleaningSheet(presetId) {
     try {
       await send(`api/firearms/${current.elements.firearm_id.value}/cleanings`, "POST", {
         cleaned_at: current.elements.cleaned_at.value,
+        cleaned_time: current.elements.cleaned_time.value,
         notes: current.elements.notes.value,
       });
       Drafts.clear("sheet:cleaning");
@@ -462,7 +474,7 @@ function gunCard(gun) {
 function rangeRow(day) {
   return `<button class="row list-button" type="button" data-href="#/range/${day.id}">
     <span class="grow">
-      <span class="title">${esc(prettyDate(day.shot_date))}</span>
+      <span class="title">${esc(whenLabel(day))}</span>
       <span class="small muted">${esc(day.location || "Location not set")} · ${num(day.gun_count)} guns · ${num(day.total_rounds)} rounds</span>
     </span>
   </button>`;
@@ -583,8 +595,8 @@ async function renderFirearm(id, alive) {
       ${meter(gun.rounds_since_cleaning, gun.cleaning_interval)}
       <p class="muted">${num(gun.lifetime_rounds)} lifetime · ${esc(interval)}</p>
       ${due}
-      <p class="small muted">Last cleaned ${esc(prettyDate(gun.last_cleaned))} · Last fired ${esc(prettyDate(gun.last_fired))}</p>
-      <p class="small muted">Rounds on the cleaning date are not counted again.</p>
+      <p class="small muted">Last cleaned ${esc(prettyDate(gun.last_cleaned))}${gun.last_cleaned_time ? " " + esc(gun.last_cleaned_time) : ""} · Last fired ${esc(prettyDate(gun.last_fired))}${gun.last_fired_time ? " " + esc(gun.last_fired_time) : ""}</p>
+      <p class="small muted">Rounds after the latest cleaning count, including later the same day.</p>
     </section>
     ${gun.serial ? "" : `<div class="banner">No serial number recorded. Add one before you need it for a report.</div>`}
     <section class="serial-card">
@@ -615,7 +627,7 @@ async function renderFirearm(id, alive) {
     ${docs.join("") || `<p class="muted">No receipts yet.</p>`}
     <button class="ghost" type="button" data-action="add-kind" data-kind="receipt">Add receipt or document</button>
     <h2 class="section-title">Cleaning</h2>
-    ${gun.cleanings.length ? gun.cleanings.map((item) => `<p class="small">${esc(prettyDate(item.cleaned_at))}${item.notes ? " · " + esc(item.notes) : ""}</p>`).join("") : `<p class="muted">No cleanings logged.</p>`}
+    ${gun.cleanings.length ? gun.cleanings.map((item) => `<p class="small">${esc(prettyDate(item.cleaned_at))}${item.cleaned_time ? " " + esc(item.cleaned_time) : ""}${item.notes ? " · " + esc(item.notes) : ""}</p>`).join("") : `<p class="muted">No cleanings logged.</p>`}
     <button class="ghost" type="button" data-action="clean-this">Log cleaning</button>
     <h2 class="section-title">Location history</h2>
     ${gun.location_history.length ? gun.location_history.map((item) => `<p class="small">${esc(prettyDate(item.moved_at))}: ${esc(item.from_name || "Unassigned")} → ${esc(item.to_name || "Unassigned")}${item.notes ? " · " + esc(item.notes) : ""}</p>`).join("") : `<p class="muted">No moves recorded.</p>`}
@@ -848,7 +860,7 @@ async function renderRangeDetail(id, alive) {
   pageData.day = day;
   pageData.guns = day.guns.map((gun) => ({ ...gun }));
   bar({
-    title: prettyDate(day.shot_date),
+    title: whenLabel(day),
     tab: "range",
     back: "#/range",
     action: `<button class="text-btn" type="button" data-href="#/range/${id}/edit">Edit</button>`,
@@ -938,11 +950,15 @@ async function renderRangeForm(id, alive) {
   pageData.draftKey = key;
   pageData.guns = existing ? existing.guns.map((gun) => ({ ...gun })) : [];
   bar({ title: id ? "Edit range day" : "Log range day", tab: "range", back: id ? `#/range/${id}` : "#/range" });
-  const source = existing || { shot_date: todayISO(), location: "", weather: "", notes: "" };
+  const defaultTime = nowTime();
+  const source = existing || { shot_date: todayISO(), shot_time: defaultTime, location: "", weather: "", notes: "" };
   main.innerHTML = `
     <form id="editor">
       <div class="banner" id="draft-banner" hidden>Draft restored <button type="button" data-action="discard-draft">Discard</button></div>
-      <label>Date <input type="date" name="shot_date" required value="${esc(source.shot_date || "")}"></label>
+      <div class="pair">
+        <label>Date <input type="date" name="shot_date" required value="${esc(source.shot_date || "")}"></label>
+        <label>Time <input type="time" name="shot_time" value="${esc(source.shot_time || "")}"></label>
+      </div>
       <label>Range <input name="location" maxlength="200" value="${esc(source.location || "")}"></label>
       <div class="chips" id="place-chips"></div>
       <label>Weather <input name="weather" maxlength="80" value="${esc(source.weather || "")}"></label>
@@ -973,7 +989,7 @@ async function renderRangeForm(id, alive) {
     document.getElementById("weather-chips").innerHTML = chipButtons("weather", weather, form.weather.value);
   };
   const read = () => ({ ...readForm(form), guns: pageData.guns.map((gun) => ({ firearm_id: gun.firearm_id, rounds: Number(gun.rounds) || 0 })) });
-  armDraft(key, read);
+  armDraft(key, read, id ? {} : { defaults: { shot_date: todayISO(), shot_time: defaultTime } });
   form.addEventListener("input", () => { paintChips(); flushDraft(); });
   paintChips();
   paintFormGuns();
@@ -1002,6 +1018,7 @@ async function renderRangeForm(id, alive) {
     button.disabled = true;
     const payload = {
       shot_date: current.shot_date.value,
+      shot_time: current.shot_time.value,
       location: current.location.value,
       weather: current.weather.value,
       notes: current.notes.value,
