@@ -6,12 +6,12 @@ Home Assistant add-on for documenting firearms and logging range days, with phot
 
 ## Add this repository in Home Assistant
 
-The add-on store only installs repositories that are public. After this repo is public on GitHub:
+The add-on store only installs public repositories. This one is https://github.com/jerrit/ha-addon-range-assistant.
 
-1. Copy the repository URL, for example `https://github.com/jerrit-pruyn/range-assistant`. Use the real public URL if the name is different.
+1. Copy `https://github.com/jerrit/ha-addon-range-assistant`.
 2. In Home Assistant, open **Settings → Add-ons → Add-on store**.
 3. Open the menu (⋮) in the top corner and choose **Repositories**.
-4. Paste the GitHub URL and add it.
+4. Paste that GitHub URL and add it.
 5. Refresh the store, find **Range Assistant**, and install it.
 6. Start the add-on. It shows up in the sidebar with a target icon. Open that panel — that is the app. It is built for a phone in the Home Assistant companion app.
 

@@ -6,7 +6,7 @@ Open it from the sidebar (target icon). The layout is a phone screen: Home, Fire
 
 ## Install
 
-Add this repository in **Settings → Add-ons → Add-on store → Repositories**, install **Range Assistant**, and start it. The panel uses Home Assistant ingress. Leave the host port unpublished so the collection is not reachable without logging into Home Assistant.
+Add `https://github.com/jerrit/ha-addon-range-assistant` in **Settings → Add-ons → Add-on store → Repositories**, install **Range Assistant**, and start it. The panel uses Home Assistant ingress. Leave the host port unpublished so the collection is not reachable without logging into Home Assistant.
 
 ## What to record
 
