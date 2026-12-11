@@ -2771,10 +2771,29 @@ async function renderLicenseForm(id, alive) {
   };
 }
 
+function backupWhen(iso) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  return isNaN(date) ? "" : date.toLocaleString([], { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+function backupsCard(status) {
+  const captured = backupWhen(status.last_captured_at);
+  const exported = backupWhen(status.last_export_at);
+  return `<section class="card backups-card">
+    <p class="eyebrow">Backups</p>
+    <p class="title backups-line"><span class="src-dot ${captured ? "ok" : ""}" aria-hidden="true"></span> Included in Home Assistant backups. Last captured: ${captured ? esc(captured) : "never"}</p>
+    ${captured ? "" : `<p class="small muted">Tip: this fills in after the next Home Assistant backup that includes this add-on.</p>`}
+    ${status.last_capture_stale ? `<p class="small warn-text">The last capture could not refresh its database copy, so the backup holds the copy from the time before.</p>` : ""}
+    <p class="small muted">Last manual export: ${exported ? esc(exported) : "never"}</p>
+  </section>`;
+}
 async function renderBackup(alive) {
   bar({ title: "Backup", tab: "more", back: "#/more" });
+  let status = null;
+  try { status = await api("api/backups/status"); } catch (err) { status = null; }
   if (!alive()) return;
   main.innerHTML = `
+    ${status ? backupsCard(status) : ""}
     <section class="card">
       <p>A full backup is a zip of the database and every photo, serial, license, and range day. Restoring replaces what is in the add-on now. A safety copy is written to <span class="mono">/data/backups</span> first.</p>
       <p>Home Assistant backups already include <span class="mono">/data</span>. Download a zip when you want a copy you can hold onto yourself.</p>

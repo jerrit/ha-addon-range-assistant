@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.0
+
+- **Reliable inclusion in Home Assistant backups.** Home Assistant backs the add-on up while it runs, and the live database is in WAL mode, so it is spread over the database file plus `-wal` and `-shm`, which a backup copies one after another. Before each backup, a pre hook now writes one consistent copy of the database with SQLite's online backup API to `/data/ha-backup/snapshot.sqlite3` and records the time. `backup_exclude` leaves the live database files out, so a backup holds exactly one, consistent database. Photos and attachments, `security.json`, `options.json` and the safety copies in `/data/backups` are all still included. Thumbnails (`thumbs/*`) and `tmp/*` are left out: a missing thumbnail falls back to the original photo and thumbnails are rebuilt when a backup zip is restored.
+- On start, if the live database is missing (which is what a restore from a Home Assistant backup looks like, because the live files were left out) or fails its integrity check, the add-on puts the backup copy in its place. A damaged database is kept in `/data/backups/damaged-*.db`. A healthy database is never replaced. The copy is not deleted by the post hook, because the backup may still be reading it.
+- New **Backups** status card on More → Backup and restore: "Included in Home Assistant backups. Last captured: …", a tip if it has never run, and the time of the last manual export. New endpoint `GET /api/backups/status`. The export time is stored in the settings table, so no migration was needed.
+- Config keys: `backup: hot`, `backup_pre`, `backup_post`, `backup_exclude`.
+
 ## 1.8.0
 
 - **Features page** (More → Features). One switch for each optional feature: Wish list, Ammo tracking, Optic and light batteries, AirTag and tracker tags, Maintenance and wear parts, Cleaning guides, Recall watch, Malfunction logging, Weather on range days, Share card, Range nudge sensor, and Privacy mode controls. Each has a one-line description. Everything is **on** by default, so nothing changes until you turn something off.

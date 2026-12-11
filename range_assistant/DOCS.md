@@ -133,11 +133,18 @@ Dates can be `2023-04-12`, `4/12/2023`, or `Apr 12, 2023`. Prices can include `$
 
 ## Backups and export
 
+**Home Assistant backups** include the add-on's `/data`: a consistent copy of the database, every photo and attachment, the PIN file and the safety copies. The add-on keeps running during the backup (`backup: hot`). Just before each backup, it writes a consistent copy of the database to `/data/ha-backup`, and the live database files are left out, because a running database in WAL mode is several files that could be copied at different moments. Thumbnails and temporary files are left out; they can be rebuilt.
+
+More → Backup and restore shows a **Backups** card: "Included in Home Assistant backups. Last captured: …" and the time of your last manual export.
+
+**To restore from a Home Assistant backup:** restore the backup (or just this add-on) from Settings → System → Backups, then start the add-on. The live database is not in the backup, so the add-on puts the consistent copy in place when it starts. Nothing else is needed.
+
+**Export zip:** More → Backup and restore → **Download full backup** makes a zip of the database and every photo that you can keep somewhere else, and restore from the same page. Use it for a copy outside Home Assistant, or to move to another system.
+
 Home Assistant backups include this add-on's `/data` directory:
 
-- `range_assistant.db` — the database
+- `ha-backup/snapshot.sqlite3` — a consistent copy of the database, written just before the backup (the live `range_assistant.db`, `-wal` and `-shm` are left out)
 - `files/` — original photos and PDFs
-- `thumbs/` — previews only
 - `backups/` — safety copies (and `location-originals-…` if you ran the photo location cleanup)
 - `options.json` — these add-on options
 

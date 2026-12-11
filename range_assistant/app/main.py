@@ -71,7 +71,7 @@ from app.repository import (
     update_range_day,
     update_serial,
 )
-from app import batteries, csv_import, features, guides, maintenance, recalls, sessions, weather, wishlist
+from app import batteries, csv_import, features, guides, ha_backup, maintenance, recalls, sessions, weather, wishlist
 from app.recall_sources import NO_PAGE
 from app.pin import COOKIE as PIN_COOKIE, HEADER as PIN_HEADER, OPEN_PATHS as PIN_OPEN, TOKEN_TTL, Locked, PinStore
 from app.rounds import local_now_naive
@@ -124,6 +124,10 @@ def create_app() -> FastAPI:
         settings = load_settings()
         settings.ensure_dirs()
         app.state.settings = settings
+        try:
+            ha_backup.recover_on_start(settings.data_dir)
+        except Exception:
+            log.exception("Could not check the Home Assistant backup copy; starting normally")
         app.state.pin = PinStore(settings.data_dir)
         if settings.reset_pin and app.state.pin.enabled:
             app.state.pin.clear()
@@ -1103,10 +1107,19 @@ def create_app() -> FastAPI:
             media = row["content_type"] or media
         return FileResponse(path, media_type=media)
 
+    @app.get("/api/backups/status")
+    def backups_status(request: Request):
+        settings: Settings = request.app.state.settings
+        return with_db(settings, lambda conn: ha_backup.status(conn, settings.data_dir))
+
     @app.get("/api/export")
     def export_route(request: Request):
         settings: Settings = request.app.state.settings
         path = export_zip(settings)
+        try:
+            with_db(settings, ha_backup.record_export)
+        except Exception:
+            log.exception("Could not record the export time")
         filename = f"range-assistant-{local_today()}.zip"
         return FileResponse(
             path,

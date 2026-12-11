@@ -1101,3 +1101,9 @@ body.off-privacy .f-privacy { display: none !important; }
 .feature-row:disabled { opacity: 0.7; }
 .feature-off { border-left: 3px solid var(--steel); }
 .feature-off .primary { margin-top: 8px; }
+
+/* ===== 1.9.0: Backups status card ===== */
+.backups-card { border-left: 3px solid var(--brand-mid); }
+.backups-line { display: flex; align-items: baseline; gap: 8px; line-height: 1.4; }
+.backups-line .src-dot { align-self: center; }
+.backups-card .small { margin: 6px 0 0; }
