@@ -21,8 +21,8 @@ jobs:
       run:
         working-directory: range_assistant
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -42,22 +42,22 @@ jobs:
         run: python -m pytest -q
 
   lint:
-    name: Lint (ruff, non-blocking)
+    name: Lint (ruff and add-on linter)
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install ruff
-      - run: ruff check --output-format=github --exit-zero range_assistant/app range_assistant/tests
+      - run: pip install ruff==0.17.7
+      - name: Ruff
+        working-directory: range_assistant
+        run: ruff check --output-format=github .
       - name: Add-on linter
         uses: frenck/action-addon-linter@v2
         with:
-          path: "."
-        continue-on-error: true
+          path: ./range_assistant
 
   build:
     name: Build image (${{ matrix.arch }})
@@ -67,10 +67,10 @@ jobs:
       matrix:
         arch: [amd64]
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
       - name: Build ${{ matrix.arch }} image (no push)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: range_assistant
           file: range_assistant/Dockerfile

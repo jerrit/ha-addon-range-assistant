@@ -187,7 +187,9 @@ def test_csv_rejects_bad_input(client):
 # configurable insurance PDF ------------------------------------------------
 
 def _pdf_text(blob: bytes) -> str:
-    import subprocess, tempfile, os
+    import os
+    import subprocess
+    import tempfile
 
     with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as handle:
         handle.write(blob)

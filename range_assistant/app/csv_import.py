@@ -6,7 +6,7 @@ import csv
 import io
 import re
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from app.db import backup_connection, transaction, utcnow_iso
@@ -201,7 +201,7 @@ def apply(conn: sqlite3.Connection, result: dict, backup_dir: Path, today: str) 
     to_create = [row for row in result["rows"] if row["status"] == "create"]
     if not to_create:
         raise BadInput("Nothing to import: every row was skipped or had a problem")
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     backup_name = f"pre-csv-import-{stamp}.db"
     backup_connection(conn, backup_dir / backup_name)
     created: list[int] = []

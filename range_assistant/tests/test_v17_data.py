@@ -105,7 +105,7 @@ def test_gun_page_lists_attached_accessory_battery(client):
     _acc(http, firearm_id=gun["id"], battery_changed_on=_ago(800))
     page = http.get(f"/api/firearms/{gun['id']}").json()
     assert page["accessories"][0]["battery"]["due"] is True
-    item = [i for i in http.get("/api/dashboard").json()["needs_attention"] if i["type"] == "battery"][0]
+    item = next(i for i in http.get("/api/dashboard").json()["needs_attention"] if i["type"] == "battery")
     assert "Glock 19" in item["subtitle"]
 
 
@@ -132,7 +132,7 @@ def test_trackers_on_locations_firearms_and_wishes(client):
 def test_export_restore_new_data_and_old_zip(client):
     http, _ = client
     gun = http.post("/api/firearms", json={"make": "Ruger", "model": "LCP", "tracker_name": "Tag", "tracker_type": "tile"}).json()
-    box = http.post("/api/locations", json={"name": "Nightstand vault", "kind": "lockbox", "tracker_name": "Vault tag"}).json()
+    http.post("/api/locations", json={"name": "Nightstand vault", "kind": "lockbox", "tracker_name": "Vault tag"})
     acc = _acc(http, battery_changed_on=_ago(500))
     http.post(f"/api/accessories/{acc['id']}/battery-changed", json={"notes": "swap"})
     from app import recalls

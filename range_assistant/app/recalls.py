@@ -24,10 +24,11 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import UTC
 from html.parser import HTMLParser
-from typing import Callable
 
 from app.db import transaction, utcnow_iso
 from app.errors import BadInput, NotFound
@@ -154,7 +155,7 @@ def safe_url(url: str) -> str | None:
 
 
 _JSON_SKIP_KEYS = {"navigation", "nav", "menu", "menus", "header", "footer", "image", "images", "sizes", "recaptcha", "gtm", "auth"}
-_NEXT_DATA = re.compile(r'<script[^>]*id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S | re.I)
+_NEXT_DATA = re.compile(r'<script[^>]*id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.DOTALL | re.IGNORECASE)
 _INERTIA = re.compile(r'data-page="([^"]*)"')
 
 
@@ -228,7 +229,7 @@ def parse_blocks(html: str, base_url: str, with_json: bool = True) -> list[Block
 
 
 def page_title(html: str) -> str:
-    match = re.search(r"<title[^>]*>(.*?)</title>", html, re.S | re.I)
+    match = re.search(r"<title[^>]*>(.*?)</title>", html, re.DOTALL | re.IGNORECASE)
     if not match:
         return ""
     import html as html_lib
@@ -542,8 +543,7 @@ def status_summary(conn: sqlite3.Connection, running: bool = False) -> dict:
 
 def _normalize_service(service: str) -> str | None:
     name = (service or "").strip().lower()
-    if name.startswith("notify."):
-        name = name[len("notify.") :]
+    name = name.removeprefix("notify.")
     return name if re.fullmatch(r"[a-z0-9_]+", name) else None
 
 
@@ -638,17 +638,16 @@ def run_check(
             return [shown[item["id"]] for item in fresh if item["id"] in shown]
 
         fresh = db(save)
-        if fresh and notify_service:
-            if notify_ha(notify_service, fresh):
+        if fresh and notify_service and notify_ha(notify_service, fresh):
 
-                def mark(conn):
-                    with transaction(conn):
-                        conn.execute(
-                            f"UPDATE recall_hits SET notified = 1 WHERE id IN ({','.join('?' for _ in fresh)})",
-                            [item["id"] for item in fresh],
-                        )
+            def mark(conn):
+                with transaction(conn):
+                    conn.execute(
+                        f"UPDATE recall_hits SET notified = 1 WHERE id IN ({','.join('?' for _ in fresh)})",
+                        [item["id"] for item in fresh],
+                    )
 
-                db(mark)
+            db(mark)
         if on_done:
             try:
                 on_done()
@@ -711,16 +710,16 @@ class DailyWatcher:
             return False
 
     def _due(self) -> bool:
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta
 
         try:
             saved = self.db(_get_status).get("checked_at")
             if not saved:
                 return True
-            when = datetime.fromisoformat(saved.replace("Z", "+00:00"))
+            when = datetime.fromisoformat(saved)
             if when.tzinfo is None:
-                when = when.replace(tzinfo=timezone.utc)
-            return datetime.now(timezone.utc) - when >= timedelta(hours=23)
+                when = when.replace(tzinfo=UTC)
+            return datetime.now(UTC) - when >= timedelta(hours=23)
         except Exception:
             return True
 

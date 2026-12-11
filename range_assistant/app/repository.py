@@ -15,9 +15,16 @@ from app import batteries, features
 from app.db import transaction, utcnow_iso
 from app.errors import BadInput, Conflict, NotFound
 from app.photos import is_singleton, kinds_for
-from app.trackers import tracker_columns
 from app.rounds import display_clock, happened_after, latest_event, local_now_naive
-from app.validate import cents_to_dollars, clean_text, dollars_to_cents, parse_clock, parse_date, parse_int
+from app.trackers import tracker_columns
+from app.validate import (
+    cents_to_dollars,
+    clean_text,
+    dollars_to_cents,
+    parse_clock,
+    parse_date,
+    parse_int,
+)
 
 # Column order is the backup format. Import rejects rows that don't match.
 TABLES: dict[str, list[str]] = {
@@ -694,8 +701,7 @@ def _firearm_columns(conn: sqlite3.Connection, data: dict, partial: bool) -> dic
             continue
         columns[key] = clean_text(data.get(key), label, limit, required=required)
     if not partial or "purchase_date" in data:
-        if "purchase_date" in data or not partial:
-            columns["purchase_date"] = parse_date(data.get("purchase_date"), "Purchase date")
+        columns["purchase_date"] = parse_date(data.get("purchase_date"), "Purchase date")
     if not partial or "purchase_price" in data:
         columns["purchase_price_cents"] = dollars_to_cents(data.get("purchase_price"), "Purchase price")
     if not partial or "current_value" in data:

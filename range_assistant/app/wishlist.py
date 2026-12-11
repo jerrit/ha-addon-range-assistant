@@ -13,7 +13,7 @@ from app.db import transaction, utcnow_iso
 from app.errors import BadInput, NotFound
 from app.guides import clean_url
 from app.trackers import tracker_columns
-from app.validate import clean_text, dollars_to_cents, cents_to_dollars
+from app.validate import cents_to_dollars, clean_text, dollars_to_cents
 
 KINDS = ("gun", "optic", "accessory", "ammo", "other")
 PRIORITIES = ("must", "want", "someday")

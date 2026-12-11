@@ -35,7 +35,7 @@ def _number(value) -> str | None:
         number = float(value)
     except (TypeError, ValueError):
         return None
-    return str(int(round(number)))
+    return str(round(number))
 
 
 def describe(state: dict) -> str | None:

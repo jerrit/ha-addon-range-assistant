@@ -11,69 +11,89 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
+from app import (
+    batteries,
+    csv_import,
+    features,
+    guides,
+    ha_backup,
+    maintenance,
+    recalls,
+    sessions,
+    weather,
+    wishlist,
+)
 from app.db import connect, current_version, migrate, prune_backups, transaction
 from app.errors import AppError, BadInput, Conflict, NotFound
 from app.exporting import export_zip, import_zip
 from app.lock import data_lock
 from app.mqtt_pub import MqttPublisher
-from app.photos import resolve_stored, store_upload, thumb_or_original, unlink_stored
-from app.report import REPORT_FIELDS, build_html, build_pdf, build_theft_pdf, parse_fields
 from app.photo_cleanup import cleanup_status, strip_existing
+from app.photos import resolve_stored, store_upload, thumb_or_original, unlink_stored
+from app.pin import COOKIE as PIN_COOKIE
+from app.pin import HEADER as PIN_HEADER
+from app.pin import OPEN_PATHS as PIN_OPEN
+from app.pin import TOKEN_TTL, Locked, PinStore
+from app.recall_sources import NO_PAGE
+from app.report import (
+    REPORT_FIELDS,
+    build_html,
+    build_pdf,
+    build_theft_pdf,
+    parse_fields,
+)
 from app.repository import (
     add_cleaning,
-    delete_cleaning,
-    update_cleaning,
-    adjust_ammo,
-    create_accessory,
-    create_firearm_note,
-    create_round_adjustment,
-    update_round_adjustment,
-    delete_round_adjustment,
-    delete_firearm_note,
-    update_firearm_note,
-    note_search_text,
-    create_ammo,
-    delete_accessory,
-    get_accessory,
-    list_accessories,
-    set_status,
-    update_accessory,
-    delete_ammo,
-    get_ammo,
-    list_ammo,
-    update_ammo,
     add_owner_photo,
     add_serial,
+    adjust_ammo,
+    create_accessory,
+    create_ammo,
     create_firearm,
+    create_firearm_note,
     create_license,
     create_location,
     create_range_day,
+    create_round_adjustment,
     dashboard,
+    delete_accessory,
+    delete_ammo,
+    delete_cleaning,
     delete_firearm,
+    delete_firearm_note,
     delete_license,
     delete_location,
     delete_photo,
     delete_range_day,
+    delete_round_adjustment,
     delete_serial,
+    get_accessory,
+    get_ammo,
     get_firearm,
     get_license,
     get_photo_row,
     get_range_day,
+    list_accessories,
+    list_ammo,
     list_firearms,
     list_licenses,
     list_locations,
     list_range_days,
     local_today,
+    note_search_text,
     parse_today,
+    set_status,
+    update_accessory,
+    update_ammo,
+    update_cleaning,
     update_firearm,
+    update_firearm_note,
     update_license,
     update_location,
     update_range_day,
+    update_round_adjustment,
     update_serial,
 )
-from app import batteries, csv_import, features, guides, ha_backup, maintenance, recalls, sessions, weather, wishlist
-from app.recall_sources import NO_PAGE
-from app.pin import COOKIE as PIN_COOKIE, HEADER as PIN_HEADER, OPEN_PATHS as PIN_OPEN, TOKEN_TTL, Locked, PinStore
 from app.rounds import local_now_naive
 from app.settings import Settings, load_settings
 from app.suggestions import suggestions

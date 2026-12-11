@@ -1,0 +1,16 @@
+# Lint settings for Range Assistant. CI runs `ruff check .` from this folder and fails on any finding.
+target-version = "py312"
+
+[lint]
+# No `select`: use whatever the installed ruff treats as its defaults (0.17 checks a wider set than older versions).
+
+ignore = [
+  # FastAPI reads request data from defaults such as `Body(...)`, `Depends(...)` and `File(...)`.
+  "B008",
+  # Catching `Exception` is deliberate in the background and optional paths (MQTT, recall watch,
+  # photo thumbnails, weather, import cleanup): one failure must never stop the add-on.
+  "BLE001",
+  # `sqlite3.Row` tests membership against the row's VALUES, not its column names, so
+  # `"col" in row.keys()` is required and `"col" in row` would be wrong.
+  "SIM118",
+]

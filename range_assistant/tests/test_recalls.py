@@ -1,13 +1,12 @@
 import json
 import urllib.error
-from datetime import date
 
 import pytest
 
 from app import recalls
 from app.db import connect, migrate
 from app.recall_sources import SOURCES, Source
-from app.repository import create_firearm, dashboard
+from app.repository import create_firearm
 
 RUGER = Source("ruger", "Ruger safety announcements", "https://ruger.example/safety/", ("ruger", "sturm ruger"))
 AGG = Source("agg", "Aggregate", "https://agg.example/recalls", ())
@@ -40,13 +39,13 @@ AGG_HTML = """
 
 NEXT_HTML = """
 <html><head><title>Consumer Firearm Recalls</title></head><body><div id="__next"></div>
-<script id="__NEXT_DATA__" type="application/json">%s</script></body></html>
-""" % json.dumps(
+<script id="__NEXT_DATA__" type="application/json">{data}</script></body></html>
+""".replace("{data}", json.dumps(
     {"props": {"pageProps": {"recalls": [
         {"title": "M&P SHIELD EZ PISTOL RECALL NOTICE", "description": "<h2>M&amp;P SHIELD EZ PISTOL IMPORTANT SAFETY RECALL</h2><p>Hammers cracked on pistols made in 2020.</p>"},
         {"title": "SW1911 Recall", "description": "<p>Affected SW1911 pistols should stop using the grip safety recall.</p>"},
     ], "navigation": [{"title": "Shield Plus recall menu entry that should be ignored entirely"}]}}}
-)
+))
 
 
 def gun(id_, make, model):
@@ -119,7 +118,7 @@ def test_inertia_page_with_slugs_links_to_the_notice():
     page = {"props": {"navigation": {"main": [{"title": "Hellcat recall nav"}]}, "recalls": {"data": [{"title": "Prodigy 2026 Recall", "slug": "prodigy-2026-recall", "description": "Springfield Armory is voluntarily recalling affected Prodigy pistols to protect safety."}]}}}
     import html as html_lib
 
-    html = '<div id="app" data-page="%s"></div>' % html_lib.escape(json.dumps(page), quote=True)
+    html = f'<div id="app" data-page="{html_lib.escape(json.dumps(page), quote=True)}"></div>'
     src = Source("sp", "Springfield", "https://support.example/recalls", ("springfield armory", "springfield"))
     hits = recalls.find_hits(html, src, [gun(1, "Springfield Armory", "Prodigy"), gun(2, "Springfield Armory", "Hellcat")])
     assert len(hits) == 1 and hits[0]["url"] == "https://support.example/recalls/prodigy-2026-recall"
@@ -286,7 +285,7 @@ def test_api_check_now_actions_and_needs_attention(client, monkeypatch):
     hit = shown["hits"][0]
     assert hit["firearm_id"] == gun_row["id"] and "SN-SECRET-777" not in json.dumps(shown)
     home = http.get("/api/dashboard").json()
-    item = [i for i in home["needs_attention"] if i["type"] == "recall"][0]
+    item = next(i for i in home["needs_attention"] if i["type"] == "recall")
     assert item["id"] == hit["id"] and item["url"] == hit["url"] and item["title"] == "Possible recall: Ruger SR22" and home["recalls_new"] == 1
     assert other["id"] not in [i.get("firearm_id") for i in home["needs_attention"] if i["type"] == "recall"]
     assert http.post(f"/api/recalls/{hit['id']}/not-mine").json()["status"] == "not_mine"

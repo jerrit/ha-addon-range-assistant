@@ -9,3 +9,4 @@ data/
 tmp/
 .DS_Store
 *.zip
+.ruff_cache/

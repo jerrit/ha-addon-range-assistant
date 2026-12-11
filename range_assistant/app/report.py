@@ -280,14 +280,14 @@ def build_pdf(conn, files_dir: Path, today: date, ids: list[int] | None = None, 
         if pdf.get_y() > 220:
             pdf.add_page()
         say(caption, size=9, height=5)
-        handle = tempfile.NamedTemporaryFile(suffix=".jpg", delete=False)
-        try:
-            handle.write(blob)
-            handle.close()
-            pdf.image(handle.name, w=78)
-            pdf.ln(2)
-        finally:
-            os.unlink(handle.name)
+        with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as handle:
+            try:
+                handle.write(blob)
+                handle.close()
+                pdf.image(handle.name, w=78)
+                pdf.ln(2)
+            finally:
+                os.unlink(handle.name)
 
     pdf.add_page()
     say("Range Assistant", size=20, style="B", height=10)
@@ -397,14 +397,14 @@ def _pdf_tools():
         if pdf.get_y() > 200:
             pdf.add_page()
         say(caption, size=9, height=5, color=(80, 80, 80))
-        handle = tempfile.NamedTemporaryFile(suffix=".jpg", delete=False)
-        try:
-            handle.write(blob)
-            handle.close()
-            pdf.image(handle.name, w=width)
-            pdf.ln(2)
-        finally:
-            os.unlink(handle.name)
+        with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as handle:
+            try:
+                handle.write(blob)
+                handle.close()
+                pdf.image(handle.name, w=width)
+                pdf.ln(2)
+            finally:
+                os.unlink(handle.name)
 
     return pdf, family, say, image_block
 
@@ -416,7 +416,7 @@ def build_theft_pdf(conn, files_dir: Path, today: date, firearm_ids: list[int]) 
     photo), then description, purchase proof, attached accessories, and photos.
     """
     guns = [get_firearm(conn, firearm_id) for firearm_id in dict.fromkeys(firearm_ids)]
-    pdf, family, say, image_block = _pdf_tools()
+    pdf, _family, say, image_block = _pdf_tools()
 
     def rule():
         pdf.set_draw_color(11, 63, 134)

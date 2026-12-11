@@ -52,6 +52,7 @@ def test_manual_range_day_has_no_mag_count(client):
 
 def test_share_card_upload_goes_to_range_day_photos_without_exif(client):
     import io
+
     from PIL import Image
     http, _ = client
     gun = http.post("/api/firearms", json={"make": "Glock", "model": "19"}).json()

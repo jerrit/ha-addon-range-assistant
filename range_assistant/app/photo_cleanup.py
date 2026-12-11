@@ -13,7 +13,7 @@ import json
 import logging
 import os
 import shutil
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from app.db import connect
@@ -88,7 +88,7 @@ def strip_existing(settings: Settings, confirm: bool) -> dict:
         plan = _plan(settings)
         if not plan:
             return {"changed": 0, "backup_folder": None}
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         folder = settings.backup_dir / f"location-originals-{stamp}"
         folder.mkdir(parents=True, exist_ok=False)
         manifest = []
@@ -119,7 +119,7 @@ def strip_existing(settings: Settings, confirm: bool) -> dict:
             _fsync_write(temp, cleaned)
             os.replace(temp, target)
             changed += 1
-        state = {"ran_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(), "changed": changed, "backup_folder": f"backups/{folder.name}"}
+        state = {"ran_at": datetime.now(UTC).replace(microsecond=0).isoformat(), "changed": changed, "backup_folder": f"backups/{folder.name}"}
         _fsync_write(settings.data_dir / STATE_FILE, json.dumps(state).encode("utf-8"))
         log.info("Removed metadata from %s photos; originals in %s", changed, folder)
         return {"changed": changed, "backup_folder": state["backup_folder"]}

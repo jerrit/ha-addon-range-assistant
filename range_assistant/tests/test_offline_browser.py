@@ -10,6 +10,7 @@ RA_SHOTS=/some/dir to also save screenshots of the status states.
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import os
 import shutil
@@ -85,7 +86,7 @@ class Browser:
                 break
             except Exception:
                 time.sleep(0.1)
-        tab = [t for t in tabs if t["type"] == "page"][0]
+        tab = next(t for t in tabs if t["type"] == "page")
         self.ws = websocket.create_connection(tab["webSocketDebuggerUrl"], timeout=30)
         self.n = 0
         self.waiting: dict[int, dict] = {}
@@ -157,10 +158,8 @@ class Browser:
 
     def close(self):
         self.alive = False
-        try:
+        with contextlib.suppress(Exception):
             self.ws.close()
-        except Exception:
-            pass
         self.proc.terminate()
         try:
             self.proc.wait(5)
@@ -286,4 +285,4 @@ def test_taps_survive_losing_the_connection_a_reload_and_a_pending_end(stack):
     assert len(days) == 1
     assert days[0]["total_rounds"] == 135
     assert server_view()["status"] == "ended"
-    assert browser.js(f"localStorage.getItem('ra-live-session-v1')") is None
+    assert browser.js("localStorage.getItem('ra-live-session-v1')") is None

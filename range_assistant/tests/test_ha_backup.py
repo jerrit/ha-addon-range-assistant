@@ -8,8 +8,6 @@ import threading
 import time
 from pathlib import Path
 
-import pytest
-
 from app import ha_backup
 from app.db import connect, migrate
 
@@ -34,7 +32,7 @@ def _rows(path: Path) -> int:
 
 def _hook(data: Path, action: str) -> subprocess.CompletedProcess:
     env = dict(os.environ, DATA_DIR=str(data))
-    return subprocess.run([sys.executable, "-m", "app.ha_backup", action], cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+    return subprocess.run([sys.executable, "-m", "app.ha_backup", action], cwd=ROOT, env=env, capture_output=True, text=True, timeout=120, check=False)
 
 
 def test_pre_hook_writes_a_consistent_copy_while_writes_are_happening(tmp_path):
@@ -127,6 +125,7 @@ def test_start_restores_the_copy_when_the_live_database_is_missing(client):
         Path(str(data / "range_assistant.db") + suffix).unlink(missing_ok=True)
     assert ha_backup.recover_on_start(data) == "missing"
     from fastapi.testclient import TestClient
+
     from app.main import create_app
 
     with TestClient(create_app()) as again:
@@ -155,7 +154,8 @@ def test_status_endpoint_and_export_time(client):
 
 
 def test_export_time_is_in_the_backup_zip_and_survives_restore(client):
-    import io, zipfile
+    import io
+    import zipfile
 
     http, _ = client
     http.get("/api/export")
@@ -166,7 +166,7 @@ def test_export_time_is_in_the_backup_zip_and_survives_restore(client):
 
 def test_config_uses_hot_backups_with_hooks_and_excludes_only_the_right_files():
     config = (ROOT / "config.yaml").read_text(encoding="utf-8")
-    assert "backup: hot" in config
+    assert "backup: cold" not in config  # hot is the Supervisor default
     assert "backup_pre: python -m app.ha_backup pre" in config
     assert "backup_post: python -m app.ha_backup post" in config
     for pattern in ('"range_assistant.db"', '"range_assistant.db-wal"', '"range_assistant.db-shm"', '"thumbs/*"', '"tmp/*"'):
@@ -208,6 +208,7 @@ def test_startup_writes_a_copy_and_records_the_source(client):
 
 def test_graceful_shutdown_writes_a_copy_with_the_latest_data(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
+
     from app.main import create_app
 
     data = tmp_path / "data"
@@ -249,6 +250,7 @@ def test_periodic_timer_runs_and_stops(tmp_path):
 def test_stopped_addon_backup_still_has_the_database(tmp_path, monkeypatch):
     """Start, change data, stop: the copy left behind holds the latest data, and it is what the backup takes."""
     from fastapi.testclient import TestClient
+
     from app.main import create_app
 
     data = tmp_path / "data"

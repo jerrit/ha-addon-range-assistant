@@ -86,10 +86,7 @@ def strip_jpeg(raw: bytes) -> bytes:
                     exif[_ORIENTATION] = orientation
                     out.append(_segment(0xE1, exif.tobytes()))
                     exif_written = True
-            elif marker == 0xE2 and payload.startswith(b"MPF\x00"):
-                keep = False
-                changed = True
-            elif marker in (0xED, 0xFE) or (0xE3 <= marker <= 0xEF and marker != 0xEE):
+            elif marker == 0xE2 and payload.startswith(b"MPF\x00") or marker in (0xED, 0xFE) or (0xE3 <= marker <= 0xEF and marker != 0xEE):
                 keep = False
                 changed = True
             if keep:

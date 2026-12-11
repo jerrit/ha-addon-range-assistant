@@ -2,7 +2,12 @@ from datetime import date, timedelta
 
 from app.db import connect, migrate
 from app.mqtt_pub import build_messages, collect_snapshot
-from app.repository import create_firearm, create_license, create_location, create_range_day
+from app.repository import (
+    create_firearm,
+    create_license,
+    create_location,
+    create_range_day,
+)
 
 
 def test_mqtt_payloads_omit_secrets(tmp_path):

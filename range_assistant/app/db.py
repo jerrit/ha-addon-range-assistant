@@ -9,7 +9,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Callable, Sequence
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 SCHEMA_SQL = """
@@ -129,7 +129,7 @@ CREATE INDEX idx_licenses_exp ON licenses(expiration_date);
 
 
 def utcnow_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+    return datetime.now(UTC).isoformat(timespec="microseconds")
 
 
 class Migration:
@@ -656,7 +656,7 @@ def migrate(
         return current
     if current > 0:
         backup_dir.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         backup_connection(conn, backup_dir / f"pre-migrate-v{current}-{stamp}.db")
     for step in pending:
         with transaction(conn):

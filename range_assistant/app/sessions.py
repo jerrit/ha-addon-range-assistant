@@ -15,6 +15,7 @@ import sqlite3
 
 from app.db import transaction, utcnow_iso
 from app.errors import BadInput, Conflict, NotFound
+from app.mags import MAG_BASEPLATES, MAG_STYLES, gun_profile, resolve
 from app.repository import (
     _firearm_label,
     _require_firearm,
@@ -23,7 +24,6 @@ from app.repository import (
     get_range_day,
     round_stats,
 )
-from app.mags import MAG_BASEPLATES, MAG_STYLES, gun_profile, resolve
 from app.rounds import local_now_naive
 from app.validate import clean_text, parse_int
 

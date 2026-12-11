@@ -6,7 +6,7 @@ STATIC = Path(__file__).resolve().parents[1] / "app" / "static"
 
 def test_firearms_tab_is_a_pistol_outline():
     html = (STATIC / "index.html").read_text(encoding="utf-8")
-    tab = re.search(r'data-tab="firearms".*?</button>', html, re.S).group(0)
+    tab = re.search(r'data-tab="firearms".*?</button>', html, re.DOTALL).group(0)
     assert "M7 14V9h3" not in tab  # the old squiggle
     assert "M2.4 5.2h18.8" not in tab  # the 1.5.2 blocky outline
     assert 'fill="currentColor"' in tab and 'fill-rule="evenodd"' in tab  # 1.5.3 filled striker pistol with cut-out trigger guard
@@ -34,7 +34,7 @@ def test_attention_items_carry_firearm_type(client):
 def test_placeholder_pistol_matches_nav_icon():
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     js = (STATIC / "js" / "app.js").read_text(encoding="utf-8")
-    tab = re.search(r'data-tab="firearms".*?</button>', html, re.S).group(0)
+    tab = re.search(r'data-tab="firearms".*?</button>', html, re.DOTALL).group(0)
     body = re.search(r'fill-rule="evenodd" d="([^"]+)"', tab).group(1)
     assert body in js
 

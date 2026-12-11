@@ -22,7 +22,7 @@ import logging
 import os
 import sqlite3
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -42,7 +42,7 @@ def snapshot_path(data_dir: Path) -> Path:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def _integrity_ok(path: Path) -> bool:
@@ -196,7 +196,7 @@ def recover_on_start(data_dir: Path) -> str | None:
     if reason is None:
         return None
     if live.is_file():
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         (data_dir / "backups").mkdir(parents=True, exist_ok=True)
         try:
             os.replace(live, data_dir / "backups" / f"damaged-{stamp}.db")

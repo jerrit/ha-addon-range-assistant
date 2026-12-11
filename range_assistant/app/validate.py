@@ -82,7 +82,7 @@ def dollars_to_cents(value, field: str) -> int | None:
         raise BadInput(f"{field} cannot be negative")
     if number > 10_000_000:
         raise BadInput(f"{field} is too large")
-    return int(round(number * 100))
+    return round(number * 100)
 
 
 def cents_to_dollars(cents: int | None) -> float | None:

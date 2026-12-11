@@ -14,18 +14,26 @@ import os
 import shutil
 import sqlite3
 import uuid
-from urllib.parse import urlsplit
 import zipfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from app.db import backup_connection, connect, migrate, prune_backups
 from app.errors import BadInput, Conflict
 from app.lock import data_lock
-from app.photos import SAFE_FILENAME, open_image
-from app.photos import _write_thumb
 from app.mags import MAG_BASEPLATES, MAG_STYLES
-from app.repository import ADDED_COLUMNS, ADDED_TABLES, IMPORT_ORDER, LOCATION_KINDS, STATUSES, TABLES, dump_all, load_dump
+from app.photos import SAFE_FILENAME, _write_thumb, open_image
+from app.repository import (
+    ADDED_COLUMNS,
+    ADDED_TABLES,
+    IMPORT_ORDER,
+    LOCATION_KINDS,
+    STATUSES,
+    TABLES,
+    dump_all,
+    load_dump,
+)
 from app.settings import Settings
 
 log = logging.getLogger(__name__)
@@ -369,7 +377,7 @@ def export_zip(settings: Settings) -> Path:
         manifest = {
             "app": "range_assistant",
             "format": 1,
-            "exported_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+            "exported_at": datetime.now(UTC).replace(microsecond=0).isoformat(),
         }
         with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("manifest.json", json.dumps(manifest, indent=2))
@@ -407,7 +415,7 @@ def import_zip(settings: Settings, source: Path) -> dict:
         settings.ensure_dirs()
         work = settings.data_dir / "tmp" / f"restore-{uuid.uuid4().hex}"
         work.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         safety_db = settings.backup_dir / f"pre-import-{stamp}.db"
         hold = settings.data_dir / f".files-prev-{stamp}"
         swapped_db = False

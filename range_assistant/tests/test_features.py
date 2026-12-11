@@ -2,7 +2,6 @@
 import io
 import json
 import re
-import threading
 import time
 import zipfile
 from datetime import date, timedelta
@@ -12,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import features, recalls
-from app.db import connect, migrate
+from app.db import connect
 from app.main import create_app
 from app.mqtt_pub import build_messages, collect_snapshot
 
@@ -58,7 +57,7 @@ def test_every_feature_defaults_to_on_with_a_description(client):
     assert [item["id"] for item in data["features"]] == list(features.IDS)
     assert len(data["features"]) == 12 and all(item["enabled"] for item in data["features"])
     assert all(item["name"] and item["description"] and "\n" not in item["description"] for item in data["features"])
-    assert set(item["group"] for item in data["features"]) == set(data["groups"])
+    assert {item["group"] for item in data["features"]} == set(data["groups"])
     assert http.get("/api/prefs").json()["features"] == {key: True for key in features.IDS}
 
 
@@ -380,14 +379,14 @@ def test_turning_features_off_deletes_nothing(client):
 def test_ui_has_a_class_and_a_rule_for_every_feature():
     js = (STATIC / "js" / "app.js").read_text(encoding="utf-8")
     css = (STATIC / "css" / "app.css").read_text(encoding="utf-8")
-    declared = re.search(r"const FEATURE_IDS = \[(.*?)\];", js, re.S).group(1)
+    declared = re.search(r"const FEATURE_IDS = \[(.*?)\];", js, re.DOTALL).group(1)
     assert re.findall(r'"([a-z_]+)"', declared) == list(features.IDS)
     for key in features.IDS:
         assert f"body.off-{key} .f-{key}" in css, key
     for key in ("wishlist", "ammo", "batteries", "trackers", "maintenance", "malfunctions", "weather", "share_card", "privacy"):
         assert f"f-{key}" in js, key
     assert "#/more/features" in js and "async function renderFeatures" in js
-    guarded = re.search(r"const ROUTE_FEATURES = \{(.*?)\};", js, re.S).group(1)
+    guarded = re.search(r"const ROUTE_FEATURES = \{(.*?)\};", js, re.DOTALL).group(1)
     for page in ("wishlist", "wish-form", "ammo", "ammo-detail", "ammo-form", "recalls", "share"):
         assert page in guarded, page
 

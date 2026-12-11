@@ -18,7 +18,13 @@ import paho.mqtt.client as mqtt
 
 from app.db import connect
 from app.lock import data_lock
-from app.repository import dashboard, list_ammo, list_firearms, list_licenses, list_locations
+from app.repository import (
+    dashboard,
+    list_ammo,
+    list_firearms,
+    list_licenses,
+    list_locations,
+)
 from app.settings import APP_VERSION, Settings
 
 log = logging.getLogger(__name__)

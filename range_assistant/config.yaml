@@ -7,15 +7,11 @@ arch:
   - amd64
   - aarch64
 init: false
-startup: application
-boot: auto
 ingress: true
-ingress_port: 8099
 panel_icon: mdi:target
 panel_title: Range Assistant
 hassio_api: true
 homeassistant_api: true
-host_network: false
 options:
   mqtt_enabled: true
   mqtt_host: ""
@@ -41,7 +37,7 @@ schema:
   recall_watch: bool?
   recall_notify: str?
 # The database, photos, and serials live in /data and are part of Home Assistant backups.
-backup: hot
+# backup: hot is the Supervisor default, so it is not written here.
 backup_pre: python -m app.ha_backup pre
 backup_post: python -m app.ha_backup post
 # The live database is in WAL mode, so it is several files that a running backup can copy

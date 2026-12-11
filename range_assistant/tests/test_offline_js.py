@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
 def test_offline_queue_unit_tests():
     result = subprocess.run(
-        ["node", "--test", str(ROOT / "js" / "offline.test.js")], capture_output=True, text=True, timeout=120
+        ["node", "--test", str(ROOT / "js" / "offline.test.js")], capture_output=True, text=True, timeout=120, check=False
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "fail 0" in result.stdout

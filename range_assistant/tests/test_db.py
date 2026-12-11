@@ -5,7 +5,6 @@ import pytest
 
 from app.db import Migration, connect, current_version, migrate
 from app.errors import BadInput, Conflict
-from app.rounds import happened_after
 from app.repository import (
     add_cleaning,
     create_firearm,
@@ -18,6 +17,7 @@ from app.repository import (
     list_range_days,
     update_firearm,
 )
+from app.rounds import happened_after
 from app.suggestions import suggestions
 from app.validate import cents_to_dollars, dollars_to_cents
 

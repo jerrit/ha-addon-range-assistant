@@ -5,7 +5,6 @@ from pathlib import Path
 
 from app.db import MIGRATIONS, connect, migrate
 from app.guides import clean_url, suggest
-
 from tests.test_notes import _jpeg
 
 JS = Path(__file__).resolve().parents[1] / "app" / "static" / "js" / "app.js"

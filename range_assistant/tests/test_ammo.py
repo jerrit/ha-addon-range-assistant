@@ -5,7 +5,7 @@ import zipfile
 
 from PIL import Image
 
-from app.db import Migration, connect, migrate
+from app.db import connect, migrate
 from app.mqtt_pub import build_messages, collect_snapshot
 
 
@@ -112,7 +112,7 @@ def test_ammo_mqtt_has_no_cost_or_location(tmp_path):
 
 
 def test_export_round_trip_keeps_ammo_and_old_zip_still_restores(client):
-    http, data = client
+    http, _data = client
     gun = _gun(http)
     ammo = http.post("/api/ammo", json={"caliber": "9mm", "brand": "CCI", "quantity": 300}).json()
     http.post(f"/api/ammo/{ammo['id']}/adjust", json={"delta": -10, "notes": "gave away"})
