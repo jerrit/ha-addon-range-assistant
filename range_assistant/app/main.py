@@ -71,7 +71,8 @@ from app.repository import (
     update_range_day,
     update_serial,
 )
-from app import csv_import, guides, maintenance, sessions, weather, wishlist
+from app import batteries, csv_import, guides, maintenance, recalls, sessions, weather, wishlist
+from app.recall_sources import NO_PAGE
 from app.pin import COOKIE as PIN_COOKIE, HEADER as PIN_HEADER, OPEN_PATHS as PIN_OPEN, TOKEN_TTL, Locked, PinStore
 from app.rounds import local_now_naive
 from app.settings import Settings, load_settings
@@ -143,7 +144,20 @@ def create_app() -> FastAPI:
                 log.exception("MQTT did not start; the app will keep running")
                 publisher = None
         app.state.mqtt = publisher
+        watcher = None
+        if settings.recall_watch:
+            try:
+                watcher = recalls.DailyWatcher(
+                    lambda fn: with_db(settings, fn), settings.recall_notify, on_done=lambda: publisher.notify() if publisher else None
+                )
+                watcher.start()
+            except Exception:
+                log.exception("Recall watch did not start; the app will keep running")
+                watcher = None
+        app.state.recall_watcher = watcher
         yield
+        if watcher is not None:
+            watcher.stop()
         if publisher is not None:
             publisher.stop()
 
@@ -442,6 +456,51 @@ def create_app() -> FastAPI:
         )
         _touch(request)
         return result
+
+    @app.post("/api/accessories/{accessory_id}/battery-changed", status_code=201)
+    def battery_changed(request: Request, accessory_id: int, payload: dict = Body(default={})):
+        today = local_today()
+
+        def run(conn):
+            batteries.record_change(conn, accessory_id, payload or {}, today)
+            return get_accessory(conn, accessory_id)
+
+        return _db_touch(request, run)
+
+    @app.delete("/api/battery-changes/{change_id}")
+    def battery_change_delete(request: Request, change_id: int):
+        def run(conn):
+            accessory_id = batteries.delete_change(conn, change_id)
+            return get_accessory(conn, accessory_id)
+
+        return _db_touch(request, run)
+
+    # --- Recall watch -------------------------------------------------------
+    @app.get("/api/recalls")
+    def recalls_overview(request: Request):
+        def run(conn):
+            return {
+                "status": recalls.status_summary(conn, recalls.is_running()),
+                "hits": recalls.list_hits(conn),
+                "no_page": list(NO_PAGE),
+            }
+
+        return _read(request, run)
+
+    @app.post("/api/recalls/check", status_code=202)
+    def recalls_check(request: Request):
+        settings: Settings = request.app.state.settings
+        started = recalls.start_check(
+            lambda fn: with_db(settings, fn), settings.recall_notify, on_done=lambda: _touch(request)
+        )
+        return {"started": started, "running": recalls.is_running()}
+
+    @app.post("/api/recalls/{hit_id}/{action}")
+    def recall_action(request: Request, hit_id: int, action: str):
+        status = {"dismiss": "dismissed", "not-mine": "not_mine", "restore": "new"}.get(action)
+        if status is None:
+            raise NotFound("Unknown action")
+        return _db_touch(request, lambda conn: recalls.set_hit_status(conn, hit_id, status))
 
     @app.get("/api/firearms/{firearm_id}")
     def firearm_detail(request: Request, firearm_id: int):

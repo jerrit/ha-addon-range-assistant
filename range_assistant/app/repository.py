@@ -11,15 +11,17 @@ from __future__ import annotations
 import sqlite3
 from datetime import date, datetime
 
+from app import batteries
 from app.db import transaction, utcnow_iso
 from app.errors import BadInput, Conflict, NotFound
 from app.photos import is_singleton, kinds_for
+from app.trackers import tracker_columns
 from app.rounds import display_clock, happened_after, latest_event, local_now_naive
 from app.validate import cents_to_dollars, clean_text, dollars_to_cents, parse_clock, parse_date, parse_int
 
 # Column order is the backup format. Import rejects rows that don't match.
 TABLES: dict[str, list[str]] = {
-    "locations": ["id", "name", "sort_order", "created_at", "kind", "parent_location_id"],
+    "locations": ["id", "name", "sort_order", "created_at", "kind", "parent_location_id", "tracker_name", "tracker_type"],
     "firearms": [
         "id",
         "make",
@@ -43,6 +45,8 @@ TABLES: dict[str, list[str]] = {
         "prior_since_cleaning",
         "created_at",
         "updated_at",
+        "tracker_name",
+        "tracker_type",
     ],
     "firearm_serials": ["id", "firearm_id", "label", "serial", "sort_order"],
     "range_days": [
@@ -129,6 +133,9 @@ TABLES: dict[str, list[str]] = {
         "notes",
         "created_at",
         "updated_at",
+        "battery_type",
+        "battery_changed_on",
+        "battery_interval_months",
     ],
     "accessory_moves": [
         "id",
@@ -151,6 +158,12 @@ TABLES.update(
         "wishlist": [
             "id", "name", "kind", "make", "model", "caliber", "target_price_cents", "seen_price_cents", "priority",
             "sort_order", "notes", "status", "acquired_on", "acquired_as", "acquired_id", "created_at", "updated_at",
+            "tracker_name", "tracker_type",
+        ],
+        "battery_changes": ["id", "accessory_id", "changed_on", "battery_type", "notes", "created_at"],
+        "recall_hits": [
+            "id", "firearm_id", "source_id", "source_name", "url", "title", "snippet", "fingerprint", "first_seen",
+            "status", "notified", "updated_at",
         ],
         "wishlist_links": ["id", "wish_id", "title", "url", "sort_order"],
         "firearm_guides": ["id", "firearm_id", "title", "url", "sort_order", "created_at"],
@@ -184,7 +197,10 @@ ADDED_TABLES = {
     "wishlist",
     "wishlist_links",
     "firearm_guides",
+    "battery_changes",
+    "recall_hits",
 }
+_TRACKER_DEFAULTS = {"tracker_name": "", "tracker_type": ""}
 ADDED_COLUMNS: dict[str, dict] = {
     "range_day_firearms": {"ammo_id": None},
     "firearms": {
@@ -195,13 +211,16 @@ ADDED_COLUMNS: dict[str, dict] = {
         "prior_rounds_estimated": 1,
         "prior_since_cleaning": None,
         "cleaning_interval_days": None,
+        **_TRACKER_DEFAULTS,
     },
-    "locations": {"kind": "other", "parent_location_id": None},
+    "locations": {"kind": "other", "parent_location_id": None, **_TRACKER_DEFAULTS},
+    "wishlist": dict(_TRACKER_DEFAULTS),
+    "accessories": {"battery_type": "", "battery_changed_on": None, "battery_interval_months": None},
     "magazines": {"style": "auto", "baseplate": "auto"},
 }
 
 STATUSES = ("owned", "sold", "transferred", "lost", "stolen")
-LOCATION_KINDS = ("safe", "cabinet", "vehicle", "bag", "holster", "other")
+LOCATION_KINDS = ("safe", "lockbox", "cabinet", "vehicle", "bag", "holster", "other")
 
 IMPORT_ORDER = [
     "locations",
@@ -231,6 +250,8 @@ IMPORT_ORDER = [
     "wishlist",
     "wishlist_links",
     "firearm_guides",
+    "battery_changes",
+    "recall_hits",
 ]
 
 
@@ -416,6 +437,8 @@ def _firearm_summary(conn: sqlite3.Connection, row: sqlite3.Row, location_name: 
         "location_name": location_name,
         "location_kind": row["location_kind"] if "location_kind" in row.keys() else None,
         "cleaning_interval": interval,
+        "tracker_name": row["tracker_name"] if "tracker_name" in row.keys() else "",
+        "tracker_type": row["tracker_type"] if "tracker_type" in row.keys() else "",
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
         "cover_photo_id": cover[0] if cover else None,
@@ -688,6 +711,7 @@ def _firearm_columns(conn: sqlite3.Connection, data: dict, partial: bool) -> dic
     if not partial or "prior_since_cleaning" in data:
         raw = data.get("prior_since_cleaning")
         columns["prior_since_cleaning"] = None if raw in (None, "") else parse_int(raw, "Rounds since last cleaning", minimum=0)
+    columns.update(tracker_columns(data, partial))
     return columns
 
 
@@ -1029,7 +1053,7 @@ def list_locations(conn: sqlite3.Connection) -> list[dict]:
 def _location_kind(value) -> str:
     kind = value or "other"
     if kind not in LOCATION_KINDS:
-        raise BadInput("Kind must be safe, cabinet, vehicle, bag, holster, or other")
+        raise BadInput("Kind must be safe, lock box, cabinet, vehicle, bag, holster, or other")
     return kind
 
 
@@ -1054,12 +1078,13 @@ def create_location(conn: sqlite3.Connection, data: dict) -> dict:
     name = clean_text(data.get("name"), "Name", 100, required=True)
     kind = _location_kind(data.get("kind"))
     parent = _location_parent(conn, data.get("parent_location_id"), None)
+    tracker = tracker_columns(data, partial=False)
     try:
         with transaction(conn):
             sort = conn.execute("SELECT COALESCE(MAX(sort_order), 0) + 1 FROM locations").fetchone()[0]
             cursor = conn.execute(
-                "INSERT INTO locations (name, sort_order, created_at, kind, parent_location_id) VALUES (?, ?, ?, ?, ?)",
-                (name, sort, utcnow_iso(), kind, parent),
+                "INSERT INTO locations (name, sort_order, created_at, kind, parent_location_id, tracker_name, tracker_type) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (name, sort, utcnow_iso(), kind, parent, tracker["tracker_name"], tracker["tracker_type"]),
             )
             location_id = int(cursor.lastrowid)
     except sqlite3.IntegrityError as exc:
@@ -1078,11 +1103,15 @@ def update_location(conn: sqlite3.Connection, location_id: int, data: dict) -> d
         if "parent_location_id" in data
         else current["parent_location_id"]
     )
+    tracker = tracker_columns(data, partial=True) or {
+        "tracker_name": current["tracker_name"],
+        "tracker_type": current["tracker_type"],
+    }
     try:
         with transaction(conn):
             conn.execute(
-                "UPDATE locations SET name = ?, kind = ?, parent_location_id = ? WHERE id = ?",
-                (name, kind, parent, location_id),
+                "UPDATE locations SET name = ?, kind = ?, parent_location_id = ?, tracker_name = ?, tracker_type = ? WHERE id = ?",
+                (name, kind, parent, tracker["tracker_name"], tracker["tracker_type"], location_id),
             )
     except sqlite3.IntegrityError as exc:
         raise BadInput("A location with that name already exists") from exc
@@ -1556,12 +1585,16 @@ def dashboard(conn: sqlite3.Connection, today: date, window: int) -> dict:
     ).fetchone()[0]
     ammo = list_ammo(conn)
     all_licenses = list_licenses(conn, today, window)
-    attention = needs_attention(firearms, all_licenses, ammo)
-    from app import wishlist
+    from app import recalls, wishlist
+
+    due_batteries = batteries.due_items(conn, today)
+    attention = needs_attention(firearms, all_licenses, ammo, due_batteries, recalls.new_hits(conn))
 
     return {
         "needs_attention": attention,
         "wishlist_count": wishlist.open_count(conn),
+        "batteries_due": len(due_batteries),
+        "recalls_new": len([item for item in attention if item["type"] == "recall"]),
         "ammo_on_hand": sum(max(0, line["on_hand"]) for line in ammo),
         "ammo_low_count": sum(1 for line in ammo if line["low_stock"]),
         "ammo_lot_count": len(ammo),
@@ -1779,9 +1812,42 @@ def delete_ammo(conn: sqlite3.Connection, ammo_id: int) -> None:
         conn.execute("DELETE FROM ammo WHERE id = ?", (ammo_id,))
 
 
-def needs_attention(firearms: list[dict], licenses: list[dict], ammo: list[dict]) -> list[dict]:
+def needs_attention(
+    firearms: list[dict],
+    licenses: list[dict],
+    ammo: list[dict],
+    batteries_due: list[dict] | None = None,
+    recall_hits: list[dict] | None = None,
+) -> list[dict]:
     """Records that are missing something or need action, most urgent first."""
     items: list[dict] = []
+    for hit in recall_hits or []:
+        items.append(
+            {
+                "type": "recall",
+                "id": hit["id"],
+                "firearm_id": hit["firearm_id"],
+                "title": f"Possible recall: {hit['firearm']}",
+                "subtitle": hit["title"],
+                "source_name": hit["source_name"],
+                "url": hit["url"],
+                "urgent": ["Possible recall"],
+                "missing": [],
+                "rank": 0,
+            }
+        )
+    for item in batteries_due or []:
+        items.append(
+            {
+                "type": "battery",
+                "id": item["id"],
+                "title": f"{item['make'] or item['label']} battery due",
+                "subtitle": " · ".join(part for part in (item["label"] if item["make"] else "", item["type"], item["firearm"] or "") if part),
+                "urgent": [item["text"]],
+                "missing": [],
+                "rank": 0 if item["days_until"] < 0 else 1,
+            }
+        )
     for gun in firearms:
         urgent = []
         missing = []
@@ -1936,6 +2002,12 @@ def _accessory_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
         "notes": row["notes"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
+        "battery_type": row["battery_type"],
+        "battery_changed_on": row["battery_changed_on"],
+        "battery_interval_months": row["battery_interval_months"],
+        "battery": batteries.status(row, parse_today()),
+        "battery_default_months": batteries.DEFAULT_MONTHS,
+        "battery_kind": batteries.is_battery_kind(row["kind"]),
     }
 
 
@@ -1968,6 +2040,7 @@ def get_accessory(conn: sqlite3.Connection, accessory_id: int) -> dict:
             (accessory_id,),
         )
     ]
+    data["battery_history"] = batteries.history(conn, accessory_id)
     return data
 
 
@@ -2016,6 +2089,7 @@ def create_accessory(conn: sqlite3.Connection, data: dict, today: str) -> dict:
     columns = _accessory_columns(conn, data, partial=False)
     if not (columns["kind"] or columns["make"] or columns["model"]):
         raise BadInput("Enter a kind, make, or model")
+    columns.update(batteries.battery_columns(data, partial=False))
     now = utcnow_iso()
     columns["created_at"] = now
     columns["updated_at"] = now
@@ -2028,12 +2102,18 @@ def create_accessory(conn: sqlite3.Connection, data: dict, today: str) -> dict:
         accessory_id = int(cursor.lastrowid)
         if columns["firearm_id"] is not None:
             _record_accessory_move(conn, accessory_id, None, columns["firearm_id"], today, "")
+        if columns["battery_type"] and columns["battery_changed_on"]:
+            conn.execute(
+                "INSERT INTO battery_changes (accessory_id, changed_on, battery_type, notes, created_at) VALUES (?, ?, ?, ?, ?)",
+                (accessory_id, columns["battery_changed_on"], columns["battery_type"], "Starting point", now),
+            )
     return get_accessory(conn, accessory_id)
 
 
 def update_accessory(conn: sqlite3.Connection, accessory_id: int, data: dict, today: str) -> dict:
     current = _require_accessory(conn, accessory_id)
     columns = _accessory_columns(conn, data, partial=True)
+    columns.update(batteries.battery_columns(data, partial=True, current=current))
     moved_at = parse_date(data.get("moved_at"), "Date moved") or today
     move_note = clean_text(data.get("move_note"), "Move note", 500)
     columns["updated_at"] = utcnow_iso()

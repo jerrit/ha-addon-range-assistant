@@ -1031,3 +1031,47 @@ a.btn:active { filter: brightness(0.94); }
 .link-row input { min-width: 0; }
 .notes-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 body.privacy .wish-price { letter-spacing: 0.04em; }
+
+/* ===== 1.7.0: lock boxes and kind icons, batteries, recall watch, trackers ===== */
+.kind-svg { width: 1.2em; height: 1.2em; vertical-align: -0.24em; flex: 0 0 auto; }
+.chip .kind-svg { width: 18px; height: 18px; margin-right: 2px; vertical-align: -4px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.kind-icon { display: grid; place-items: center; }
+.kind-icon .kind-svg { width: 28px; height: 28px; vertical-align: 0; }
+.kind-ph { background: linear-gradient(155deg, #2c3542 0%, #1d242e 100%); color: #b8c3d1; }
+.kind-ph .kind-svg { width: 26px; height: 26px; vertical-align: 0; }
+.kind-title { gap: 6px; }
+.kind-title .kind-svg { width: 18px; height: 18px; vertical-align: -3px; }
+.kind-title::before { display: none; }
+.kind-btn.active .kind-svg { color: var(--brand-bright); }
+
+.tracker-ico { display: inline-flex; align-items: center; margin-left: 4px; color: var(--brand-bright); vertical-align: middle; }
+.tag-svg { width: 14px; height: 14px; }
+.tracker-note { display: flex; align-items: center; gap: 4px; margin: 4px 0 2px; }
+.findmy { margin: 6px 0 12px; display: grid; gap: 4px; }
+.findmy .btn { margin-top: 2px; }
+.findmy-alt { text-align: center; color: var(--muted); padding: 4px 0 2px; }
+
+.ph-batt, .ph-recall { background: linear-gradient(155deg, #2c3542 0%, #1d242e 100%); color: #e8b04a; }
+.ph-recall { color: #ff8a7d; }
+.ph-batt svg, .ph-recall svg { width: 26px; height: 26px; }
+.badge.bad { border-color: color-mix(in srgb, #a3261b 30%, transparent); }
+.battery-banner { width: 100%; border: 0; text-align: left; flex-direction: column; align-items: flex-start; gap: 2px; font: inherit; }
+.battery-card.due { border-color: #e0b44a; }
+.battery-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.battery-line svg { width: 22px; height: 22px; color: var(--steel); flex: 0 0 auto; }
+.batt-hist { align-items: center; padding: 6px 10px; margin-bottom: 6px; }
+
+.attn-recall { align-items: flex-start; border-left: 3px solid #c0392b; }
+.recall-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.recall-actions a.btn.mini {
+  display: inline-flex; width: auto; min-height: 36px; margin: 0; padding: 0 12px; font-size: 13px;
+}
+.recall-title { color: var(--text); }
+.recall-row { align-items: flex-start; }
+.src-row { align-items: center; padding: 8px 12px; margin-bottom: 6px; }
+.src-row .grow { gap: 0; }
+.src-link { color: inherit; text-decoration: none; }
+.src-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); flex: 0 0 auto; }
+.src-dot.ok { background: #2e9d5c; }
+.src-dot.bad { background: #d4574b; }

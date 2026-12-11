@@ -12,6 +12,7 @@ import sqlite3
 from app.db import transaction, utcnow_iso
 from app.errors import BadInput, NotFound
 from app.guides import clean_url
+from app.trackers import tracker_columns
 from app.validate import clean_text, dollars_to_cents, cents_to_dollars
 
 KINDS = ("gun", "optic", "accessory", "ammo", "other")
@@ -48,6 +49,8 @@ def _wish(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
         "acquired_on": row["acquired_on"],
         "acquired_as": row["acquired_as"],
         "acquired_id": row["acquired_id"],
+        "tracker_name": row["tracker_name"],
+        "tracker_type": row["tracker_type"],
         "links": [_link(item) for item in links],
         "photo": photos[0] if photos else None,
         "created_at": row["created_at"],
@@ -109,6 +112,7 @@ def _columns(data: dict, partial: bool) -> dict:
         if priority not in PRIORITIES:
             raise BadInput("Priority must be must have, want or someday")
         columns["priority"] = priority
+    columns.update(tracker_columns(data, partial))
     return columns
 
 
@@ -242,6 +246,8 @@ def got_it(conn: sqlite3.Connection, wish_id: int, today: str) -> dict:
                 "purchase_price": price,
                 "purchase_date": today,
                 "notes": notes,
+                "tracker_name": wish["tracker_name"],
+                "tracker_type": wish["tracker_type"],
             },
             today,
         )

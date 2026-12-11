@@ -26,7 +26,7 @@ Records that only have a date — including ones saved before times existed — 
 
 **Ammo** (More → Ammo, or the shortcut at the top of the Range tab) is one line per caliber and load: caliber, brand, load, cost per round, where it is stored, and an optional **low-stock alert** level. **Add rounds** when you buy more; **Record a count** when you count what is on the shelf (the app stores the difference, so history adds up). On a range day, each firearm has an optional **Ammo used** picker. Those rounds come off that ammo line. Editing the rounds, switching the ammo, or deleting the range day puts them back automatically, because on-hand is always worked out from the history rather than stored as one number.
 
-**Needs attention** on Home lists what needs action first (cleaning due, licenses expiring or expired, ammo at or under its alert level), then firearms missing a serial number, a photo, a current value, or a receipt. Tap a row to fix it.
+**Needs attention** on Home lists what needs action first (cleaning due, licenses expiring or expired, ammo at or under its alert level, optic and light batteries due, and possible recalls), then firearms missing a serial number, a photo, a current value, or a receipt. Tap a row to fix it.
 
 ## Range Mode
 
@@ -57,6 +57,29 @@ Every tap is saved to the add-on immediately, so locking the phone or reloading 
 On a phone, **Take photo** uses the camera (`capture`). **Choose from library** picks an existing picture. Receipts and documents can be a photo or a PDF.
 
 **Photo location data.** From 1.1.0, photos have their GPS location and camera details (EXIF, XMP, IPTC) removed when they are saved. JPEG, PNG, and WebP pictures are not re-encoded, so the picture is unchanged; JPEG keeps only its rotation tag. iPhone HEIC photos are re-saved at high quality without metadata. PDFs are stored exactly as uploaded. Photos saved by 1.0.x can be cleaned once from **More → Photo location data**. That page counts the photos that still carry location data. When you confirm, every original that will change is first copied to `/data/backups/location-originals-<time>/` (with a `manifest.json`) and the copies are checked; only then are the photos replaced. To undo, copy a file from that folder back into `/data/files`. That folder still contains the location data, so delete it once you are happy.
+
+## Lock boxes, bags and trackers
+
+**Locations** have a kind: safe, lock box, cabinet, vehicle, bag, holster, or other. A **lock box** is a small portable safe, such as a Vaultek or a console vault. Like a bag, it can sit inside another location ("Inside: Truck"). The Firearms list gets an **All lock boxes** chip once you have more than one.
+
+A **Tracker** is optional on bags, lock boxes and safes, and on a firearm or wish-list item. Give the tag a name (for example "Range bag") and pick AirTag, Tile or other. Tagged items show a small tag icon. **Open Find My** uses the `findmy://` link, which opens the Find My app on an iPhone or Mac. If nothing opens after a moment, the app opens https://www.icloud.com/find instead. **Apple does not give Home Assistant AirTag locations**, so Range Assistant only stores the tag's name and the shortcut; it cannot show where the tag is. Tile has no equivalent link, so Tile and other trackers only show the name.
+
+## Optic and light batteries
+
+On an accessory, set a **battery type** (CR2032, CR123A, 18650, AA, AAA, other), when it was **last changed**, and a **change interval in months** (red dots and lights default to 12). **Changed battery today** records the date and keeps a history; use **Changed on another date** to backdate, and the ✕ next to a history line undoes it. A battery that is due or overdue appears in **Needs attention** ("Holosun battery due"; it is "soon" within 30 days, shown on the accessory only). When the accessory is attached to a firearm, the firearm page shows a banner for it. MQTT only gets the count (`sensor.ra_batteries_due`).
+
+## Recall watch
+
+**More → Recall watch.** Firearms have no central recall database, so once a day (and when you tap **Check now**) Range Assistant reads a list of manufacturer recall and safety-notice pages and looks for the make and model of each firearm you own. A match is stored with the notice's address, its title and the date it was first seen, and appears in Needs attention as **Possible recall**, with **View notice**, **Dismiss** and **Not my serial**. Dismissed items can be restored.
+
+**This is best effort.** A match only means your model is named on a page; it does not know your serial, and the notice may only cover some serial ranges. Pages change, move or block automated requests, and some makers publish nothing. A model name that is a bare number can be missed, and a generic page can be misread. Always read the notice. Keep checking the maker's own site and the CPSC and ATF sites for anything critical.
+
+- **Privacy:** only public pages are requested, with a short `RangeAssistant/1.7` User-Agent. Nothing about your collection, and never a serial number, is sent to any site. Matching happens inside the add-on.
+- **Robustness:** each page has a timeout and a size limit. A page that fails is logged, shown with its reason on the Recall watch page, and never stops the others or the app. The page shows when it last checked.
+- **Pages read:** Smith & Wesson, Ruger, Mossberg (recalls and news), Sig Sauer, Springfield Armory, Taurus (GX4 notice), Remington (ammunition warnings and product recalls), Savage, Henry, Tisas 1911 (reprint of the 2024 notice), Kimber, CZ-USA (two notices), Walther, Colt, Canik, and the roundups at smokinggun.org, ShootingWire and Sportsman's Guide. Some sites (currently Mossberg's support page and Sig's safety center) answer automated requests with a 403, so they may show as unreadable; Mossberg's news page is also read.
+- **No public recall page found:** Glock, Beretta, Derya and Remington firearms (RemArms). Guns from those makers are only matched where a roundup lists them.
+- **Notifications:** set the `recall_notify` option to a notify service, for example `notify.mobile_app_your_phone`, to get a Home Assistant notification for each new hit. The message has the make, model and notice title only, never a serial. Set `recall_watch` to off to stop the daily check; **Check now** still works when you tap it.
+- **MQTT:** `sensor.ra_possible_recalls` is the number of open hits.
 
 ## Maintenance
 
@@ -149,6 +172,8 @@ Collection device **Range Assistant**:
 | `sensor.ra_location_<id>_gun_count` | Guns in that storage location. The friendly name is the location name. |
 | `sensor.ra_needs_attention` | Number of rows in Needs attention on Home |
 | `sensor.ra_ammo_on_hand` | All ammo on hand, in rounds |
+| `sensor.ra_batteries_due` | Optic and light batteries due or overdue (a count; no names) |
+| `sensor.ra_possible_recalls` | Open Possible recall items (a count; no names or serials) |
 | `binary_sensor.ra_range_session_active` | On while a Range Mode session is running |
 | `sensor.ra_session_rounds` | Rounds counted so far in the running session |
 | `sensor.ra_range_nudge` | A ready-made notification line: "Range Mode is ready · 2 guns in your range bag · Needs maintenance: Glock 19". Attributes: `session_active`, `bag_gun_count`, `maintenance_due` (make and model only). Which gun is in which location is never published. |
@@ -264,6 +289,8 @@ actions:
 | MQTT discovery prefix | homeassistant | Discovery topic prefix |
 | License expiration warning | 90 | Days before expiration for the binary sensor |
 | Reset app PIN | off | Turn on and restart to remove a forgotten app PIN. Turn it back off afterwards. |
+| Recall watch | on | Check the maker recall pages once a day. Turn off to stop the daily check; **Check now** on the Recall watch page still works. |
+| Recall notification service | empty | A notify service, such as `notify.mobile_app_your_phone`, called once for each new Possible recall. Empty sends nothing. |
 | Weather entity | empty | A Home Assistant weather entity, for example `weather.forecast_home`. When set, a range day logged for today (or ended in Range Mode) gets the current weather filled in if you left it blank, and the range day form shows **Fill from Home Assistant**. If Home Assistant can't be reached, the range day saves without weather. |
 
 ## If something looks wrong

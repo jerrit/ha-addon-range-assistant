@@ -517,6 +517,56 @@ def _apply_v8(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_firearm_guides_gun ON firearm_guides(firearm_id)")
 
 
+def _add_column(conn: sqlite3.Connection, table: str, column: str, ddl: str) -> None:
+    """ALTER TABLE ... ADD COLUMN only when the column is missing, so a rerun is harmless."""
+    existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+    if column not in existing:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+
+
+def _apply_v9(conn: sqlite3.Connection) -> None:
+    """Batteries, recall watch hits, and tracker fields. Additive only."""
+    _add_column(conn, "accessories", "battery_type", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "accessories", "battery_changed_on", "TEXT")
+    _add_column(conn, "accessories", "battery_interval_months", "INTEGER")
+    for table in ("locations", "firearms", "wishlist"):
+        _add_column(conn, table, "tracker_name", "TEXT NOT NULL DEFAULT ''")
+        _add_column(conn, table, "tracker_type", "TEXT NOT NULL DEFAULT ''")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS battery_changes (
+          id INTEGER PRIMARY KEY,
+          accessory_id INTEGER NOT NULL REFERENCES accessories(id) ON DELETE CASCADE,
+          changed_on TEXT NOT NULL,
+          battery_type TEXT NOT NULL DEFAULT '',
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS recall_hits (
+          id INTEGER PRIMARY KEY,
+          firearm_id INTEGER NOT NULL REFERENCES firearms(id) ON DELETE CASCADE,
+          source_id TEXT NOT NULL DEFAULT '',
+          source_name TEXT NOT NULL DEFAULT '',
+          url TEXT NOT NULL,
+          title TEXT NOT NULL DEFAULT '',
+          snippet TEXT NOT NULL DEFAULT '',
+          fingerprint TEXT NOT NULL,
+          first_seen TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','dismissed','not_mine')),
+          notified INTEGER NOT NULL DEFAULT 0,
+          updated_at TEXT NOT NULL,
+          UNIQUE (firearm_id, fingerprint)
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_battery_changes_acc ON battery_changes(accessory_id, changed_on)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_recall_hits_status ON recall_hits(status, firearm_id)")
+
+
 MIGRATIONS: list[Migration] = [
     Migration(1, _apply_v1),
     Migration(2, _apply_v2),
@@ -526,6 +576,7 @@ MIGRATIONS: list[Migration] = [
     Migration(6, _apply_v6),
     Migration(7, _apply_v7),
     Migration(8, _apply_v8),
+    Migration(9, _apply_v9),
 ]
 
 

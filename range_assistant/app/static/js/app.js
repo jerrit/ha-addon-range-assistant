@@ -534,7 +534,7 @@ function wishRow(item) {
   return `<button class="row list-button wish-row" type="button" data-href="#/more/wishlist/${item.id}">
     ${wishThumb(item)}
     <span class="grow">
-      <span class="title">${esc(item.name)}</span>
+      <span class="title">${esc(item.name)} ${trackerIcon(item)}</span>
       ${sub && sub !== item.name ? `<span class="small muted">${esc(sub)}</span>` : ""}
       <span class="small muted">${esc(meta)}${item.links.length ? ` · ${item.links.length} link${item.links.length === 1 ? "" : "s"}` : ""}</span>
       ${wishPrices(item) ? `<span class="small">${wishPrices(item)}</span>` : ""}
@@ -595,6 +595,7 @@ async function renderWish(id, alive) {
     </section>
     <h2 class="section-title">Links${item.links.length ? ` <span class="count-pill">${item.links.length}</span>` : ""}</h2>
     ${item.links.length ? item.links.map((link) => guideRow({ title: link.title, url: link.url }, null)).join("") : `<p class="muted">No links saved. Edit to add where to buy it or reviews.</p>`}
+    ${item.tracker_name ? `<section class="card">${findMyButton(item)}</section>` : ""}
     ${item.notes ? `<h2 class="section-title">Notes</h2><section class="card"><p class="notes-body">${esc(item.notes)}</p></section>` : ""}
     ${acquired ? "" : `
       <button class="primary" type="button" data-action="wish-gotit">Got it!</button>
@@ -669,6 +670,7 @@ async function renderWishForm(id, alive) {
       <p class="eyebrow">Links</p>
       <div id="wish-links">${(source.links.length ? source.links : [{}]).map(linkRow).join("")}</div>
       <button class="ghost" type="button" data-action="wish-link-add">Add another link</button>
+      ${trackerFields(source)}
       <label>Notes <textarea name="notes">${esc(source.notes || "")}</textarea></label>
       <label>Photo (optional) <input type="file" name="photo" accept="image/*"></label>
       <div class="savebar">
@@ -688,6 +690,7 @@ async function renderWishForm(id, alive) {
       target_price: form.target_price.value === "" ? null : form.target_price.value,
       seen_price: form.seen_price.value === "" ? null : form.seen_price.value,
       notes: form.notes.value, links,
+      tracker_name: form.tracker_name.value, tracker_type: form.tracker_name.value.trim() ? form.tracker_type.value : "",
     };
     try {
       const saved = await send(id ? "api/wishlist/" + id : "api/wishlist", id ? "PATCH" : "POST", payload);
@@ -726,6 +729,7 @@ function route() {
     [/^#\/more\/ammo\/(\d+)$/, "ammo-detail", "more"],
     [/^#\/more\/ammo$/, "ammo", "more"],
     [/^#\/more\/photos$/, "photo-cleanup", "more"],
+    [/^#\/more\/recalls$/, "recalls", "more"],
     [/^#\/more\/accessories\/new$/, "accessory-form", "more"],
     [/^#\/more\/accessories\/(\d+)\/edit$/, "accessory-form", "more"],
     [/^#\/more\/accessories\/(\d+)$/, "accessory-detail", "more"],
@@ -785,6 +789,7 @@ async function render() {
     else if (current.name === "ammo-detail") await renderAmmoDetail(current.id, alive);
     else if (current.name === "ammo-form") await renderAmmoForm(current.id, alive);
     else if (current.name === "photo-cleanup") await renderPhotoCleanup(alive);
+    else if (current.name === "recalls") await renderRecalls(alive);
     else if (current.name === "accessories") await renderAccessories(alive);
     else if (current.name === "session-start") await renderSessionStart(alive);
     else if (current.name === "session") await renderSession(alive);
@@ -819,6 +824,7 @@ async function renderHome(alive) {
     <h2 class="section-title">Recent range days</h2>
     ${data.recent_range_days.length ? data.recent_range_days.map(rangeRow).join("") : `<p class="empty">No range days yet.</p>`}
   `;
+  bindRecallActions();
   actions["show-inactive"] = () => {
     saveFilters(Object.assign({ q: "", location: "all", group: false }, filters(), { status: "inactive" }));
     location.hash = "#/firearms";
@@ -865,14 +871,59 @@ function gunCard(gun) {
       <span class="title">${esc(name)}</span>
       <span class="small muted">${esc(gun.caliber || "Caliber not set")}${gun.firearm_type ? " · " + esc(gun.firearm_type) : ""}</span>
       <span class="small mono">${gun.serial ? esc(sv(gun.serial)) : "No serial"}</span>
-      <span class="small muted">${gun.location_name ? kindIcon(gun.location_kind) + " " + esc(gun.location_name) : "Unassigned"} · ${num(gun.rounds_since_cleaning)} since cleaning</span>
+      <span class="small muted">${gun.location_name ? kindIcon(gun.location_kind) + " " + esc(gun.location_name) : "Unassigned"}${trackerIcon(gun)} · ${num(gun.rounds_since_cleaning)} since cleaning</span>
       ${gun.status && gun.status !== "owned" ? `<span class="badge status-${esc(gun.status)}">${esc(STATUS_LABELS[gun.status] || gun.status)}</span>` : gun.cleaning_due ? `<span class="badge">Cleaning due</span>` : ""}
     </span>
   </button>`;
 }
 const STATUS_LABELS = { owned: "Owned", sold: "Sold", transferred: "Transferred", lost: "Lost", stolen: "Stolen" };
-const ACCESSORY_KINDS = ["Optic", "Light", "Magazine", "Suppressor", "Sling", "Holster", "Grip", "Laser", "Other"];
+const BATTERY_TYPES = ["CR2032", "CR123A", "18650", "AA", "AAA", "Other"];
+const ACCESSORY_KINDS = ["Optic", "Red dot", "Light", "Magazine", "Suppressor", "Sling", "Holster", "Grip", "Laser", "Other"];
+const BATTERY_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="16" height="8.5" rx="2"/><path d="M21 11v3M9.4 9.8 7.6 12.2h3.2L9 14.7" /></svg>`;
+const ALERT_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.6 21 19.2H3z"/><path d="M12 9.6v4.4M12 16.6v.1"/></svg>`;
+function recallActions(hit) {
+  return `<span class="recall-actions">
+    ${extLink(hit.url, "View notice", "btn mini")}
+    <button type="button" class="ghost mini" data-action="recall-dismiss" data-id="${hit.id}">Dismiss</button>
+    <button type="button" class="ghost mini" data-action="recall-notmine" data-id="${hit.id}">Not my serial</button>
+  </span>`;
+}
+function recallAttention(item) {
+  return `<div class="row attn attn-recall">
+    <div class="ph thumb-sm ph-recall">${ALERT_ICON}</div>
+    <span class="grow">
+      <span class="title">${esc(item.title)}</span>
+      ${item.subtitle ? `<span class="small muted recall-title">${esc(item.subtitle)}</span>` : ""}
+      <span class="small muted">${esc(item.source_name || "")}</span>
+      <span class="badges"><span class="badge bad">Possible recall</span></span>
+      ${recallActions({ id: item.id, url: item.url })}
+    </span>
+  </div>`;
+}
+function bindRecallActions() {
+  const act = (status, message) => async (button) => {
+    try {
+      await send(`api/recalls/${button.dataset.id}/${status}`, "POST", {});
+      toast(message);
+      render();
+    } catch (error) { toast(error.message); }
+  };
+  actions["recall-dismiss"] = act("dismiss", "Dismissed");
+  actions["recall-notmine"] = act("not-mine", "Marked as not mine");
+  actions["recall-restore"] = act("restore", "Back on the list");
+}
 function attentionRow(item) {
+  if (item.type === "recall") return recallAttention(item);
+  if (item.type === "battery") {
+    return `<button class="row list-button attn" type="button" data-href="#/more/accessories/${item.id}">
+      <div class="ph thumb-sm ph-batt">${BATTERY_ICON}</div>
+      <span class="grow">
+        <span class="title">${esc(item.title)}</span>
+        ${item.subtitle ? `<span class="small muted">${esc(item.subtitle)}</span>` : ""}
+        <span class="badges">${item.urgent.map((text) => `<span class="badge">${esc(text)}</span>`).join("")}</span>
+      </span>
+    </button>`;
+  }
   const href = item.type === "firearm" ? `#/firearms/${item.id}` : item.type === "license" ? `#/more/licenses/${item.id}` : `#/more/ammo/${item.id}`;
   const icon = item.type === "firearm"
     ? (item.cover_photo_id ? `<img class="thumb thumb-sm" alt="" src="${esc(u("api/photos/" + item.cover_photo_id + "/thumb"))}">` : gunPlaceholder({ firearm_type: item.firearm_type, make: item.title }, "thumb-sm"))
@@ -926,8 +977,8 @@ async function renderFirearms(alive) {
   pageData.locations = locations;
   pageData.filter = state;
   const chips = [`<button type="button" class="chip${state.location === "all" ? " active" : ""}" data-action="filter-loc" data-value="all">All</button>`]
-    .concat(LOCATION_KINDS.filter(([key]) => locations.filter((loc) => loc.kind === key).length > 1).map(([key, label, icon]) => `<button type="button" class="chip${state.location === "kind:" + key ? " active" : ""}" data-action="filter-loc" data-value="kind:${key}">${icon} All ${esc(label.split(" ")[0].toLowerCase())}s</button>`))
-    .concat(locations.map((loc) => `<button type="button" class="chip${String(state.location) === String(loc.id) ? " active" : ""}" data-action="filter-loc" data-value="${loc.id}">${kindIcon(loc.kind)} ${esc(loc.name)}</button>`))
+    .concat(LOCATION_KINDS.filter(([key]) => locations.filter((loc) => loc.kind === key).length > 1).map(([key, label, icon]) => `<button type="button" class="chip${state.location === "kind:" + key ? " active" : ""}" data-action="filter-loc" data-value="kind:${key}">${icon} All ${esc(KIND_PLURAL[key] || label.toLowerCase())}</button>`))
+    .concat(locations.map((loc) => `<button type="button" class="chip${String(state.location) === String(loc.id) ? " active" : ""}" data-action="filter-loc" data-value="${loc.id}">${kindIcon(loc.kind)} ${esc(loc.name)}${trackerIcon(loc)}</button>`))
     .concat(`<button type="button" class="chip${state.location === "none" ? " active" : ""}" data-action="filter-loc" data-value="none">Unassigned</button>`);
   main.innerHTML = `
     <input class="search" id="gun-search" placeholder="Search make, model, serial, notes" value="${esc(state.q)}" aria-label="Search firearms">
@@ -984,12 +1035,12 @@ function paintGuns() {
   }
   const groups = new Map();
   guns.forEach((gun) => {
-    const name = gun.location_name ? `${kindIcon(gun.location_kind)} ${gun.location_name}` : "Unassigned";
+    const name = gun.location_name ? `${kindIcon(gun.location_kind)} ${esc(gun.location_name)}` : "Unassigned";
     if (!groups.has(name)) groups.set(name, []);
     groups.get(name).push(gun);
   });
   host.innerHTML = Array.from(groups.entries()).map(([name, items]) => `
-    <h2 class="section-title">${esc(name)}</h2>
+    <h2 class="section-title kind-title">${name}</h2>
     ${items.map(gunCard).join("")}
   `).join("");
 }
@@ -1031,8 +1082,11 @@ async function renderFirearm(id, alive) {
     ? `<div class="banner status-banner status-${esc(gun.status)}"><b>${esc(STATUS_LABELS[gun.status])}${detail.changed_on ? " " + esc(prettyDate(detail.changed_on)) : ""}</b>${detail.counterparty ? `<span>${esc(detail.counterparty)}</span>` : ""}${detail.price != null ? `<span>${money(detail.price)}</span>` : ""}<span class="small">Hidden from the default list and not counted in collection value.</span></div>`
     : "";
   const accessoryRows = gun.accessories.map(accessoryRow).join("");
+  const batteryDue = gun.accessories.filter((item) => item.battery && item.battery.due);
+  const batteryBanner = batteryDue.map((item) => `<button type="button" class="banner battery-banner" data-href="#/more/accessories/${item.id}"><b>${esc(item.make || item.label)} battery due</b><span class="small">${esc(item.label)} · ${esc(item.battery.type)} · ${esc(item.battery.text)}</span></button>`).join("");
   main.innerHTML = `
     ${statusBanner}
+    ${batteryBanner}
     ${slides}
     <section class="card">
       <p class="eyebrow">Rounds since cleaning</p>
@@ -1064,8 +1118,9 @@ async function renderFirearm(id, alive) {
     ${magSection(gun)}
     <h2 class="section-title">Location</h2>
     <button class="row list-button" type="button" data-href="#/firearms/${id}/edit">
-      <span class="grow"><span class="title">${esc(gun.location_name || "Unassigned")}</span><span class="small muted">Change location</span></span>
+      <span class="grow"><span class="title">${gun.location_name ? kindIcon(gun.location_kind) + " " : ""}${esc(gun.location_name || "Unassigned")}</span><span class="small muted">Change location</span></span>
     </button>
+    ${findMyButton(gun)}
     <h2 class="section-title">Details</h2>
     <section class="card kv">
       <span>Type</span><b>${esc(gun.firearm_type || "—")}</b>
@@ -1389,6 +1444,7 @@ async function renderFirearmForm(id, alive) {
         <label>Date moved <input type="date" name="moved_at" value="${todayISO()}"></label>
         <label>Move note <input name="location_note" maxlength="500"></label>
       </div>
+      ${trackerFields(source)}
       <label>Purchase date <input type="date" name="purchase_date" value="${esc(source.purchase_date || "")}"></label>
       <label>Purchase price <input name="purchase_price" inputmode="decimal" value="${source.purchase_price ?? ""}"></label>
       <label>Purchased from <input name="purchased_from" maxlength="160" value="${esc(source.purchased_from || "")}"></label>
@@ -1455,6 +1511,8 @@ async function renderFirearmForm(id, alive) {
       caliber: current.caliber.value,
       firearm_type: current.firearm_type.value,
       location_id: current.location_id.value || null,
+      tracker_name: current.tracker_name.value,
+      tracker_type: current.tracker_name.value.trim() ? current.tracker_type.value : "",
       purchase_date: current.purchase_date.value || null,
       purchase_price: current.purchase_price.value === "" ? null : current.purchase_price.value,
       purchased_from: current.purchased_from.value,
@@ -1804,6 +1862,7 @@ async function renderMore(alive) {
     <button class="row list-button" type="button" data-href="#/more/accessories"><span class="grow"><span class="title">Accessories</span><span class="small muted">Optics, lights, magazines, moved between guns</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/locations"><span class="grow"><span class="title">Locations</span><span class="small muted">Safes, vehicles, loaned out</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/licenses"><span class="grow"><span class="title">Licenses & documents</span><span class="small muted">Carry licenses, stamps, expiration</span></span></button>
+    <button class="row list-button" type="button" data-href="#/more/recalls"><span class="grow"><span class="title">Recall watch${home.recalls_new ? ` <span class="count-pill">${num(home.recalls_new)}</span>` : ""}</span><span class="small muted">Daily check of maker recall pages against the guns you own</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/photos"><span class="grow"><span class="title">Photo location data</span><span class="small muted">Remove GPS from photos saved before 1.1.0</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/security"><span class="grow"><span class="title">Privacy & PIN ${privacyOn ? `<span class="badge info">Privacy on</span>` : ""}</span><span class="small muted">Hide serials and values on screen, lock the app with a PIN</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/report"><span class="grow"><span class="title">Insurance report</span><span class="small muted">Pick the guns and what to include, then download a PDF</span></span></button>
@@ -1998,12 +2057,21 @@ async function renderAmmoForm(id, alive) {
   };
 }
 
+function batteryBadge(item) {
+  const state = item.battery;
+  if (!state) return "";
+  if (state.due) return `<span class="badge bad">Battery due</span>`;
+  if (state.state === "soon") return `<span class="badge">Battery ${esc(state.text.toLowerCase())}</span>`;
+  if (state.state === "unknown") return `<span class="badge info">Set battery date</span>`;
+  return `<span class="badge ok">${esc(state.type)} ok</span>`;
+}
 function accessoryRow(item) {
   return `<button class="row list-button" type="button" data-href="#/more/accessories/${item.id}">
     <div class="ph thumb-sm ph-acc">${esc((item.kind || "AC").slice(0, 2).toUpperCase())}</div>
     <span class="grow">
       <span class="title">${esc(item.label)}${item.quantity > 1 ? ` <span class="muted">×${num(item.quantity)}</span>` : ""}</span>
       <span class="small muted">${esc(item.kind || "Accessory")} · ${esc(item.firearm_label || "Not attached")}</span>
+      ${item.battery ? `<span class="badges">${batteryBadge(item)}</span>` : ""}
       ${item.serial ? `<span class="small mono">${esc(sv(item.serial))}</span>` : ""}
     </span>
     <span class="qty">${item.current_value != null ? money(item.current_value) : "—"}</span>
@@ -2032,6 +2100,22 @@ async function renderAccessories(alive) {
   `;
 }
 
+function batteryCard(item) {
+  const state = item.battery;
+  if (!state) {
+    return `<section class="card battery-card"><p class="eyebrow">Battery</p><p class="muted">Not tracking a battery. Edit to add the type and when you last changed it.</p></section>`;
+  }
+  const tone = state.due ? "bad" : state.state === "soon" ? "" : state.state === "unknown" ? "info" : "ok";
+  return `<section class="card battery-card${state.due ? " due" : ""}">
+    <p class="eyebrow">Battery</p>
+    <p class="title battery-line">${BATTERY_ICON}<span>${esc(state.type)} · every ${num(state.interval_months)} month${state.interval_months === 1 ? "" : "s"}</span> <span class="badge ${tone}">${esc(state.state === "unknown" ? "No date yet" : state.text)}</span></p>
+    <p class="small muted">${state.changed_on ? `Last changed ${esc(prettyDate(state.changed_on))}` : "No change date yet"}${state.next_due ? ` · next ${esc(prettyDate(state.next_due))}` : ""}</p>
+    <button class="primary" type="button" data-action="battery-changed">Changed battery today</button>
+    <button class="ghost" type="button" data-action="battery-changed-on">Changed on another date</button>
+    ${item.battery_history.length ? `<p class="eyebrow">Battery history</p>${item.battery_history.map((entry) => `<div class="row batt-hist"><span class="grow"><span class="title small">${esc(prettyDate(entry.changed_on))}${entry.battery_type ? " · " + esc(entry.battery_type) : ""}</span>${entry.notes ? `<span class="small muted">${esc(entry.notes)}</span>` : ""}</span><button type="button" class="ghost mini" data-action="battery-undo" data-id="${entry.id}" aria-label="Remove this entry">✕</button></div>`).join("")}` : ""}
+  </section>`;
+}
+
 async function renderAccessoryDetail(id, alive) {
   const [item, guns] = await Promise.all([api("api/accessories/" + id), api("api/firearms")]);
   if (!alive()) return;
@@ -2050,6 +2134,7 @@ async function renderAccessoryDetail(id, alive) {
       <span>Price</span><b>${money(item.purchase_price)}</b>
       <span>Value</span><b>${money(item.current_value)}</b>
     </section>
+    ${batteryCard(item)}
     ${item.notes ? `<section class="card notes">${esc(item.notes)}</section>` : ""}
     <h2 class="section-title">History</h2>
     ${item.moves.length ? item.moves.map((move) => `<p class="small">${esc(prettyDate(move.moved_at))}: ${esc(move.from_label || "Not attached")} → ${esc(move.to_label || "Not attached")}${move.notes ? " · " + esc(move.notes) : ""}</p>`).join("") : `<p class="muted">No moves recorded.</p>`}
@@ -2080,6 +2165,41 @@ async function renderAccessoryDetail(id, alive) {
         render();
       } catch (error) { fail(form, error); }
     };
+  };
+  actions["battery-changed"] = async () => {
+    try {
+      await send(`api/accessories/${id}/battery-changed`, "POST", {});
+      toast("Battery change logged");
+      render();
+    } catch (error) { toast(error.message); }
+  };
+  actions["battery-changed-on"] = () => {
+    openSheet(`
+      <h2>Battery changed</h2>
+      <form id="batt-form">
+        <label>Date <input type="date" name="changed_on" value="${todayISO()}"></label>
+        <label>Note <input name="notes" maxlength="200" placeholder="New Duracell, torque stripe re-marked"></label>
+        <p class="form-error" hidden></p>
+        <button class="primary" type="submit">Log it</button>
+      </form>
+    `);
+    stashSubmit();
+    actions.submit = async (form) => {
+      try {
+        await send(`api/accessories/${id}/battery-changed`, "POST", { changed_on: form.changed_on.value, notes: form.notes.value });
+        closeSheet();
+        toast("Battery change logged");
+        render();
+      } catch (error) { fail(form, error); }
+    };
+  };
+  actions["battery-undo"] = async (button) => {
+    if (!confirm("Remove this battery entry?")) return;
+    try {
+      await api("api/battery-changes/" + button.dataset.id, { method: "DELETE" });
+      toast("Removed");
+      render();
+    } catch (error) { toast(error.message); }
   };
   actions["delete-acc"] = async () => {
     if (!confirm("Delete this accessory and its history?")) return;
@@ -2119,6 +2239,18 @@ async function renderAccessoryForm(id, alive) {
         <label>Price <input name="purchase_price" inputmode="decimal" value="${source.purchase_price ?? ""}"></label>
       </div>
       <label>Current value (total for the quantity) <input name="current_value" inputmode="decimal" value="${source.current_value ?? ""}"></label>
+      <p class="eyebrow">Battery <span class="muted">(optics and lights)</span></p>
+      <div class="pair">
+        <label>Battery type
+          <select name="battery_type">
+            <option value="">No battery</option>
+            ${BATTERY_TYPES.map((type) => `<option value="${type}"${source.battery_type === type ? " selected" : ""}>${type}</option>`).join("")}
+          </select>
+        </label>
+        <label>Change every (months) <input name="battery_interval_months" inputmode="numeric" placeholder="12" value="${source.battery_interval_months ?? ""}"></label>
+      </div>
+      <label>Battery last changed <input type="date" name="battery_changed_on" value="${esc(source.battery_changed_on || "")}"></label>
+      <p class="small muted" id="battery-hint"></p>
       <label>Notes <textarea name="notes">${esc(source.notes || "")}</textarea></label>
       <div class="savebar">
         <p class="form-error" hidden></p>
@@ -2128,12 +2260,20 @@ async function renderAccessoryForm(id, alive) {
   `;
   const form = document.getElementById("editor");
   const paint = () => { document.getElementById("kind-chips").innerHTML = chipButtons("kind", ACCESSORY_KINDS, form.kind.value); };
+  const hint = () => {
+    const wants = /optic|dot|sight|reflex|light|wml|laser/i.test(form.kind.value);
+    document.getElementById("battery-hint").textContent = wants && !form.battery_type.value ? "Optics and lights usually run on a battery. Pick one to get a reminder (default every 12 months)." : "";
+  };
   paint();
-  form.addEventListener("input", paint);
+  hint();
+  form.addEventListener("input", () => { paint(); hint(); });
   actions.submit = async (current) => {
     const button = current.querySelector("[type=submit]");
     button.disabled = true;
     const payload = {
+      battery_type: current.battery_type.value,
+      battery_changed_on: current.battery_changed_on.value || null,
+      battery_interval_months: current.battery_interval_months.value === "" ? null : current.battery_interval_months.value,
       kind: current.kind.value,
       make: current.make.value,
       model: current.model.value,
@@ -2154,6 +2294,70 @@ async function renderAccessoryForm(id, alive) {
       button.disabled = false;
     }
   };
+}
+
+function whenText(iso) {
+  if (!iso) return "Not yet";
+  const date = new Date(iso);
+  return isNaN(date) ? "Not yet" : date.toLocaleString([], { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+function sourceReason(error) {
+  const code = /^HTTP (\d+)$/.exec(error || "");
+  return code ? `the fetch got a ${code[1]}` : (error || "could not be read");
+}
+async function renderRecalls(alive) {
+  bar({ title: "Recall watch", tab: "more", back: "#/more" });
+  const data = await api("api/recalls");
+  if (!alive()) return;
+  const { status, hits } = data;
+  const open = hits.filter((hit) => hit.status === "new");
+  const closed = hits.filter((hit) => hit.status !== "new");
+  const hitRow = (hit, resolved) => `<div class="row recall-row">
+    <span class="grow">
+      <span class="title">${esc(hit.firearm)}</span>
+      <span class="small recall-title">${esc(hit.title)}</span>
+      <span class="small muted">${esc(hit.source_name)} · first seen ${esc(prettyDate((hit.first_seen || "").slice(0, 10)))}${resolved ? ` · ${hit.status === "not_mine" ? "not my serial" : "dismissed"}` : ""}</span>
+      ${resolved
+        ? `<span class="recall-actions">${extLink(hit.url, "View notice", "btn mini")}<button type="button" class="ghost mini" data-action="recall-restore" data-id="${hit.id}">Restore</button></span>`
+        : recallActions(hit)}
+    </span>
+  </div>`;
+  main.innerHTML = `
+    <section class="card">
+      <p class="eyebrow">Last checked</p>
+      <p class="title" id="recall-when">${esc(whenText(status.checked_at))}</p>
+      <p class="small muted" id="recall-count">${status.checked_at ? `${num(status.ok_count)} of ${num(status.sources.length)} pages read${status.failed_count ? `, ${num(status.failed_count)} could not be read` : ""}.` : "Checked once a day, a couple of minutes after the add-on starts."}</p>
+      <button class="primary" type="button" data-action="recall-check" id="recall-check">${status.running ? "Checking…" : "Check now"}</button>
+      <p class="form-error" hidden></p>
+    </section>
+    <p class="small muted">Best effort. Firearms have no central recall list, so this reads each maker's own recall or safety page and looks for your make and model. A match only means the model is named on a notice, not that your serial is affected. The page is the authority; use <b>Not my serial</b> after you check it. Serial numbers never leave this add-on.</p>
+    <h2 class="section-title">Possible recalls${open.length ? ` <span class="count-pill">${open.length}</span>` : ""}</h2>
+    ${open.length ? open.map((hit) => hitRow(hit, false)).join("") : `<p class="empty">Nothing found for the guns you own.</p>`}
+    ${closed.length ? `<h2 class="section-title">Dismissed</h2>${closed.map((hit) => hitRow(hit, true)).join("")}` : ""}
+    <h2 class="section-title">Pages checked</h2>
+    ${status.sources.map((source) => `<div class="row src-row"><span class="src-dot ${source.ok === true ? "ok" : source.ok === false ? "bad" : ""}" aria-hidden="true"></span><span class="grow">${extLink(source.url, `<span class="title small">${esc(source.name)}</span>`, "src-link")}<span class="small muted">${esc(source.host)}${source.ok === false ? " · " + esc(sourceReason(source.error)) : source.ok === true ? " · read" : " · not checked yet"}</span></span></div>`).join("")}
+    ${data.no_page && data.no_page.length ? `<p class="small muted">No public recall page was found for: ${esc(data.no_page.join(", "))}. Their guns are only covered where the roundup pages above list them.</p>` : ""}
+    <p class="small muted">Home Assistant notifications: set <span class="mono">recall_notify</span> in the add-on options, for example <span class="mono">notify.mobile_app_your_phone</span>. The message names the make, model and notice only.</p>
+  `;
+  bindRecallActions();
+  const watch = async () => {
+    for (let attempt = 0; attempt < 60; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      if (!alive()) return;
+      const next = await api("api/recalls");
+      if (!next.status.running) { toast("Recall check finished"); render(); return; }
+    }
+    render();
+  };
+  actions["recall-check"] = async (button) => {
+    button.disabled = true;
+    button.textContent = "Checking…";
+    try {
+      await send("api/recalls/check", "POST", {});
+      watch();
+    } catch (error) { fail(button.closest("section"), error); button.disabled = false; button.textContent = "Check now"; }
+  };
+  if (status.running) watch();
 }
 
 async function renderPhotoCleanup(alive) {
@@ -2192,25 +2396,69 @@ async function renderPhotoCleanup(alive) {
   };
 }
 
+// 1.7.0: one set of line icons for location kinds, drawn at the weight of the navigation icons.
+const KIND_PATHS = {
+  safe: `<rect x="3.5" y="4" width="17" height="14.5" rx="2"/><rect x="6.5" y="7" width="11" height="8.5" rx="1"/><circle cx="12" cy="11.25" r="2"/><path d="M12 9.25v-.9M12 13.25v.9M10 11.25h-.9M14 11.25h.9"/><path d="M7 18.5v1.5M17 18.5v1.5"/>`,
+  lockbox: `<path d="M9 7.5V5.8A1.8 1.8 0 0 1 10.8 4h2.4A1.8 1.8 0 0 1 15 5.8v1.7"/><rect x="3" y="7.5" width="18" height="12" rx="2.4"/><path d="M3 12.5h18"/><rect x="9.8" y="10.4" width="4.4" height="4.2" rx="1.1" fill="currentColor" stroke="none"/><path d="M5.6 7.5v12M18.4 7.5v12" opacity=".4"/>`,
+  cabinet: `<rect x="5" y="3.5" width="14" height="17" rx="1.8"/><path d="M12 3.5v17M9.6 10.5v3M14.4 10.5v3"/>`,
+  vehicle: `<path d="M3 16v-3.4l2.1-4.7A1.6 1.6 0 0 1 6.6 7h10.8a1.6 1.6 0 0 1 1.5.9l2.1 4.7V16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M5.2 12.4h13.6"/><circle cx="7.6" cy="17.4" r="1.9" fill="var(--card, #fff)"/><circle cx="16.4" cy="17.4" r="1.9" fill="var(--card, #fff)"/>`,
+  bag: `<path d="M8.6 7.6V6a2 2 0 0 1 2-2h2.8a2 2 0 0 1 2 2v1.6"/><path d="M5.2 8h13.6l1.6 10.3a1.7 1.7 0 0 1-1.7 1.9H5.3a1.7 1.7 0 0 1-1.7-1.9z"/><path d="M4.4 12.6h15.2M10.4 12.6v1.8h3.2v-1.8"/>`,
+  holster: `<path d="M7.8 4h6.6A1.6 1.6 0 0 1 16 5.6V9l-1.7 1.3v8.2a2 2 0 0 1-2 2h-.6a2 2 0 0 1-2-2v-8.2L8 9z"/><path d="M16 7h2.6M16 11h2.6"/><circle cx="12" cy="7.2" r=".9" fill="currentColor" stroke="none"/>`,
+  other: `<path d="M12 21s6.6-5.5 6.6-11.1a6.6 6.6 0 1 0-13.2 0C5.4 15.5 12 21 12 21z"/><circle cx="12" cy="9.9" r="2.4"/>`,
+};
+function svgIcon(paths, cls) {
+  return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+}
 const LOCATION_KINDS = [
-  ["safe", "Safe", "🔒"],
-  ["cabinet", "Cabinet / closet", "🚪"],
-  ["vehicle", "Vehicle", "🚙"],
-  ["bag", "Bag", "🎒"],
-  ["holster", "Holster / on-body", "🤠"],
-  ["other", "Other", "📍"],
+  ["safe", "Safe", svgIcon(KIND_PATHS.safe, "kind-svg")],
+  ["lockbox", "Lock box", svgIcon(KIND_PATHS.lockbox, "kind-svg")],
+  ["cabinet", "Cabinet / closet", svgIcon(KIND_PATHS.cabinet, "kind-svg")],
+  ["vehicle", "Vehicle", svgIcon(KIND_PATHS.vehicle, "kind-svg")],
+  ["bag", "Bag", svgIcon(KIND_PATHS.bag, "kind-svg")],
+  ["holster", "Holster / on-body", svgIcon(KIND_PATHS.holster, "kind-svg")],
+  ["other", "Other", svgIcon(KIND_PATHS.other, "kind-svg")],
 ];
+const KIND_PLURAL = { safe: "safes", lockbox: "lock boxes", cabinet: "cabinets", vehicle: "vehicles", bag: "bags", holster: "holsters", other: "other places" };
 function kindIcon(kind) {
   const found = LOCATION_KINDS.find(([key]) => key === kind);
-  return found ? found[2] : "📍";
+  return found ? found[2] : LOCATION_KINDS[LOCATION_KINDS.length - 1][2];
 }
 function kindLabel(kind) {
   const found = LOCATION_KINDS.find(([key]) => key === kind);
   return found ? found[1] : "Other";
 }
+// Containers that can carry a tracker tag in the location sheet.
+const TRACKABLE_KINDS = ["bag", "lockbox", "safe"];
+const TRACKER_TYPES = [["airtag", "AirTag"], ["tile", "Tile"], ["other", "Other tracker"]];
+const TAG_PATHS = `<circle cx="12" cy="12" r="8.4"/><circle cx="12" cy="12" r="2.1" fill="currentColor" stroke="none"/><path d="M12 6.2v1.4"/>`;
+function trackerIcon(item) {
+  if (!item || !item.tracker_name) return "";
+  return `<span class="tracker-ico" title="${esc(labelOf(TRACKER_TYPES, item.tracker_type || "airtag"))}: ${esc(item.tracker_name)}">${svgIcon(TAG_PATHS, "tag-svg")}</span>`;
+}
+function trackerFields(source) {
+  const kind = source.tracker_type || "airtag";
+  return `
+    <p class="eyebrow">Tracker <span class="muted">(optional)</span></p>
+    <div class="pair">
+      <label>Tag name <input name="tracker_name" maxlength="60" placeholder="Range bag" value="${esc(source.tracker_name || "")}"></label>
+      <label>Type <select name="tracker_type">${TRACKER_TYPES.map(([key, label]) => `<option value="${key}"${kind === key ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+    </div>`;
+}
+function findMyButton(item) {
+  if (!item || !item.tracker_name) return "";
+  const kind = item.tracker_type || "airtag";
+  if (kind === "tile") return `<p class="small muted tracker-note">${trackerIcon(item)} Tile “${esc(item.tracker_name)}”. Open the Tile app to find it.</p>`;
+  return `
+    <div class="findmy">
+      <p class="small muted tracker-note">${trackerIcon(item)} ${esc(labelOf(TRACKER_TYPES, kind))} “${esc(item.tracker_name)}”</p>
+      <a class="btn findmy-btn" href="findmy://" target="_blank" rel="noopener noreferrer" data-findmy>Open Find My</a>
+      <a class="small findmy-alt" href="https://www.icloud.com/find" target="_blank" rel="noopener noreferrer">or open iCloud Find</a>
+    </div>`;
+}
 function locationSheet(loc, locations) {
   const kind = loc ? loc.kind : "safe";
   const parents = locations.filter((item) => !loc || item.id !== loc.id);
+  const trackerSource = loc || {};
   openSheet(`
     <h2>${loc ? "Edit location" : "Add location"}</h2>
     <form id="loc-form">
@@ -2221,9 +2469,14 @@ function locationSheet(loc, locations) {
       <label>Inside <span class="muted">(optional, e.g. a bag in the truck)</span>
         <select name="parent_location_id">
           <option value="">Not inside anything</option>
-          ${parents.map((item) => `<option value="${item.id}"${loc && loc.parent_location_id === item.id ? " selected" : ""}>${kindIcon(item.kind)} ${esc(item.name)}</option>`).join("")}
+          ${parents.map((item) => `<option value="${item.id}"${loc && loc.parent_location_id === item.id ? " selected" : ""}>${esc(item.name)} (${esc(kindLabel(item.kind))})</option>`).join("")}
         </select>
       </label>
+      <div id="loc-tracker"${TRACKABLE_KINDS.includes(kind) ? "" : " hidden"}>
+        ${trackerFields(trackerSource)}
+        ${loc ? findMyButton(loc) : ""}
+        <p class="small muted">Apple does not share AirTag locations with Home Assistant, so this only stores the tag's name. The button opens the Find My app.</p>
+      </div>
       <p class="form-error" hidden></p>
       <button class="primary" type="submit">Save location</button>
     </form>
@@ -2233,6 +2486,7 @@ function locationSheet(loc, locations) {
     const form = document.getElementById("loc-form");
     form.kind.value = button.dataset.value;
     form.querySelectorAll(".kind-btn").forEach((chip) => chip.classList.toggle("active", chip === button));
+    document.getElementById("loc-tracker").hidden = !TRACKABLE_KINDS.includes(button.dataset.value);
   };
   actions.submit = async (form) => {
     try {
@@ -2240,6 +2494,8 @@ function locationSheet(loc, locations) {
         name: form.elements.name.value,
         kind: form.kind.value,
         parent_location_id: form.parent_location_id.value ? Number(form.parent_location_id.value) : null,
+        tracker_name: TRACKABLE_KINDS.includes(form.kind.value) ? form.tracker_name.value : "",
+        tracker_type: TRACKABLE_KINDS.includes(form.kind.value) ? form.tracker_type.value : "",
       });
       closeSheet();
       toast("Saved");
@@ -2255,12 +2511,12 @@ async function renderLocations(alive) {
   const groups = LOCATION_KINDS.map(([key, label, icon]) => [key, label, icon, locations.filter((loc) => (loc.kind || "other") === key)]).filter((group) => group[3].length);
   main.innerHTML = `
     ${locations.length ? groups.map(([key, label, icon, items]) => `
-      <h2 class="section-title">${icon} ${esc(label)}</h2>
+      <h2 class="section-title kind-title">${icon} ${esc(label)}</h2>
       ${items.map((loc) => `
         <button class="row list-button" type="button" data-action="edit-loc" data-id="${loc.id}">
           <div class="ph thumb-sm kind-ph">${kindIcon(loc.kind)}</div>
           <span class="grow">
-            <span class="title">${esc(loc.name)}</span>
+            <span class="title">${esc(loc.name)} ${trackerIcon(loc)}</span>
             <span class="small muted">${num(loc.gun_count)} ${loc.gun_count === 1 ? "firearm" : "firearms"}${loc.ammo_count ? ` · ${num(loc.ammo_count)} ammo` : ""}${loc.parent_name ? ` · inside ${esc(loc.parent_name)}` : ""}</span>
           </span>
           <span class="chev">›</span>
@@ -3419,6 +3675,20 @@ document.body.addEventListener("click", (event) => {
     event.preventDefault();
     actions[name](button, event);
   }
+});
+// "Open Find My": the findmy:// link opens the app on iOS and macOS. Where nothing opens, fall back to iCloud Find.
+document.body.addEventListener("click", (event) => {
+  if (!event.target.closest("[data-findmy]")) return;
+  let left = false;
+  const mark = () => { left = true; };
+  window.addEventListener("pagehide", mark, { once: true });
+  window.addEventListener("blur", mark, { once: true });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) left = true; }, { once: true });
+  setTimeout(() => {
+    if (left || document.hidden) return;
+    toast("Find My did not open. Opening iCloud Find…");
+    window.open("https://www.icloud.com/find", "_blank", "noopener,noreferrer");
+  }, 1800);
 });
 document.body.addEventListener("submit", (event) => {
   if (!(event.target instanceof HTMLFormElement)) return;

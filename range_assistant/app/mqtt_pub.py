@@ -123,6 +123,8 @@ def collect_snapshot(conn, today, warning_days: int) -> dict:
             "days_since_range": home["days_since_range"],
             "range_days_this_year": home["range_days_this_year"],
             "needs_attention": len(home["needs_attention"]),
+            "batteries_due": home["batteries_due"],
+            "recalls_new": home["recalls_new"],
             "ammo_on_hand": home["ammo_on_hand"],
             "session_active": live is not None,
             "session_rounds": live["total_rounds"] if live else 0,
@@ -256,6 +258,24 @@ def build_messages(snapshot: dict, prefix: str = "homeassistant") -> list[tuple[
         str(stats.get("needs_attention", 0)),
         state_class="measurement",
         icon="mdi:alert-circle-outline",
+    )
+    add_sensor(
+        collection,
+        "ra_batteries_due",
+        "Batteries due",
+        "range_assistant/collection/batteries_due",
+        str(stats.get("batteries_due", 0)),
+        state_class="measurement",
+        icon="mdi:battery-alert-variant-outline",
+    )
+    add_sensor(
+        collection,
+        "ra_possible_recalls",
+        "Possible recalls",
+        "range_assistant/collection/possible_recalls",
+        str(stats.get("recalls_new", 0)),
+        state_class="measurement",
+        icon="mdi:alert-octagon-outline",
     )
     add_sensor(
         collection,

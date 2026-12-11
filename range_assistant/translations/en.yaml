@@ -33,3 +33,15 @@ configuration:
     description: >-
       Forgot the Range Assistant PIN? Turn this on and restart the add-on to
       remove it, then turn it back off. Your data is not touched.
+  recall_watch:
+    name: Recall watch
+    description: >-
+      Once a day, read manufacturer recall and safety pages and look for the
+      make and model of your firearms. Best effort. Serial numbers are never
+      sent. Turning this off stops only the daily check.
+  recall_notify:
+    name: Recall notification service
+    description: >-
+      Optional. A Home Assistant notify service such as
+      notify.mobile_app_your_phone, called once for each new possible recall.
+      The message names the make, model and notice only.

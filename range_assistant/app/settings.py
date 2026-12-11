@@ -14,7 +14,7 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-APP_VERSION = "1.6.0"
+APP_VERSION = "1.7.0"
 
 
 @dataclass
@@ -33,6 +33,8 @@ class Settings:
     expiration_warning_days: int
     weather_entity: str = ""
     reset_pin: bool = False
+    recall_watch: bool = True
+    recall_notify: str = ""
     version: str = APP_VERSION
 
     def ensure_dirs(self) -> None:
@@ -112,4 +114,6 @@ def load_settings() -> Settings:
         expiration_warning_days=warning,
         weather_entity=str(pick("WEATHER_ENTITY", "weather_entity", "") or "").strip(),
         reset_pin=as_bool(pick("RESET_PIN", "reset_pin", False)),
+        recall_watch=as_bool(pick("RECALL_WATCH", "recall_watch", True), True),
+        recall_notify=str(pick("RECALL_NOTIFY", "recall_notify", "") or "").strip(),
     )

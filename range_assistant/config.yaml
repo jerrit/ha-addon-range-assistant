@@ -1,5 +1,5 @@
 name: Range Assistant
-version: "1.6.0"
+version: "1.7.0"
 slug: range_assistant
 description: Document firearms and log range days, with photos, on this Home Assistant system.
 url: https://github.com/jerrit/ha-addon-range-assistant
@@ -26,6 +26,8 @@ options:
   expiration_warning_days: 90
   weather_entity: ""
   reset_pin: false
+  recall_watch: true
+  recall_notify: ""
 schema:
   mqtt_enabled: bool
   mqtt_host: str?
@@ -36,5 +38,7 @@ schema:
   expiration_warning_days: int(1,3650)
   weather_entity: str?
   reset_pin: bool?
+  recall_watch: bool?
+  recall_notify: str?
 # The database, photos, and serials live in /data and are part of Home Assistant backups.
 backup: hot

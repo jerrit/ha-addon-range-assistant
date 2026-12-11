@@ -188,6 +188,28 @@ def validate_backup(manifest: dict, data: dict, files: dict[str, bytes]) -> None
             raise BadInput("A location kind is invalid")
         if row["parent_location_id"] is not None and row["parent_location_id"] not in ids["locations"]:
             raise BadInput("A location sits inside a missing location")
+    for table in ("locations", "firearms", "wishlist"):
+        for row in data[table]:
+            if not isinstance(row["tracker_name"], str) or row["tracker_type"] not in ("", "airtag", "tile", "other"):
+                raise BadInput("A tracker is invalid")
+    for row in data["accessories"]:
+        if row["battery_type"] not in ("", "CR2032", "CR123A", "18650", "AA", "AAA", "Other"):
+            raise BadInput("An accessory battery type is invalid")
+        _optional_int(row["battery_interval_months"], "A battery interval is invalid")
+        if row["battery_changed_on"] is not None and not isinstance(row["battery_changed_on"], str):
+            raise BadInput("A battery date is invalid")
+    for row in data["battery_changes"]:
+        if row["accessory_id"] not in ids["accessories"] or not isinstance(row["changed_on"], str):
+            raise BadInput("A battery history entry is invalid")
+    seen_hits: set[tuple[int, str]] = set()
+    for row in data["recall_hits"]:
+        if row["firearm_id"] not in ids["firearms"] or row["status"] not in ("new", "dismissed", "not_mine"):
+            raise BadInput("A recall item is invalid")
+        _check_link(row["url"])
+        pair = (row["firearm_id"], row["fingerprint"])
+        if pair in seen_hits:
+            raise BadInput("A recall item is repeated")
+        seen_hits.add(pair)
     for row in data["round_adjustments"]:
         if row["firearm_id"] not in ids["firearms"] or not _is_int(row["rounds"]):
             raise BadInput("A round adjustment is invalid")
