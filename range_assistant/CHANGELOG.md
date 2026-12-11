@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.0
+
+- **Range Mode**: start a live session from Home or the Range tab ("Hot range!"), pick the guns you brought and, optionally, an ammo lot for each. Big per-gun cards with one-tap magazine buttons (+15), cartridge quick buttons (+1/+5/+10/−1, configurable per gun or globally), a malfunction counter with type and note, a running count, and Undo. Every tap is saved right away, and the session resumes after a reload. **Cease fire** turns it into today's range day with rounds, ammo, and malfunctions, then shows a summary for target photos and notes.
+- Works without ammo inventory: lots are optional, nothing nags, and a lot that runs out stops at 0 with "count may be off".
+- **Magazines** per gun (capacity, count, label) on the firearm page.
+- **Rounds before tracking**: an estimated baseline per gun, shown with "~". Lifetime rounds include it everywhere (gun page, list, Home, MQTT, insurance report); rounds since cleaning don't, unless you enter a "since last cleaning" estimate.
+- **Adjust count** on the gun page: add rounds for a missed range day or set a new total. Stored as dated adjustments you can edit or delete; adjustments after the latest cleaning count toward rounds since cleaning.
+- **Notes**: an always-visible, tap-to-edit Notes card, plus a dated notes log with photos. Firearms search includes notes. Range Mode has a quick "note" per gun.
+- **Location kinds** (safe, cabinet, vehicle, bag, holster, other) with icons and optional nesting; filter by kind; bag chips select a whole bag in Range Mode.
+- Home no longer shows dollar amounts: the value card is replaced by rounds this year. Collection value moved to the More page.
+- MQTT: `binary_sensor.ra_range_session_active`, `sensor.ra_session_rounds`, and `sensor.ra_firearm_<id>_malfunctions`. Notes and location kinds are not published.
+- Refined look: flatter surfaces, smaller corners, and a dark Range Mode.
+- Database schema 5. The database is copied to `/data/backups` first. Backups include magazines, sessions, malfunctions, notes, adjustments, and the new firearm and location fields; older zips still restore.
+
 ## 1.2.0
 
 - **Ownership status** on every firearm: Owned, Sold, Transferred, Lost, or Stolen, with date, buyer or recipient, price, and notes. Status history is kept.

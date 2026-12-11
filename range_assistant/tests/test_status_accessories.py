@@ -136,5 +136,5 @@ def test_index_busts_cache_with_version(client):
     from app.settings import APP_VERSION
 
     page = http.get("/").text
-    assert f"app.js?v={APP_VERSION}" in page
+    assert f"app.js?v={APP_VERSION}-" in page
     assert "__ASSET_VERSION__" not in page

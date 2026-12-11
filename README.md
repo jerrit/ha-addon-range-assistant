@@ -12,23 +12,30 @@ Built for a phone in the Home Assistant companion app. These use demo data, not 
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/home-light.png" alt="Home screen with collection stats and a Needs attention list" width="240"><br><sub>Home with Needs attention</sub></td>
+    <td align="center"><img src="docs/screenshots/range-mode.png" alt="Range Mode live session with magazine and cartridge tap buttons" width="240"><br><sub>Range Mode (live count)</sub></td>
+    <td align="center"><img src="docs/screenshots/session-start.png" alt="Starting a Range Mode session: pick guns and optional ammo" width="240"><br><sub>Start a session</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/range-summary.png" alt="Session summary after Cease fire, saved as a range day" width="240"><br><sub>Cease fire summary</sub></td>
+    <td align="center"><img src="docs/screenshots/home-light.png" alt="Home screen with round stats and a Needs attention list" width="240"><br><sub>Home with Needs attention</sub></td>
+  </tr>
+  <tr>
     <td align="center"><img src="docs/screenshots/home-dark.png" alt="Home screen, dark mode" width="240"><br><sub>Home (dark mode)</sub></td>
+    <td align="center"><img src="docs/screenshots/firearm-detail.png" alt="Firearm detail with lifetime rounds, Adjust count, serials and magazines" width="240"><br><sub>Firearm detail</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/firearm-detail.png" alt="Firearm detail with rounds since cleaning and serial number" width="240"><br><sub>Firearm detail</sub></td>
     <td align="center"><img src="docs/screenshots/firearm-accessories.png" alt="Firearm details with accessories rolled into the total value" width="240"><br><sub>Accessories and total value</sub></td>
-  </tr>
-  <tr>
     <td align="center"><img src="docs/screenshots/firearm-sold.png" alt="A firearm marked sold, with buyer and price" width="240"><br><sub>Sold firearm with status details</sub></td>
+  </tr>
+  <tr>
     <td align="center"><img src="docs/screenshots/accessories-dark.png" alt="Accessories grouped by kind with values" width="240"><br><sub>Accessories (dark mode)</sub></td>
-  </tr>
-  <tr>
     <td align="center"><img src="docs/screenshots/ammo-list.png" alt="Ammo inventory with rounds on hand and low-stock badges" width="240"><br><sub>Ammo inventory</sub></td>
-    <td align="center"><img src="docs/screenshots/ammo-detail-dark.png" alt="Ammo line with on-hand count and history, dark mode" width="240"><br><sub>Ammo detail (dark mode)</sub></td>
   </tr>
   <tr>
+    <td align="center"><img src="docs/screenshots/ammo-detail-dark.png" alt="Ammo line with on-hand count and history, dark mode" width="240"><br><sub>Ammo detail (dark mode)</sub></td>
     <td align="center"><img src="docs/screenshots/range-day-ammo.png" alt="Range day form with an ammo picker per firearm" width="240"><br><sub>Range day with ammo used</sub></td>
+  </tr>
+  <tr>
     <td align="center"><img src="docs/screenshots/firearms-dark.png" alt="Firearms list, dark mode" width="240"><br><sub>Firearms list (dark mode)</sub></td>
   </tr>
 </table>

@@ -239,6 +239,7 @@ async function suggest(field) {
 function openCreateSheet() {
   openSheet(`
     <h2>Add</h2>
+    <button class="sheet-action" type="button" data-href="#/session/start">Range Mode (live count)</button>
     <button class="sheet-action" type="button" data-href="#/range/new">Log range day</button>
     <button class="sheet-action" type="button" data-action="start-photo">Add photo</button>
     <button class="sheet-action" type="button" data-action="start-cleaning">Log cleaning</button>
@@ -384,6 +385,8 @@ function route() {
     [/^#\/firearms\/(\d+)\/edit$/, "firearm-form", "firearms"],
     [/^#\/firearms\/(\d+)$/, "firearm", "firearms"],
     [/^#\/firearms$/, "firearms", "firearms"],
+    [/^#\/session\/start$/, "session-start", "range"],
+    [/^#\/session$/, "session", "range"],
     [/^#\/range\/new$/, "range-form", null],
     [/^#\/range\/(\d+)\/edit$/, "range-form", "range"],
     [/^#\/range\/(\d+)$/, "range-detail", "range"],
@@ -422,6 +425,8 @@ async function render() {
   pageData = { suggest: pageData.suggest };
   flushDraft = null;
   try {
+    document.body.classList.toggle("range-mode", current.name === "session" || current.name === "session-start");
+    ensureSvgDefs();
     if (current.name === "home") await renderHome(alive);
     else if (current.name === "firearms") await renderFirearms(alive);
     else if (current.name === "firearm") await renderFirearm(current.id, alive);
@@ -440,6 +445,8 @@ async function render() {
     else if (current.name === "ammo-form") await renderAmmoForm(current.id, alive);
     else if (current.name === "photo-cleanup") await renderPhotoCleanup(alive);
     else if (current.name === "accessories") await renderAccessories(alive);
+    else if (current.name === "session-start") await renderSessionStart(alive);
+    else if (current.name === "session") await renderSession(alive);
     else if (current.name === "accessory-detail") await renderAccessoryDetail(current.id, alive);
     else if (current.name === "accessory-form") await renderAccessoryForm(current.id, alive);
     if (!alive()) return;
@@ -454,17 +461,18 @@ async function render() {
 
 async function renderHome(alive) {
   bar({ title: "Range Assistant", tab: "home" });
-  const data = await api("api/dashboard");
+  const [data, live] = await Promise.all([api("api/dashboard"), api("api/sessions/active")]);
   if (!alive()) return;
   const since = data.days_since_range == null ? "—" : `${data.days_since_range}d`;
   main.innerHTML = `
+    ${rangeModeButton(live.session)}
     <section class="stats">
       <article class="stat"><b>${num(data.firearm_count)}</b><span>Firearms</span></article>
-      <article class="stat"><b>${money(data.total_value)}</b><span>Value</span></article>
+      <article class="stat"><b>${num(data.rounds_this_year)}</b><span>Rounds in ${new Date().getFullYear()}</span></article>
       <article class="stat"><b>${num(data.total_rounds)}</b><span>Lifetime rounds</span></article>
       <article class="stat"><b>${esc(since)}</b><span>Since the range</span></article>
     </section>
-    <p class="muted small">${data.inactive_count ? `<button class="linkish" type="button" data-action="show-inactive">${num(data.inactive_count)} sold/lost/stolen not counted</button> · ` : ""}${num(data.range_days_this_year)} range days this year · <button class="linkish" type="button" data-href="#/more/ammo">${num(data.ammo_on_hand)} rounds of ammo on hand</button></p>
+    <p class="muted small">${data.inactive_count ? `<button class="linkish" type="button" data-action="show-inactive">${num(data.inactive_count)} sold/lost/stolen</button> · ` : ""}${num(data.range_days_this_year)} range days this year${data.ammo_lot_count ? ` · <button class="linkish" type="button" data-href="#/more/ammo">${num(data.ammo_on_hand)} rounds of ammo on hand</button>` : ""}</p>
     <h2 class="section-title">Needs attention${data.needs_attention.length ? ` <span class="count-pill">${data.needs_attention.length}</span>` : ""}</h2>
     ${data.needs_attention.length ? data.needs_attention.map(attentionRow).join("") : `<p class="empty">All caught up. Nothing needs attention.</p>`}
     <h2 class="section-title">Recent range days</h2>
@@ -476,6 +484,17 @@ async function renderHome(alive) {
   };
 }
 
+function lifetimeLabel(gun) {
+  if (!gun.prior_rounds) return `${num(gun.lifetime_rounds)} lifetime`;
+  const t = gun.prior_rounds_estimated ? "~" : "";
+  return `${t}${num(gun.lifetime_rounds)} lifetime <span class="small muted">(incl. ${t}${num(gun.prior_rounds)}${gun.prior_rounds_estimated ? " est." : ""} before tracking)</span>`;
+}
+function rangeModeButton(session) {
+  if (session) {
+    return `<button class="range-mode-btn live" type="button" data-href="#/session"><span class="pulse"></span><span class="grow"><b>Back to the line</b><span>${num(session.total_rounds)} rounds · ${session.guns.length} gun${session.guns.length === 1 ? "" : "s"} · session running</span></span><span class="chev">›</span></button>`;
+  }
+  return `<button class="range-mode-btn" type="button" data-href="#/session/start"><span class="grow"><b>Range Mode</b><span>Count every mag live at the range</span></span><span class="go">Start</span></button>`;
+}
 function gunCard(gun) {
   const name = `${gun.make} ${gun.model}`.trim() || "Firearm";
   const thumb = gun.cover_photo_id
@@ -487,7 +506,7 @@ function gunCard(gun) {
       <span class="title">${esc(name)}</span>
       <span class="small muted">${esc(gun.caliber || "Caliber not set")}${gun.firearm_type ? " · " + esc(gun.firearm_type) : ""}</span>
       <span class="small mono">${gun.serial ? esc(gun.serial) : "No serial"}</span>
-      <span class="small muted">${esc(gun.location_name || "Unassigned")} · ${num(gun.rounds_since_cleaning)} since cleaning</span>
+      <span class="small muted">${gun.location_name ? kindIcon(gun.location_kind) + " " + esc(gun.location_name) : "Unassigned"} · ${num(gun.rounds_since_cleaning)} since cleaning</span>
       ${gun.status && gun.status !== "owned" ? `<span class="badge status-${esc(gun.status)}">${esc(STATUS_LABELS[gun.status] || gun.status)}</span>` : gun.cleaning_due ? `<span class="badge">Cleaning due</span>` : ""}
     </span>
   </button>`;
@@ -516,7 +535,7 @@ function ammoRow(line) {
     <span class="grow">
       <span class="title">${esc(line.label)}</span>
       <span class="small muted">${line.location_name ? esc(line.location_name) + " · " : ""}${line.cost_per_round != null ? money(line.cost_per_round) + "/rd" : "No cost set"}</span>
-      ${line.low_stock ? `<span class="badge">Low stock</span>` : ""}
+      ${line.count_may_be_off ? `<span class="small muted">Count may be off</span>` : line.low_stock ? `<span class="badge">Low stock</span>` : ""}
     </span>
     <span class="qty ${line.low_stock ? "warn-text" : ""}">${num(line.on_hand)}<small>rds</small></span>
   </button>`;
@@ -548,10 +567,11 @@ async function renderFirearms(alive) {
   pageData.locations = locations;
   pageData.filter = state;
   const chips = [`<button type="button" class="chip${state.location === "all" ? " active" : ""}" data-action="filter-loc" data-value="all">All</button>`]
-    .concat(locations.map((loc) => `<button type="button" class="chip${String(state.location) === String(loc.id) ? " active" : ""}" data-action="filter-loc" data-value="${loc.id}">${esc(loc.name)}</button>`))
+    .concat(LOCATION_KINDS.filter(([key]) => locations.filter((loc) => loc.kind === key).length > 1).map(([key, label, icon]) => `<button type="button" class="chip${state.location === "kind:" + key ? " active" : ""}" data-action="filter-loc" data-value="kind:${key}">${icon} All ${esc(label.split(" ")[0].toLowerCase())}s</button>`))
+    .concat(locations.map((loc) => `<button type="button" class="chip${String(state.location) === String(loc.id) ? " active" : ""}" data-action="filter-loc" data-value="${loc.id}">${kindIcon(loc.kind)} ${esc(loc.name)}</button>`))
     .concat(`<button type="button" class="chip${state.location === "none" ? " active" : ""}" data-action="filter-loc" data-value="none">Unassigned</button>`);
   main.innerHTML = `
-    <input class="search" id="gun-search" placeholder="Search make, model, serial" value="${esc(state.q)}" aria-label="Search firearms">
+    <input class="search" id="gun-search" placeholder="Search make, model, serial, notes" value="${esc(state.q)}" aria-label="Search firearms">
     ${locations.length ? `<div class="chips">${chips.join("")}</div>` : ""}
     <div class="chips status-chips">${[["owned", "Owned"], ["inactive", "Sold, lost, stolen"], ["all", "All"]].map(([value, label]) => `<button type="button" class="chip${state.status === value ? " active" : ""}" data-action="filter-status" data-value="${value}">${label}</button>`).join("")}</div>
     <button type="button" class="chip" data-action="toggle-group">${state.group ? "Grouped by location" : "Group by location"}</button>
@@ -585,9 +605,11 @@ function paintGuns() {
   const query = state.q.trim().toLowerCase();
   let guns = pageData.guns.filter((gun) => {
     if (state.location === "none" && gun.location_id) return false;
-    if (state.location !== "all" && state.location !== "none" && String(gun.location_id) !== String(state.location)) return false;
+    if (String(state.location).startsWith("kind:")) {
+      if (gun.location_kind !== state.location.slice(5)) return false;
+    } else if (state.location !== "all" && state.location !== "none" && String(gun.location_id) !== String(state.location)) return false;
     if (!query) return true;
-    const hay = [gun.make, gun.model, gun.caliber, gun.serial, gun.firearm_type, gun.location_name].join(" ").toLowerCase();
+    const hay = [gun.make, gun.model, gun.caliber, gun.serial, gun.firearm_type, gun.location_name, gun.notes_text].join(" ").toLowerCase();
     return hay.includes(query);
   });
   const host = document.getElementById("gun-list");
@@ -603,7 +625,7 @@ function paintGuns() {
   }
   const groups = new Map();
   guns.forEach((gun) => {
-    const name = gun.location_name || "Unassigned";
+    const name = gun.location_name ? `${kindIcon(gun.location_kind)} ${gun.location_name}` : "Unassigned";
     if (!groups.has(name)) groups.set(name, []);
     groups.get(name).push(gun);
   });
@@ -656,7 +678,12 @@ async function renderFirearm(id, alive) {
       <p class="eyebrow">Rounds since cleaning</p>
       <p class="rounds-value ${gun.cleaning_due ? "warn-text" : ""}">${num(gun.rounds_since_cleaning)}</p>
       ${meter(gun.rounds_since_cleaning, gun.cleaning_interval)}
-      <p class="muted">${num(gun.lifetime_rounds)} lifetime · ${esc(interval)}</p>
+      <p class="lifetime-line">${lifetimeLabel(gun)}</p>
+      <div class="pair tight">
+        <button type="button" class="ghost" data-action="adjust-count">Adjust count</button>
+        <button type="button" class="ghost" data-action="edit-prior">Before tracking</button>
+      </div>
+      <p class="muted">${esc(interval)}</p>
       ${due}
       <p class="small muted">Last cleaned ${esc(prettyDate(gun.last_cleaned))}${gun.last_cleaned_time ? " " + esc(gun.last_cleaned_time) : ""} · Last fired ${esc(prettyDate(gun.last_fired))}${gun.last_fired_time ? " " + esc(gun.last_fired_time) : ""}</p>
       <p class="small muted">Rounds after the latest cleaning count, including later the same day.</p>
@@ -672,6 +699,7 @@ async function renderFirearm(id, alive) {
     <h2 class="section-title">Other serialized parts</h2>
     ${parts || `<p class="muted">Frame, slide, barrel, or any other stamped part.</p>`}
     <button class="ghost" type="button" data-action="add-part">Add a serial</button>
+    ${magSection(gun)}
     <h2 class="section-title">Location</h2>
     <button class="row list-button" type="button" data-href="#/firearms/${id}/edit">
       <span class="grow"><span class="title">${esc(gun.location_name || "Unassigned")}</span><span class="small muted">Change location</span></span>
@@ -686,7 +714,11 @@ async function renderFirearm(id, alive) {
       <span>Value</span><b>${money(gun.current_value)}</b>
       ${gun.accessory_value ? `<span>Accessories</span><b>${money(gun.accessory_value)}</b><span>Total</span><b class="accent-text">${money(gun.total_value)}</b>` : ""}
     </section>
-    ${gun.notes ? `<section class="card notes">${esc(gun.notes)}</section>` : ""}
+    <h2 class="section-title">Notes</h2>
+    <div id="gun-notes">${gunNotesView(gun)}</div>
+    <h2 class="section-title">Notes log${gun.note_log.length ? ` <span class="count-pill">${gun.note_log.length}</span>` : ""}</h2>
+    ${gun.note_log.length ? gun.note_log.map(noteEntry).join("") : `<p class="muted">Dated notes: parts swapped, zero changes, odd behavior, who knows what.</p>`}
+    <button class="ghost" type="button" data-action="add-note">Add note</button>
     <h2 class="section-title">Accessories${gun.accessories.length ? ` <span class="count-pill">${gun.accessories.length}</span>` : ""}</h2>
     ${accessoryRows || `<p class="muted">Optics, lights, magazines. Their value adds to this firearm and the collection.</p>`}
     <div class="pair">
@@ -699,6 +731,8 @@ async function renderFirearm(id, alive) {
     <h2 class="section-title">Cleaning</h2>
     ${gun.cleanings.length ? gun.cleanings.map((item) => `<p class="small">${esc(prettyDate(item.cleaned_at))}${item.cleaned_time ? " " + esc(item.cleaned_time) : ""}${item.notes ? " · " + esc(item.notes) : ""}</p>`).join("") : `<p class="muted">No cleanings logged.</p>`}
     <button class="ghost" type="button" data-action="clean-this">Log cleaning</button>
+    <h2 class="section-title">Round count adjustments</h2>
+    ${gun.round_adjustments.length ? gun.round_adjustments.map((item) => `<button type="button" class="row list-button" data-action="edit-adjust" data-id="${item.id}"><span class="grow"><span class="title"><span class="tnum">${item.rounds > 0 ? "+" : "−"}${num(Math.abs(item.rounds))}</span> rounds</span><span class="small muted">${esc(prettyDate(item.happened_on))}${item.reason ? " · " + esc(item.reason) : ""}</span></span><span class="chev">›</span></button>`).join("") : `<p class="muted">Missed a range day? Use Adjust count. Each change is kept here.</p>`}
     <h2 class="section-title">Location history</h2>
     ${gun.location_history.length ? gun.location_history.map((item) => `<p class="small">${esc(prettyDate(item.moved_at))}: ${esc(item.from_name || "Unassigned")} → ${esc(item.to_name || "Unassigned")}${item.notes ? " · " + esc(item.notes) : ""}</p>`).join("") : `<p class="muted">No moves recorded.</p>`}
     <h2 class="section-title">Ownership</h2>
@@ -736,6 +770,82 @@ async function renderFirearm(id, alive) {
     await api("api/serials/" + button.dataset.id, { method: "DELETE" });
     toast("Removed");
     render();
+  };
+  bindMagActions(gun);
+  bindNoteActions(gun);
+  const adjustSheet = (item) => {
+    openSheet(`
+      <h2>${item ? "Edit adjustment" : "Adjust count"}</h2>
+      <p class="muted">Lifetime now: ${lifetimeLabel(gun)}</p>
+      ${item ? "" : `<div class="seg-row"><button type="button" class="seg active" data-action="adj-mode" data-mode="add">Add rounds</button><button type="button" class="seg" data-action="adj-mode" data-mode="set">Set total to…</button></div>`}
+      <form id="adjust-form">
+        <input type="hidden" name="mode" value="add">
+        <label id="adj-amount-label">Rounds <span class="muted">(negative to remove)</span> <input name="amount" inputmode="numeric" required value="${item ? item.rounds : ""}" placeholder="100"></label>
+        <label>Date <input type="date" name="happened_on" value="${esc(item ? item.happened_on : todayISO())}"></label>
+        <label>Note <input name="reason" maxlength="500" value="${esc(item ? item.reason : "")}" placeholder="Missed range day"></label>
+        <p class="form-error" hidden></p>
+        <button class="primary" type="submit">Save</button>
+        ${item ? `<button class="danger" type="button" data-action="delete-adjust" data-id="${item.id}">Delete adjustment</button>` : ""}
+      </form>
+    `);
+    stashSubmit();
+    actions["adj-mode"] = (button) => {
+      const form = document.getElementById("adjust-form");
+      form.mode.value = button.dataset.mode;
+      document.querySelectorAll("[data-action=adj-mode]").forEach((chip) => chip.classList.toggle("active", chip === button));
+      document.getElementById("adj-amount-label").firstChild.textContent = button.dataset.mode === "set" ? "New lifetime total " : "Rounds ";
+      form.amount.placeholder = button.dataset.mode === "set" ? String(gun.lifetime_rounds) : "100";
+    };
+    const previous = actions.submit;
+    actions.submit = async (form) => {
+      if (form.id !== "adjust-form") return previous && previous(form);
+      const payload = { happened_on: form.happened_on.value, reason: form.reason.value };
+      if (item) payload.rounds = form.amount.value;
+      else if (form.mode.value === "set") payload.set_total = form.amount.value;
+      else payload.rounds = form.amount.value;
+      try {
+        await send(item ? `api/round-adjustments/${item.id}` : `api/firearms/${gun.id}/round-adjustments`, item ? "PATCH" : "POST", payload);
+        closeSheet();
+        toast("Count updated");
+        render();
+      } catch (error) { fail(form, error); }
+    };
+  };
+  actions["adjust-count"] = () => adjustSheet(null);
+  actions["edit-adjust"] = (button) => adjustSheet(gun.round_adjustments.find((item) => String(item.id) === button.dataset.id));
+  actions["delete-adjust"] = async (button) => {
+    if (!confirm("Delete this adjustment?")) return;
+    try {
+      await api(`api/round-adjustments/${button.dataset.id}`, { method: "DELETE" });
+      closeSheet();
+      toast("Deleted");
+      render();
+    } catch (error) { toast(error.message); }
+  };
+  actions["edit-prior"] = () => {
+    openSheet(`
+      <h2>Lifetime rounds</h2>
+      <p class="muted">${num(gun.logged_rounds)} logged in Range Assistant. Add what was fired before you started tracking.</p>
+      <form id="prior-form">
+        <label>Rounds fired before tracking <input name="prior_rounds" inputmode="numeric" value="${gun.prior_rounds || ""}" placeholder="2000"></label>
+        <div class="chips">${[500, 1000, 2000, 5000].map((n) => `<button type="button" class="chip" data-action="fill" data-field="prior_rounds" data-value="${n}">${num(n)}</button>`).join("")}</div>
+        <label>As of <input type="date" name="prior_rounds_as_of" value="${esc(gun.prior_rounds_as_of || todayISO())}"></label>
+        <label class="small"><input type="checkbox" name="exact" style="width:auto"${gun.prior_rounds && !gun.prior_rounds_estimated ? " checked" : ""}> This is an exact count, not an estimate</label>
+        <p class="form-error" hidden></p>
+        <button class="primary" type="submit">Save</button>
+      </form>
+    `);
+    stashSubmit();
+    const previous = actions.submit;
+    actions.submit = async (form) => {
+      if (form.id !== "prior-form") return previous && previous(form);
+      try {
+        await send(`api/firearms/${gun.id}`, "PATCH", { prior_rounds: form.prior_rounds.value || 0, prior_rounds_as_of: form.prior_rounds_as_of.value || null, prior_rounds_estimated: !form.exact.checked });
+        closeSheet();
+        toast("Saved");
+        render();
+      } catch (error) { fail(form, error); }
+    };
   };
   actions["change-status"] = () => {
     openSheet(`
@@ -911,6 +1021,14 @@ async function renderFirearmForm(id, alive) {
       <label>Cleaning interval (rounds)
         <input name="cleaning_interval" inputmode="numeric" placeholder="500" value="${source.cleaning_interval ?? ""}">
       </label>
+      <p class="eyebrow">Before tracking</p>
+      <div class="pair">
+        <label>Rounds fired before tracking (estimate) <input name="prior_rounds" inputmode="numeric" placeholder="0" value="${source.prior_rounds || ""}"></label>
+        <label>As of <input type="date" name="prior_rounds_as_of" value="${esc(source.prior_rounds_as_of || "")}"></label>
+      </div>
+      <label>Rounds since last cleaning (estimate) <span class="muted">(optional, used until you log a cleaning)</span>
+        <input name="prior_since_cleaning" inputmode="numeric" placeholder="Leave blank if unsure" value="${source.prior_since_cleaning ?? ""}">
+      </label>
       <label>Notes <textarea name="notes">${esc(source.notes || "")}</textarea></label>
       <div class="savebar">
         <p class="form-error" hidden></p>
@@ -962,6 +1080,9 @@ async function renderFirearmForm(id, alive) {
       purchased_from: current.purchased_from.value,
       current_value: current.current_value.value === "" ? null : current.current_value.value,
       cleaning_interval: current.cleaning_interval.value === "" ? null : current.cleaning_interval.value,
+      prior_rounds: current.prior_rounds.value || 0,
+      prior_rounds_as_of: current.prior_rounds_as_of.value || null,
+      prior_since_cleaning: current.prior_since_cleaning.value === "" ? null : current.prior_since_cleaning.value,
       notes: current.notes.value,
     };
     if (id && current.moved_at) {
@@ -983,9 +1104,9 @@ async function renderFirearmForm(id, alive) {
 
 async function renderRange(alive) {
   bar({ title: "Range days", tab: "range", action: `<button class="text-btn" type="button" data-href="#/range/new">Log</button>` });
-  const days = await api("api/range-days");
+  const [days, live, ammo] = await Promise.all([api("api/range-days"), api("api/sessions/active"), api("api/ammo")]);
   if (!alive()) return;
-  main.innerHTML = `<button class="row list-button shortcut" type="button" data-href="#/more/ammo"><span class="grow"><span class="title">Ammo inventory</span><span class="small muted">Rounds on hand, low stock, what each range day used</span></span><span class="chev">›</span></button>`
+  main.innerHTML = rangeModeButton(live.session) + (ammo.length ? `<button class="row list-button shortcut" type="button" data-href="#/more/ammo"><span class="grow"><span class="title">Ammo inventory</span><span class="small muted">Rounds on hand, low stock, what each range day used</span></span><span class="chev">›</span></button>` : "")
     + (days.length ? days.map(rangeRow).join("") : `<p class="empty">No range days yet. Use the + button to log one.</p>`);
 }
 
@@ -1000,7 +1121,18 @@ async function renderRangeDetail(id, alive) {
     back: "#/range",
     action: `<button class="text-btn" type="button" data-href="#/range/${id}/edit">Edit</button>`,
   });
+  const done = /[?&]done\b/.test(location.hash);
+  const malfTotal = day.guns.reduce((sum, gun) => sum + (gun.malfunctions || []).length, 0);
   main.innerHTML = `
+    ${done ? `<section class="session-hero done">
+      <p class="eyebrow">Cease fire · range day saved</p>
+      <p class="hero-line">${num(day.total_rounds)} rounds · ${day.guns.length} gun${day.guns.length === 1 ? "" : "s"}${malfTotal ? ` · ${malfTotal} malfunction${malfTotal === 1 ? "" : "s"}` : " · zero malfunctions 💪"}</p>
+      <p class="small">Ammo used is off the inventory. Add target photos and notes below.</p>
+    </section>
+    <form id="day-notes" class="card">
+      <label>Notes <textarea name="notes" placeholder="How did it go?">${esc(day.notes || "")}</textarea></label>
+      <button class="primary" type="submit">Save notes</button>
+    </form>` : ""}
     <section class="card">
       <p class="title">${esc(day.location || "Location not set")}</p>
       <p class="muted">${esc(day.weather || "Weather not set")} · <span id="day-total">${num(day.total_rounds)} rounds</span></p>
@@ -1012,10 +1144,17 @@ async function renderRangeDetail(id, alive) {
     <div class="photo-grid">
       ${day.photos.map((photo) => `<button type="button" data-action="zoom" data-url="${esc(u(photo.url))}"><img alt="${esc(photo.caption || "Target")}" src="${esc(u(photo.thumb_url))}"></button>`).join("")}
     </div>
-    <button class="ghost" type="button" data-action="add-target">Add target photo</button>
+    <button class="${done ? "primary" : "ghost"}" type="button" data-action="add-target">Add target photo</button>
+    ${done ? `<button class="ghost" type="button" data-href="#/">Done</button>` : ""}
     <button class="danger" type="button" data-action="delete-day">Delete range day</button>
   `;
   paintDetailGuns();
+  actions.submit = async (form) => {
+    try {
+      await send("api/range-days/" + id, "PATCH", { notes: form.notes.value });
+      toast("Notes saved");
+    } catch (error) { toast(error.message); }
+  };
   actions["add-target"] = () => {
     openSheet(`<h2>Target photo</h2>${photoButtons("target")}`);
     bindFileInputs("target", async (file) => {
@@ -1042,6 +1181,7 @@ function paintDetailGuns() {
       <p class="title">${esc(gun.make)} ${esc(gun.model)}</p>
       <p class="small mono">${esc(gun.serial || "")}</p>
       ${gun.ammo_label ? `<p class="small"><span class="badge info">Ammo</span> ${esc(gun.ammo_label)}</p>` : ""}
+      ${(gun.malfunctions || []).length ? `<p class="small"><span class="badge">${gun.malfunctions.length} malfunction${gun.malfunctions.length === 1 ? "" : "s"}</span> ${gun.malfunctions.map((m) => esc(MALF_ICONS[m.type] || m.type) + (m.notes ? ` (${esc(m.notes)})` : "")).join(", ")}</p>` : ""}
       <div class="stepper">
         <button type="button" data-step="-1" data-index="${index}" aria-label="Fewer rounds">−</button>
         <input data-rounds="${index}" inputmode="numeric" value="${gun.rounds}" aria-label="Rounds">
@@ -1207,12 +1347,14 @@ function paintFormGuns() {
 
 async function renderMore(alive) {
   bar({ title: "More", tab: "more" });
-  const health = await api("api/health");
+  const [health, home] = await Promise.all([api("api/health"), api("api/dashboard")]);
   if (!alive()) return;
   main.innerHTML = `
+    <section class="card kv"><span>Collection value</span><b>${money(home.total_value)}</b><span>Owned firearms</span><b>${num(home.firearm_count)}</b></section>
     <p class="muted">Serials, photos, and documents stay in this add-on's data folder. Version ${esc(health.version)}.</p>
     <button class="primary" type="button" id="quick-export">Download full backup</button>
     <button class="row list-button" type="button" data-href="#/more/ammo"><span class="grow"><span class="title">Ammo</span><span class="small muted">Inventory, low-stock alerts, range-day usage</span></span></button>
+    <button class="row list-button" type="button" data-action="default-quick"><span class="grow"><span class="title">Range Mode quick buttons</span><span class="small muted">Default +1 / +5 / +10 / −1 buttons for every gun</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/accessories"><span class="grow"><span class="title">Accessories</span><span class="small muted">Optics, lights, magazines, moved between guns</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/locations"><span class="grow"><span class="title">Locations</span><span class="small muted">Safes, vehicles, loaned out</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/licenses"><span class="grow"><span class="title">Licenses & documents</span><span class="small muted">Carry licenses, stamps, expiration</span></span></button>
@@ -1222,6 +1364,10 @@ async function renderMore(alive) {
       <p>Home Assistant backups include everything under <span class="mono">/data</span>. The in-app zip is the copy you can keep somewhere else: the database plus every photo.</p>
     </section>
   `;
+  actions["default-quick"] = async () => {
+    const { buttons } = await api("api/settings/quick-buttons");
+    quickButtonsSheet("api/settings/quick-buttons", buttons, true);
+  };
   document.getElementById("quick-export").onclick = async (event) => {
     const button = event.currentTarget;
     button.disabled = true;
@@ -1262,6 +1408,7 @@ async function renderAmmoDetail(id, alive) {
       <p class="eyebrow">On hand</p>
       <p class="rounds-value ${line.low_stock ? "warn-text" : ""}">${num(line.on_hand)}</p>
       ${line.low_stock_threshold != null ? meter(Math.min(line.on_hand, line.low_stock_threshold * 2), line.low_stock_threshold * 2) : ""}
+      ${line.count_may_be_off ? `<p class="small muted">Count may be off: more rounds were logged than were added. Record a count to fix it.</p>` : ""}
       <p class="muted">${line.low_stock_threshold != null ? `Low-stock alert at ${num(line.low_stock_threshold)}` : "No low-stock alert set"} · ${num(line.rounds_used)} used at the range</p>
       ${line.low_stock ? `<span class="badge">Low stock</span>` : ""}
     </section>
@@ -1596,48 +1743,94 @@ async function renderPhotoCleanup(alive) {
   };
 }
 
-async function renderLocations(alive) {
-  bar({ title: "Locations", tab: "more", back: "#/more" });
-  const locations = await api("api/locations");
-  if (!alive()) return;
-  main.innerHTML = `
-    <form id="editor">
-      <label>New location <input name="name" maxlength="100" placeholder="Main safe" required></label>
-      <button class="primary" type="submit">Add location</button>
+const LOCATION_KINDS = [
+  ["safe", "Safe", "🔒"],
+  ["cabinet", "Cabinet / closet", "🚪"],
+  ["vehicle", "Vehicle", "🚙"],
+  ["bag", "Bag", "🎒"],
+  ["holster", "Holster / on-body", "🤠"],
+  ["other", "Other", "📍"],
+];
+function kindIcon(kind) {
+  const found = LOCATION_KINDS.find(([key]) => key === kind);
+  return found ? found[2] : "📍";
+}
+function kindLabel(kind) {
+  const found = LOCATION_KINDS.find(([key]) => key === kind);
+  return found ? found[1] : "Other";
+}
+function locationSheet(loc, locations) {
+  const kind = loc ? loc.kind : "safe";
+  const parents = locations.filter((item) => !loc || item.id !== loc.id);
+  openSheet(`
+    <h2>${loc ? "Edit location" : "Add location"}</h2>
+    <form id="loc-form">
+      <label>Name <input name="name" maxlength="100" required value="${esc(loc ? loc.name : "")}" placeholder="Range bag"></label>
+      <input type="hidden" name="kind" value="${esc(kind)}">
+      <p class="eyebrow">Kind</p>
+      <div class="kind-grid">${LOCATION_KINDS.map(([key, label, icon]) => `<button type="button" class="kind-btn${key === kind ? " active" : ""}" data-action="pick-kind" data-value="${key}"><span class="kind-icon">${icon}</span>${esc(label)}</button>`).join("")}</div>
+      <label>Inside <span class="muted">(optional, e.g. a bag in the truck)</span>
+        <select name="parent_location_id">
+          <option value="">Not inside anything</option>
+          ${parents.map((item) => `<option value="${item.id}"${loc && loc.parent_location_id === item.id ? " selected" : ""}>${kindIcon(item.kind)} ${esc(item.name)}</option>`).join("")}
+        </select>
+      </label>
       <p class="form-error" hidden></p>
+      <button class="primary" type="submit">Save location</button>
     </form>
-    ${locations.map((loc) => `
-      <div class="card">
-        <p class="title">${esc(loc.name)}</p>
-        <p class="muted small">${num(loc.gun_count)} ${loc.gun_count === 1 ? "firearm" : "firearms"}</p>
-        <button class="ghost" type="button" data-action="rename-loc" data-id="${loc.id}" data-name="${esc(loc.name)}">Rename</button>
-        <button class="danger" type="button" data-action="delete-loc" data-id="${loc.id}">Delete</button>
-      </div>
-    `).join("") || `<p class="empty">No locations yet. Add the places you keep firearms.</p>`}
-  `;
+  `);
+  stashSubmit();
+  actions["pick-kind"] = (button) => {
+    const form = document.getElementById("loc-form");
+    form.kind.value = button.dataset.value;
+    form.querySelectorAll(".kind-btn").forEach((chip) => chip.classList.toggle("active", chip === button));
+  };
   actions.submit = async (form) => {
     try {
-      await send("api/locations", "POST", { name: form.elements.name.value });
-      toast("Location added");
-      render();
-    } catch (error) { fail(form, error); }
-  };
-  actions["rename-loc"] = (button) => {
-    openSheet(`<h2>Rename</h2><form id="rename-form"><label>Name <input name="name" value="${esc(button.dataset.name)}" required></label><button class="primary" type="button" data-action="rename-save" data-id="${button.dataset.id}">Save</button></form>`);
-  };
-  actions["rename-save"] = async (button) => {
-    const name = document.querySelector("#rename-form [name=name]").value;
-    try {
-      await send("api/locations/" + button.dataset.id, "PATCH", { name });
+      await send(loc ? "api/locations/" + loc.id : "api/locations", loc ? "PATCH" : "POST", {
+        name: form.elements.name.value,
+        kind: form.kind.value,
+        parent_location_id: form.parent_location_id.value ? Number(form.parent_location_id.value) : null,
+      });
       closeSheet();
       toast("Saved");
       render();
-    } catch (error) { toast(error.message); }
+    } catch (error) { fail(form, error); }
+  };
+}
+
+async function renderLocations(alive) {
+  bar({ title: "Locations", tab: "more", back: "#/more", action: `<button class="text-btn" type="button" data-action="add-loc">Add</button>` });
+  const locations = await api("api/locations");
+  if (!alive()) return;
+  const groups = LOCATION_KINDS.map(([key, label, icon]) => [key, label, icon, locations.filter((loc) => (loc.kind || "other") === key)]).filter((group) => group[3].length);
+  main.innerHTML = `
+    ${locations.length ? groups.map(([key, label, icon, items]) => `
+      <h2 class="section-title">${icon} ${esc(label)}</h2>
+      ${items.map((loc) => `
+        <button class="row list-button" type="button" data-action="edit-loc" data-id="${loc.id}">
+          <div class="ph thumb-sm kind-ph">${kindIcon(loc.kind)}</div>
+          <span class="grow">
+            <span class="title">${esc(loc.name)}</span>
+            <span class="small muted">${num(loc.gun_count)} ${loc.gun_count === 1 ? "firearm" : "firearms"}${loc.ammo_count ? ` · ${num(loc.ammo_count)} ammo` : ""}${loc.parent_name ? ` · inside ${esc(loc.parent_name)}` : ""}</span>
+          </span>
+          <span class="chev">›</span>
+        </button>`).join("")}
+    `).join("") : `<p class="empty">No locations yet. Add safes, vehicles, and bags.</p>`}
+    <button class="primary" type="button" data-action="add-loc">Add location</button>
+  `;
+  actions["add-loc"] = () => locationSheet(null, locations);
+  actions["edit-loc"] = (button) => {
+    const loc = locations.find((item) => String(item.id) === button.dataset.id);
+    locationSheet(loc, locations);
+    const form = document.getElementById("loc-form");
+    form.insertAdjacentHTML("beforeend", `<button class="danger" type="button" data-action="delete-loc" data-id="${loc.id}">Delete location</button>`);
   };
   actions["delete-loc"] = async (button) => {
     if (!confirm("Delete this location? It has to be empty.")) return;
     try {
       await api("api/locations/" + button.dataset.id, { method: "DELETE" });
+      closeSheet();
       toast("Deleted");
       render();
     } catch (error) { toast(error.message); }
@@ -1821,6 +2014,611 @@ async function renderBackup(alive) {
       fail(form, error);
       button.disabled = false;
     }
+  };
+}
+
+/* ---------- Range Mode ---------- */
+const REDUCED_MOTION = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const SESSION_MILESTONES = [100, 250, 500, 1000];
+const MALF_ICONS = { ftf: "FTF", fte: "FTE", double_feed: "DBL", light_strike: "LS", other: "?" };
+
+const SVG_DEFS = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="steel" x1="0" x2="1"><stop offset="0" stop-color="#2b313a"/><stop offset="0.45" stop-color="#4a5361"/><stop offset="0.55" stop-color="#3d4551"/><stop offset="1" stop-color="#20252c"/></linearGradient>
+  <linearGradient id="brass" x1="0" x2="1"><stop offset="0" stop-color="#9c7424"/><stop offset="0.35" stop-color="#e6c56c"/><stop offset="0.6" stop-color="#c9a046"/><stop offset="1" stop-color="#8a6420"/></linearGradient>
+  <linearGradient id="copper" x1="0" x2="1"><stop offset="0" stop-color="#7a3e1d"/><stop offset="0.4" stop-color="#d0875a"/><stop offset="0.65" stop-color="#b06a3d"/><stop offset="1" stop-color="#6b3418"/></linearGradient>
+</defs></svg>`;
+function ensureSvgDefs() {
+  if (!document.getElementById("ra-svg-defs")) {
+    const holder = document.createElement("div");
+    holder.id = "ra-svg-defs";
+    holder.innerHTML = SVG_DEFS;
+    document.body.appendChild(holder);
+  }
+}
+
+function magSvg(capacity) {
+  // Single-stack under 9 rounds, double-stack above; body grows with capacity,
+  // rifle mags (20+) get a forward curve. Feed lips, top round, witness holes,
+  // baseplate, and an engraved capacity plate.
+  const cap = Math.max(1, Number(capacity) || 1);
+  const double = cap >= 9;
+  const rifle = cap >= 20;
+  const w = double ? 26 : 18;
+  const h = Math.round(44 + Math.min(cap, 40) * 1.25);
+  const x0 = 23 - w / 2;
+  const x1 = x0 + w;
+  const sweep = rifle ? Math.min(10, (cap - 18) * 0.5) : 0;
+  const body = rifle
+    ? `M ${x0} 12 L ${x1} 12 L ${x1 + 1} ${h * 0.45} Q ${x1 + sweep * 0.6} ${h * 0.8} ${x1 + sweep} ${h} L ${x0 + sweep} ${h} Q ${x0 + sweep * 0.5} ${h * 0.8} ${x0 - 1} ${h * 0.45} Z`
+    : `M ${x0 + 1} 12 L ${x1 - 1} 12 L ${x1} ${h} L ${x0} ${h} Z`;
+  const holeCount = Math.min(4, Math.max(2, Math.round(cap / 6)));
+  const holes = Array.from({ length: holeCount }, (_, i) => {
+    const cy = 22 + ((h - 30) / holeCount) * (i + 0.5);
+    const off = rifle ? sweep * Math.pow(cy / h, 2) : 0;
+    return `<circle cx="${x1 - 3.5 + off}" cy="${cy.toFixed(1)}" r="1.5" class="m-hole"/>`;
+  }).join("");
+  const plateY = Math.round(h * 0.42);
+  const plateOff = rifle ? sweep * Math.pow(plateY / h, 2) * 0.6 : 0;
+  const label = String(cap);
+  const fs = label.length > 2 ? 8.5 : 11;
+  return `<svg class="mag-svg" viewBox="0 0 ${46 + sweep} ${h + 10}" width="${Math.round((46 + sweep) * 1.45)}" height="${Math.round((h + 10) * 1.45)}" aria-hidden="true">
+    <ellipse cx="23" cy="8" rx="${double ? 5 : 4.5}" ry="3.2" fill="url(#brass)"/>
+    <path d="M ${23 - (double ? 5 : 4.5)} 8 L ${23 - (double ? 5 : 4.5)} 12 L ${23 + (double ? 5 : 4.5)} 12 L ${23 + (double ? 5 : 4.5)} 8 Z" fill="url(#copper)" opacity="0.9"/>
+    <path d="${body}" class="m-body"/>
+    <path d="M ${x0 - 0.5} 14 L ${x0 + 3} 10 L ${x0 + 6} 10 L ${x0 + 5} 14 Z M ${x1 + 0.5} 14 L ${x1 - 3} 10 L ${x1 - 6} 10 L ${x1 - 5} 14 Z" class="m-lip"/>
+    <path d="M ${x0 + 1.2} 13 L ${x0 + 1.2} ${h * 0.95}" class="m-edge"/>
+    ${holes}
+    <rect x="${x0 + 2.5 + plateOff}" y="${plateY - 8}" width="${w - 8}" height="16" rx="1.5" class="m-plate"/>
+    <text x="${x0 + 2.5 + plateOff + (w - 8) / 2}" y="${plateY + 4}" text-anchor="middle" class="m-num" font-size="${fs}">${label}</text>
+    <rect x="${x0 - 2 + sweep}" y="${h - 1}" width="${w + 4}" height="7" rx="1.5" class="m-base"/>
+  </svg>`;
+}
+
+function roundSvg(value) {
+  // Proportioned cartridge: copper FMJ ogive, brass case with shading,
+  // extractor groove and rim. The number sits under the icon, not on it.
+  const neg = value < 0;
+  return `<svg class="cart${neg ? " neg" : ""}" viewBox="0 0 20 62" width="20" height="62" aria-hidden="true">
+    <path d="M 4 24 C 4 12 7.5 4 10 2 C 12.5 4 16 12 16 24 Z" class="c-bullet"/>
+    <rect x="3.5" y="23.5" width="13" height="30" rx="0.8" class="c-case"/>
+    <path d="M 3.5 24.5 L 16.5 24.5" class="c-line"/>
+    <rect x="4.5" y="53.5" width="11" height="2.6" class="c-groove"/>
+    <rect x="3" y="56" width="14" height="4.5" rx="0.6" class="c-rim"/>
+  </svg>`;
+}
+
+const JAM_SVG = `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3.6 17.4a1.6 1.6 0 0 0 2.3 2.3l5.7-5.7a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.1-.4-.4-2.1z"/>
+</svg>`;
+
+function buzz(ms = 12) {
+  try { if (navigator.vibrate) navigator.vibrate(ms); } catch (err) { /* not supported */ }
+}
+
+function floatFx(button, text, negative) {
+  if (REDUCED_MOTION || !button) return;
+  const rect = button.getBoundingClientRect();
+  const tag = document.createElement("div");
+  tag.className = "fx-float" + (negative ? " neg" : "");
+  tag.textContent = text;
+  tag.style.left = `${rect.left + rect.width / 2}px`;
+  tag.style.top = `${rect.top}px`;
+  document.body.appendChild(tag);
+  setTimeout(() => tag.remove(), 900);
+  if (negative) return;
+  const brass = document.createElement("div");
+  brass.className = "fx-brass";
+  brass.style.left = `${rect.left + rect.width / 2}px`;
+  brass.style.top = `${rect.top + rect.height / 3}px`;
+  brass.style.setProperty("--dx", `${(Math.random() > 0.5 ? 1 : -1) * (40 + Math.random() * 40)}px`);
+  document.body.appendChild(brass);
+  setTimeout(() => brass.remove(), 1000);
+}
+
+function rollCounter(el, value) {
+  if (!el) return;
+  const text = num(value);
+  if (el.dataset.value === String(value)) return;
+  const up = Number(value) >= Number(el.dataset.value || 0);
+  el.dataset.value = String(value);
+  if (REDUCED_MOTION) { el.textContent = text; return; }
+  el.innerHTML = `<span class="odo ${up ? "up" : "down"}">${text}</span>`;
+}
+
+function elapsedLabel(startedAt) {
+  const started = new Date(startedAt.replace(" ", "T"));
+  const minutes = Math.max(0, Math.round((Date.now() - started.getTime()) / 60000));
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+async function renderSessionStart(alive) {
+  bar({ title: "Range Mode", tab: "range", back: "#/range" });
+  const [active, guns, ammo, places, locations] = await Promise.all([api("api/sessions/active"), api("api/firearms"), api("api/ammo"), suggest("range_location"), api("api/locations")]);
+  if (!alive()) return;
+  if (active.session) { location.hash = "#/session"; return; }
+  pageData.pick = pageData.pick || { chosen: {}, location: places[0] || "" };
+  const pick = pageData.pick;
+  const ammoFor = (gun) => ammo.filter((line) => line.caliber && gun.caliber && line.caliber.trim().toLowerCase() === gun.caliber.trim().toLowerCase());
+  const paint = () => {
+    const count = Object.keys(pick.chosen).length;
+    main.innerHTML = `
+      <section class="session-hero cold">
+        <p class="eyebrow"><span class="cold-tag">COLD</span></p>
+        <p class="hero-line">${count ? `${count} gun${count === 1 ? "" : "s"} on the line` : "Cold range. Pick your guns."}</p>
+      </section>
+      <label>Range <input id="session-place" maxlength="200" value="${esc(pick.location)}" placeholder="Where are you shooting?"></label>
+      <div class="chips">${places.slice(0, 6).map((place) => `<button type="button" class="chip${place === pick.location ? " active" : ""}" data-action="session-place" data-value="${esc(place)}">${esc(place)}</button>`).join("")}</div>
+      <h2 class="section-title">Guns you brought</h2>
+      ${(() => {
+        const bags = locations.filter((loc) => loc.kind === "bag" && guns.some((gun) => gun.location_id === loc.id));
+        return bags.length ? `<div class="chips bag-chips">${bags.map((bag) => `<button type="button" class="chip bag-chip" data-action="session-bag" data-id="${bag.id}">${kindIcon("bag")} ${esc(bag.name)} (${guns.filter((gun) => gun.location_id === bag.id).length})</button>`).join("")}</div>` : "";
+      })()}
+      ${guns.length ? guns.map((gun) => {
+        const on = pick.chosen[gun.id] !== undefined;
+        const lots = ammoFor(gun);
+        return `<div class="pick-card${on ? " on" : ""}">
+          <button type="button" class="pick-toggle" data-action="session-toggle" data-id="${gun.id}" aria-pressed="${on}">
+            <span class="pick-check">${on ? "✓" : ""}</span>
+            <span class="grow"><span class="title">${esc(gun.make)} ${esc(gun.model)}</span><span class="small muted">${esc(gun.caliber || "Caliber not set")}</span></span>
+          </button>
+          ${on && ammo.length ? `<label class="small">Ammo lot <span class="muted">(optional)</span>
+            <select data-session-ammo="${gun.id}">
+              <option value="">Skip · not tracking</option>
+              ${lots.map((line) => `<option value="${line.id}"${String(pick.chosen[gun.id] || "") === String(line.id) ? " selected" : ""}>${esc(line.label)} · ${num(line.on_hand)} on hand</option>`).join("")}
+            </select>
+            ${lots.length ? "" : `<span class="small muted">No ${esc(gun.caliber || "matching")} ammo in inventory.</span>`}
+          </label>` : ""}
+        </div>`;
+      }).join("") : `<p class="empty">Add a firearm first.</p>`}
+      <div class="savebar"><p class="form-error" hidden></p><button class="primary hot-btn" type="button" data-action="session-go"${count ? "" : " disabled"}>Hot range! 🔥</button></div>
+    `;
+    markSave();
+    document.getElementById("session-place").addEventListener("input", (event) => { pick.location = event.target.value; });
+    main.querySelectorAll("[data-session-ammo]").forEach((select) => select.addEventListener("change", () => {
+      pick.chosen[select.dataset.sessionAmmo] = select.value ? Number(select.value) : null;
+    }));
+  };
+  actions["session-place"] = (button) => { pick.location = button.dataset.value; paint(); };
+  actions["session-bag"] = (button) => {
+    guns.filter((gun) => String(gun.location_id) === button.dataset.id).forEach((gun) => {
+      if (pick.chosen[gun.id] === undefined) {
+        const lots = ammoFor(gun);
+        pick.chosen[gun.id] = lots.length === 1 ? lots[0].id : null;
+      }
+    });
+    buzz(15);
+    paint();
+  };
+  actions["session-toggle"] = (button) => {
+    const id = button.dataset.id;
+    if (pick.chosen[id] !== undefined) delete pick.chosen[id];
+    else {
+      const gun = guns.find((item) => String(item.id) === id);
+      const lots = gun ? ammoFor(gun) : [];
+      pick.chosen[id] = lots.length === 1 ? lots[0].id : null;
+    }
+    buzz(8);
+    paint();
+  };
+  actions["session-go"] = async (button) => {
+    button.disabled = true;
+    try {
+      await send("api/sessions", "POST", {
+        location: pick.location,
+        guns: guns.filter((gun) => pick.chosen[gun.id] !== undefined).map((gun) => ({ firearm_id: gun.id, ammo_id: pick.chosen[gun.id] })),
+      });
+      pageData.pick = null;
+      buzz(30);
+      location.hash = "#/session";
+    } catch (error) {
+      toast(error.message);
+      button.disabled = false;
+    }
+  };
+  paint();
+}
+
+let tapQueue = Promise.resolve();
+function queueTap(work) {
+  tapQueue = tapQueue.then(work, work);
+  return tapQueue;
+}
+
+async function renderSession(alive) {
+  const { session } = await api("api/sessions/active");
+  if (!alive()) return;
+  if (!session) { location.hash = "#/session/start"; return; }
+  pageData.session = session;
+  bar({ title: "Range Mode", tab: "range", back: "#/", action: `<button class="text-btn" type="button" data-action="session-menu">More</button>` });
+  main.innerHTML = `
+    <section class="session-hero hot">
+      <div><p class="eyebrow"><span class="hot-tag">HOT</span><span id="session-elapsed" class="tnum">${esc(elapsedLabel(session.started_at))}</span></p>
+      <p class="hero-line">${esc(session.location || "Range session")}</p></div>
+      <div class="hero-total"><b id="session-total" data-value="${session.total_rounds}">${num(session.total_rounds)}</b><span>rounds</span></div>
+    </section>
+    <div id="session-guns"></div>
+    <button class="ghost" type="button" data-action="session-add-gun">Add a gun</button>
+    <div class="savebar session-bar">
+      <button class="undo-btn" type="button" data-action="session-undo" id="undo-btn">↶ Undo</button>
+      <button class="cease-btn" type="button" data-action="session-end">Cease fire</button>
+    </div>
+  `;
+  markSave();
+  paintSession(session, null);
+  const timer = setInterval(() => {
+    const el = document.getElementById("session-elapsed");
+    if (!el || !alive()) { clearInterval(timer); return; }
+    el.textContent = elapsedLabel(pageData.session.started_at);
+  }, 30000);
+
+  const apply = (next, before) => {
+    const prev = pageData.session;
+    pageData.session = next;
+    paintSession(next, prev);
+    celebrate(before, next);
+  };
+  const tap = (button, payload, label) => {
+    const gunId = Number(button.dataset.gun);
+    const gun = pageData.session.guns.find((item) => item.firearm_id === gunId);
+    if (payload.delta && gun && gun.rounds + payload.delta < 0) { toast("Already at zero"); return; }
+    buzz(payload.delta < 0 ? 25 : 12);
+    floatFx(button, label, payload.delta < 0);
+    // Show the new count right away; the server reply is the source of truth.
+    if (payload.delta && gun) {
+      const counter = document.querySelector(`[data-counter="${gunId}"]`);
+      rollCounter(counter, gun.rounds + payload.delta);
+      gun.rounds += payload.delta;
+      rollCounter(document.getElementById("session-total"), pageData.session.total_rounds + payload.delta);
+      pageData.session.total_rounds += payload.delta;
+    }
+    const before = JSON.parse(JSON.stringify(pageData.session));
+    if (payload.delta && gun) { before.total_rounds -= payload.delta; before.guns.find((item) => item.firearm_id === gunId).rounds -= payload.delta; }
+    queueTap(async () => {
+      try {
+        const next = await send(`api/sessions/${session.id}/taps`, "POST", { firearm_id: gunId, ...payload });
+        if (alive()) apply(next, before);
+      } catch (error) {
+        toast(error.message);
+        if (alive()) render();
+      }
+    });
+  };
+  actions["mag"] = (button) => tap(button, { delta: Number(button.dataset.n) }, `+${button.dataset.n}`);
+  actions["quick"] = (button) => {
+    const n = Number(button.dataset.n);
+    tap(button, { delta: n }, `${n > 0 ? "+" : "−"}${Math.abs(n)}`);
+  };
+  actions["malf"] = (button) => {
+    const gunId = Number(button.dataset.gun);
+    const gun = pageData.session.guns.find((item) => item.firearm_id === gunId);
+    openSheet(`
+      <h2>Malfunction · ${esc(gun ? gun.label : "")}</h2>
+      <form id="malf-form">
+        <label>Note <span class="muted">(optional)</span> <input name="notes" maxlength="500" placeholder="Mag 3, cold weather, new ammo…"></label>
+        <div class="malf-grid">
+          ${Object.entries(session.malfunction_types).map(([key, label]) => `<button type="button" class="malf-type" data-action="malf-pick" data-type="${key}" data-gun="${gunId}"><b>${MALF_ICONS[key]}</b><span>${esc(label)}</span></button>`).join("")}
+        </div>
+      </form>
+    `);
+  };
+  actions["malf-pick"] = (button) => {
+    const form = document.getElementById("malf-form");
+    const notes = form ? form.notes.value : "";
+    closeSheet();
+    const host = document.querySelector(`[data-action="malf"][data-gun="${button.dataset.gun}"]`);
+    tap(host || button, { kind: "malfunction", type: button.dataset.type, notes }, MALF_ICONS[button.dataset.type]);
+    toast("Malfunction logged");
+  };
+  actions["session-undo"] = () => {
+    if (!pageData.session.last_tap) { toast("Nothing to undo"); return; }
+    buzz(20);
+    queueTap(async () => {
+      try {
+        const next = await send(`api/sessions/${session.id}/undo`, "POST", {});
+        if (alive()) { pageData.session = next; paintSession(next, null); toast("Undone"); }
+      } catch (error) { toast(error.message); }
+    });
+  };
+  actions["session-ammo"] = (button) => {
+    const gunId = Number(button.dataset.gun);
+    const gun = pageData.session.guns.find((item) => item.firearm_id === gunId);
+    api("api/ammo").then((lines) => {
+      const lots = lines.filter((line) => line.caliber && gun.caliber && line.caliber.trim().toLowerCase() === gun.caliber.trim().toLowerCase());
+      openSheet(`<h2>Ammo for ${esc(gun.label)}</h2>
+        <button class="sheet-action" type="button" data-action="session-ammo-pick" data-gun="${gunId}" data-id="">Skip · not tracking</button>
+        ${lots.map((line) => `<button class="sheet-action${line.id === gun.ammo_id ? " active" : ""}" type="button" data-action="session-ammo-pick" data-gun="${gunId}" data-id="${line.id}">${esc(line.label)}<br><span class="small muted">${num(line.on_hand)} on hand</span></button>`).join("") || `<p class="muted">No ${esc(gun.caliber || "")} ammo in inventory.</p>`}
+        <p class="small muted">Optional. Switching applies to every round on this gun this session.</p>`);
+    });
+  };
+  actions["session-ammo-pick"] = (button) => {
+    closeSheet();
+    queueTap(async () => {
+      try {
+        const next = await send(`api/sessions/${session.id}/guns/${button.dataset.gun}`, "PATCH", { ammo_id: button.dataset.id ? Number(button.dataset.id) : null });
+        if (alive()) { pageData.session = next; paintSession(next, null); }
+      } catch (error) { toast(error.message); }
+    });
+  };
+  actions["session-add-gun"] = async () => {
+    const guns = await api("api/firearms");
+    const taken = new Set(pageData.session.guns.map((gun) => gun.firearm_id));
+    const choices = guns.filter((gun) => !taken.has(gun.id));
+    if (!choices.length) { toast("Every gun is already on the line"); return; }
+    openSheet(`<h2>Add a gun</h2>${choices.map((gun) => `<button class="sheet-action" type="button" data-action="session-add-pick" data-id="${gun.id}">${esc(gun.make)} ${esc(gun.model)}<br><span class="small muted">${esc(gun.caliber || "")}</span></button>`).join("")}`);
+  };
+  actions["session-add-pick"] = (button) => {
+    closeSheet();
+    queueTap(async () => {
+      try {
+        const next = await send(`api/sessions/${session.id}/guns`, "POST", { firearm_id: Number(button.dataset.id) });
+        if (alive()) { pageData.session = next; paintSession(next, null); }
+      } catch (error) { toast(error.message); }
+    });
+  };
+  actions["session-note"] = (button) => {
+    const gunId = Number(button.dataset.gun);
+    const gun = pageData.session.guns.find((item) => item.firearm_id === gunId);
+    noteSheet(gunId, null, `Note · ${gun ? gun.label : ""}`, () => toast("Note saved to the gun"));
+  };
+  actions["session-menu"] = () => {
+    openSheet(`<h2>Session</h2>
+      <button class="sheet-action" type="button" data-action="session-add-gun">Add a gun</button>
+      <button class="sheet-action danger-text" type="button" data-action="session-discard">Discard session (nothing is saved)</button>`);
+  };
+  actions["session-discard"] = async () => {
+    if (!confirm("Discard this session? Its taps are deleted and no range day is saved.")) return;
+    await tapQueue;
+    await api(`api/sessions/${session.id}`, { method: "DELETE" });
+    closeSheet();
+    toast("Session discarded");
+    location.hash = "#/";
+  };
+  actions["session-end"] = async (button) => {
+    await tapQueue;
+    const current = pageData.session;
+    if (!current.total_rounds && !current.total_malfunctions) {
+      toast("No rounds yet. Log some, or discard the session from More.");
+      return;
+    }
+    if (!confirm(`Cease fire? Save ${num(current.total_rounds)} rounds as today's range day?`)) return;
+    button.disabled = true;
+    try {
+      const day = await send(`api/sessions/${session.id}/end`, "POST", {});
+      buzz(40);
+      location.hash = `#/range/${day.id}?done`;
+    } catch (error) {
+      toast(error.message);
+      button.disabled = false;
+    }
+  };
+}
+
+function ammoLeft(gun) {
+  return gun.ammo_count_off ? "0 left · count may be off" : `${num(gun.ammo_on_hand)} left`;
+}
+function paintSession(session, prev) {
+  const host = document.getElementById("session-guns");
+  if (!host) return;
+  const undo = document.getElementById("undo-btn");
+  if (undo) {
+    const last = session.last_tap;
+    undo.disabled = !last;
+    undo.innerHTML = last
+      ? `↶ Undo <small>${last.kind === "malfunction" ? "malfunction" : (last.delta > 0 ? "+" : "−") + Math.abs(last.delta)} · ${esc(last.label)}</small>`
+      : "↶ Undo";
+  }
+  rollCounter(document.getElementById("session-total"), session.total_rounds);
+  const sameShape = prev && prev.guns.length === session.guns.length && prev.guns.every((gun, index) => gun.firearm_id === session.guns[index].firearm_id && gun.ammo_id === session.guns[index].ammo_id && gun.magazines.length === session.guns[index].magazines.length);
+  if (sameShape && host.children.length) {
+    session.guns.forEach((gun) => {
+      rollCounter(document.querySelector(`[data-counter="${gun.firearm_id}"]`), gun.rounds);
+      const malf = document.querySelector(`[data-malf-count="${gun.firearm_id}"]`);
+      if (malf) {
+        malf.textContent = String(gun.malfunction_count);
+        const host = malf.closest(".malf-btn");
+        if (host) host.classList.toggle("has", gun.malfunction_count > 0);
+      }
+      const left = document.querySelector(`[data-ammo-left="${gun.firearm_id}"]`);
+      if (left && gun.ammo_on_hand != null) left.textContent = ammoLeft(gun);
+    });
+    return;
+  }
+  host.innerHTML = session.guns.map((gun) => `
+    <section class="gun-live">
+      <header class="gun-live-head">
+        <div class="grow">
+          <p class="title">${esc(gun.label)} <button type="button" class="note-mini" data-action="session-note" data-gun="${gun.firearm_id}" aria-label="Add a note to ${esc(gun.label)}">✎ note</button></p>
+          <button type="button" class="ammo-line" data-action="session-ammo" data-gun="${gun.firearm_id}">${gun.ammo_id ? `${esc(gun.ammo_label)} · <span data-ammo-left="${gun.firearm_id}">${ammoLeft(gun)}</span>` : `${esc(gun.caliber || "")}${gun.caliber ? " · " : ""}ammo not tracked`}</button>
+        </div>
+        <div class="live-count"><b data-counter="${gun.firearm_id}" data-value="${gun.rounds}">${num(gun.rounds)}</b><span>rounds</span></div>
+      </header>
+      ${gun.magazines.length ? `<div class="mag-row">${gun.magazines.map((mag) => `<button type="button" class="mag-btn" data-action="mag" data-gun="${gun.firearm_id}" data-n="${mag.capacity}" aria-label="Add a full ${mag.capacity}-round magazine">${magSvg(mag.capacity)}<span class="mag-cap">+${mag.capacity}${mag.label ? `<small>${esc(mag.label)}</small>` : ""}</span></button>`).join("")}</div>`
+        : `<p class="small muted">Add magazines on the gun's page to get one-tap mag buttons.</p>`}
+      <div class="quick-row">
+        ${gun.quick_buttons.map((n) => `<button type="button" class="quick-btn${n < 0 ? " neg" : ""}" data-action="quick" data-gun="${gun.firearm_id}" data-n="${n}" aria-label="${n > 0 ? "Add" : "Remove"} ${Math.abs(n)} round${Math.abs(n) === 1 ? "" : "s"}">${roundSvg(n)}<span class="q-num">${n > 0 ? "+" : "−"}${Math.abs(n)}</span></button>`).join("")}
+        <button type="button" class="malf-btn${gun.malfunction_count ? " has" : ""}" data-action="malf" data-gun="${gun.firearm_id}" aria-label="Log a malfunction">${JAM_SVG}<span><b class="q-num" data-malf-count="${gun.firearm_id}">${gun.malfunction_count}</b> malf</span></button>
+      </div>
+    </section>
+  `).join("");
+}
+
+function celebrate(prev, next) {
+  if (!prev) return;
+  const hit = SESSION_MILESTONES.filter((mark) => prev.total_rounds < mark && next.total_rounds >= mark).pop();
+  if (hit) { toast(hit >= 500 ? `🏆 ${num(hit)} rounds this session. Absolute unit.` : hit >= 250 ? `🔥 ${num(hit)} rounds this session!` : `🎯 ${num(hit)} rounds this session!`); buzz([20, 40, 20]); return; }
+  next.guns.forEach((gun) => {
+    const before = prev.guns.find((item) => item.firearm_id === gun.firearm_id);
+    if (!before) return;
+    const step = gun.lifetime_rounds >= 5000 ? 1000 : 500;
+    const crossed = Math.floor(gun.lifetime_rounds / step) > Math.floor(before.lifetime_rounds / step) && gun.lifetime_rounds > before.lifetime_rounds;
+    if (crossed) {
+      toast(`🏅 ${gun.label} just passed ${num(Math.floor(gun.lifetime_rounds / step) * step)} lifetime rounds!`);
+      buzz([20, 40, 20]);
+    }
+  });
+}
+
+/* Magazines and quick buttons on the firearm page */
+function magSection(gun) {
+  return `
+    <h2 class="section-title">Magazines</h2>
+    ${gun.magazines.length ? `<div class="mag-list">${gun.magazines.map((mag) => `<button type="button" class="mag-chip" data-action="edit-mag" data-id="${mag.id}">${magSvg(mag.capacity)}<span><b>${mag.capacity}rd ×${num(mag.count)}</b>${mag.label ? `<small>${esc(mag.label)}</small>` : ""}</span></button>`).join("")}</div>`
+      : `<p class="muted">Add each mag type (capacity and how many you own). Range Mode turns them into one-tap +${"15"} buttons.</p>`}
+    <div class="pair">
+      <button class="ghost" type="button" data-action="add-mag">Add magazine</button>
+      <button class="ghost" type="button" data-action="edit-quick">Quick buttons: ${gun.quick_buttons.map((n) => (n > 0 ? "+" : "−") + Math.abs(n)).join(" ")}</button>
+    </div>
+    ${gun.malfunction_count ? `<p class="small muted">${num(gun.malfunction_count)} malfunction${gun.malfunction_count === 1 ? "" : "s"} logged in Range Mode.</p>` : ""}
+  `;
+}
+
+function bindMagActions(gun) {
+  const sheet = (mag) => {
+    openSheet(`
+      <h2>${mag ? "Edit magazine" : "Add magazine"}</h2>
+      <form id="mag-form">
+        <div class="chips">${[6, 7, 8, 10, 12, 15, 17, 20, 30].map((n) => `<button type="button" class="chip" data-action="fill" data-field="capacity" data-value="${n}">${n}rd</button>`).join("")}</div>
+        <div class="pair">
+          <label>Capacity <input name="capacity" inputmode="numeric" required value="${mag ? mag.capacity : ""}" placeholder="15"></label>
+          <label>How many <input name="count" inputmode="numeric" value="${mag ? mag.count : 1}"></label>
+        </div>
+        <label>Label <span class="muted">(optional)</span> <input name="label" maxlength="60" value="${esc(mag ? mag.label : "")}" placeholder="OEM, extended, +2 base pad"></label>
+        <p class="form-error" hidden></p>
+        <button class="primary" type="submit">Save magazine</button>
+        ${mag ? `<button class="danger" type="button" data-action="delete-mag" data-id="${mag.id}">Delete this magazine type</button>` : ""}
+      </form>
+    `);
+    stashSubmit();
+    actions.submit = async (form) => {
+      const payload = { capacity: form.capacity.value, count: form.count.value || 1, label: form.label.value };
+      try {
+        await send(mag ? `api/magazines/${mag.id}` : `api/firearms/${gun.id}/magazines`, mag ? "PATCH" : "POST", payload);
+        closeSheet();
+        toast("Saved");
+        render();
+      } catch (error) { fail(form, error); }
+    };
+  };
+  actions["add-mag"] = () => sheet(null);
+  actions["edit-mag"] = (button) => sheet(gun.magazines.find((mag) => String(mag.id) === button.dataset.id));
+  actions["delete-mag"] = async (button) => {
+    if (!confirm("Delete this magazine type?")) return;
+    await api(`api/magazines/${button.dataset.id}`, { method: "DELETE" });
+    closeSheet();
+    toast("Deleted");
+    render();
+  };
+  actions["edit-quick"] = () => quickButtonsSheet(`api/firearms/${gun.id}/quick-buttons`, gun.quick_buttons, gun.quick_buttons_custom);
+}
+
+function quickButtonsSheet(path, current, custom) {
+  const global = path.includes("settings");
+  openSheet(`
+    <h2>${global ? "Default quick buttons" : "Quick buttons for this gun"}</h2>
+    <form id="quick-form">
+      <label>Buttons <input name="buttons" value="${esc(current.join(", "))}" placeholder="1, 5, 10, -1"></label>
+      <p class="small muted">Whole numbers separated by commas, up to 8. Negative numbers take rounds back.${global ? " Guns without their own list use these." : ""}</p>
+      <p class="form-error" hidden></p>
+      <button class="primary" type="submit">Save</button>
+      ${!global && custom ? `<button class="ghost" type="button" data-action="quick-reset">Use the default buttons</button>` : ""}
+    </form>
+  `);
+  stashSubmit();
+  actions.submit = async (form) => {
+    const buttons = form.buttons.value.split(/[,\s]+/).filter(Boolean);
+    try {
+      await send(path, "PUT", { buttons });
+      closeSheet();
+      toast("Saved");
+      render();
+    } catch (error) { fail(form, error); }
+  };
+  actions["quick-reset"] = async () => {
+    await send(path, "PUT", { buttons: null });
+    closeSheet();
+    toast("Using the default buttons");
+    render();
+  };
+}
+
+/* Notes on the firearm page */
+function gunNotesView(gun) {
+  return `<button type="button" class="card notes notes-tap${gun.notes ? "" : " empty-note"}" data-action="edit-gun-notes">${gun.notes ? esc(gun.notes) : "Tap to add notes"}</button>`;
+}
+function noteEntry(note) {
+  return `<section class="card note-entry">
+    <div class="note-head"><span class="eyebrow">${esc(prettyDate(note.noted_on))}</span>
+      <span><button type="button" class="text-btn small" data-action="edit-note" data-id="${note.id}">Edit</button>
+      <button type="button" class="text-btn small" data-action="note-photo" data-id="${note.id}">Photo</button></span></div>
+    <p class="note-body">${esc(note.body)}</p>
+    ${note.photos.length ? `<div class="photo-grid">${note.photos.map((photo) => `<button type="button" data-action="zoom" data-url="${esc(u(photo.url))}"><img alt="Note photo" src="${esc(u(photo.thumb_url))}"></button>`).join("")}</div>` : ""}
+  </section>`;
+}
+function noteSheet(firearmId, note, title, after) {
+  openSheet(`
+    <h2>${esc(title)}</h2>
+    <form id="note-form">
+      <label>Date <input type="date" name="noted_on" value="${esc(note ? note.noted_on : todayISO())}"></label>
+      <label>Note <textarea name="body" rows="5" required placeholder="Swapped the recoil spring, groups opened up at 15 yd…">${esc(note ? note.body : "")}</textarea></label>
+      <p class="form-error" hidden></p>
+      <button class="primary" type="submit">Save note</button>
+      ${note ? `<button class="danger" type="button" data-action="delete-note" data-id="${note.id}">Delete note</button>` : ""}
+    </form>
+  `);
+  stashSubmit();
+  setTimeout(() => { const area = document.querySelector("#note-form textarea"); if (area) area.focus(); }, 50);
+  const previous = actions.submit;
+  actions.submit = async (form) => {
+    if (form.id !== "note-form") return previous && previous(form);
+    try {
+      await send(note ? `api/notes/${note.id}` : `api/firearms/${firearmId}/notes`, note ? "PATCH" : "POST", { noted_on: form.noted_on.value, body: form.body.value });
+      closeSheet();
+      actions.submit = previous;
+      if (after) after(); else { toast("Saved"); render(); }
+    } catch (error) { fail(form, error); }
+  };
+}
+function bindNoteActions(gun) {
+  actions["edit-gun-notes"] = () => {
+    const host = document.getElementById("gun-notes");
+    host.innerHTML = `<form id="gun-notes-form" class="card">
+      <textarea name="notes" rows="5" placeholder="Anything about this gun">${esc(gun.notes || "")}</textarea>
+      <div class="pair"><button class="primary" type="submit">Save</button><button class="ghost" type="button" data-action="cancel-gun-notes">Cancel</button></div>
+    </form>`;
+    const area = host.querySelector("textarea");
+    area.focus();
+    const previous = actions.submit;
+    actions.submit = async (form) => {
+      if (form.id !== "gun-notes-form") return previous && previous(form);
+      try {
+        const saved = await send(`api/firearms/${gun.id}`, "PATCH", { notes: form.notes.value });
+        gun.notes = saved.notes;
+        host.innerHTML = gunNotesView(gun);
+        actions.submit = previous;
+        toast("Notes saved");
+      } catch (error) { toast(error.message); }
+    };
+  };
+  actions["cancel-gun-notes"] = () => { document.getElementById("gun-notes").innerHTML = gunNotesView(gun); };
+  actions["add-note"] = () => noteSheet(gun.id, null, "Add note");
+  actions["edit-note"] = (button) => noteSheet(gun.id, gun.note_log.find((note) => String(note.id) === button.dataset.id), "Edit note");
+  actions["delete-note"] = async (button) => {
+    if (!confirm("Delete this note and its photos?")) return;
+    await api(`api/notes/${button.dataset.id}`, { method: "DELETE" });
+    closeSheet();
+    toast("Deleted");
+    render();
+  };
+  actions["note-photo"] = (button) => {
+    openSheet(`<h2>Photo for this note</h2>${photoButtons("note")}`);
+    bindFileInputs("note", async (file) => {
+      try {
+        await upload(`api/notes/${button.dataset.id}/photos`, file, { caption: "" });
+        closeSheet();
+        toast("Photo saved");
+        render();
+      } catch (error) { toast(error.message); }
+    });
   };
 }
 

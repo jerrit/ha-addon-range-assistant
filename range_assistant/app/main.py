@@ -23,6 +23,13 @@ from app.repository import (
     add_cleaning,
     adjust_ammo,
     create_accessory,
+    create_firearm_note,
+    create_round_adjustment,
+    update_round_adjustment,
+    delete_round_adjustment,
+    delete_firearm_note,
+    update_firearm_note,
+    note_search_text,
     create_ammo,
     delete_accessory,
     get_accessory,
@@ -62,6 +69,7 @@ from app.repository import (
     update_range_day,
     update_serial,
 )
+from app import sessions
 from app.settings import Settings, load_settings
 from app.suggestions import suggestions
 
@@ -81,6 +89,18 @@ def with_db(settings: Settings, fn):
 
 def _today(settings: Settings):
     return parse_today(local_today())
+
+
+def _asset_version(version: str) -> str:
+    """Version plus a short fingerprint of the CSS and JS, so a webview never keeps stale files."""
+    static = Path(__file__).parent / "static"
+    stamp = 0
+    for name in ("css/app.css", "js/app.js"):
+        try:
+            stamp ^= int((static / name).stat().st_mtime)
+        except OSError:
+            pass
+    return f"{version}-{stamp % 1000000:06d}"
 
 
 def _touch(request: Request) -> None:
@@ -142,7 +162,7 @@ def create_app() -> FastAPI:
         base_href = f"{ingress}/" if ingress else "/"
         html = (STATIC / "index.html").read_text(encoding="utf-8")
         html = html.replace("__BASE_HREF__", base_href).replace("__INGRESS_BASE__", ingress)
-        html = html.replace("__ASSET_VERSION__", request.app.state.settings.version)
+        html = html.replace("__ASSET_VERSION__", _asset_version(request.app.state.settings.version))
         return HTMLResponse(html)
 
     @app.get("/api/health")
@@ -196,7 +216,15 @@ def create_app() -> FastAPI:
 
     @app.get("/api/firearms")
     def firearms(request: Request, status: str = "owned"):
-        return with_db(request.app.state.settings, lambda conn: list_firearms(conn, status))
+        def read(conn):
+            guns = list_firearms(conn, status)
+            log = note_search_text(conn)
+            for gun in guns:
+                # Lets the list search find words in notes. Never sent to MQTT.
+                gun["notes_text"] = " ".join(part for part in (gun.get("notes") or "", log.get(gun["id"], "")) if part)
+            return guns
+
+        return with_db(request.app.state.settings, read)
 
     @app.post("/api/firearms/{firearm_id}/status")
     def firearm_status_route(request: Request, firearm_id: int, payload: dict = Body(...)):
@@ -269,6 +297,124 @@ def create_app() -> FastAPI:
     @app.get("/api/firearms/{firearm_id}")
     def firearm_detail(request: Request, firearm_id: int):
         return with_db(request.app.state.settings, lambda conn: get_firearm(conn, firearm_id))
+
+    # --- Round-count adjustments ------------------------------------------
+    @app.post("/api/firearms/{firearm_id}/round-adjustments", status_code=201)
+    def add_round_adjustment(request: Request, firearm_id: int, payload: dict = Body(...)):
+        today = local_today()
+        return _db_touch(request, lambda conn: create_round_adjustment(conn, firearm_id, payload, today))
+
+    @app.patch("/api/round-adjustments/{adjustment_id}")
+    def edit_round_adjustment(request: Request, adjustment_id: int, payload: dict = Body(...)):
+        today = local_today()
+        return _db_touch(request, lambda conn: update_round_adjustment(conn, adjustment_id, payload, today))
+
+    @app.delete("/api/round-adjustments/{adjustment_id}", status_code=204)
+    def remove_round_adjustment(request: Request, adjustment_id: int):
+        _db_touch(request, lambda conn: delete_round_adjustment(conn, adjustment_id))
+
+    # --- Notes ------------------------------------------------------------
+    @app.post("/api/firearms/{firearm_id}/notes", status_code=201)
+    def add_note(request: Request, firearm_id: int, payload: dict = Body(...)):
+        today = local_today()
+        return with_db(request.app.state.settings, lambda conn: create_firearm_note(conn, firearm_id, payload, today))
+
+    @app.patch("/api/notes/{note_id}")
+    def edit_note(request: Request, note_id: int, payload: dict = Body(...)):
+        return with_db(request.app.state.settings, lambda conn: update_firearm_note(conn, note_id, payload))
+
+    @app.delete("/api/notes/{note_id}", status_code=204)
+    def remove_note(request: Request, note_id: int):
+        settings: Settings = request.app.state.settings
+        for name in with_db(settings, lambda conn: delete_firearm_note(conn, note_id)):
+            unlink_stored(settings, name)
+
+    @app.post("/api/notes/{note_id}/photos", status_code=201)
+    async def note_photo(request: Request, note_id: int, file: UploadFile = File(...), caption: str = Form("")):
+        settings: Settings = request.app.state.settings
+        stored = await _accept_upload(settings, file, "note")
+        try:
+            photo, old = with_db(settings, lambda conn: add_owner_photo(conn, "note", note_id, "note", caption, stored))
+        except Exception:
+            unlink_stored(settings, stored["filename"])
+            raise
+        for name in old:
+            unlink_stored(settings, name)
+        return photo
+
+    # --- Range Mode -------------------------------------------------------
+    def _db_touch(request: Request, fn):
+        result = with_db(request.app.state.settings, fn)
+        _touch(request)
+        return result
+
+    @app.post("/api/firearms/{firearm_id}/magazines", status_code=201)
+    def add_magazine(request: Request, firearm_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: sessions.create_magazine(conn, firearm_id, payload))
+
+    @app.patch("/api/magazines/{mag_id}")
+    def edit_magazine(request: Request, mag_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: sessions.update_magazine(conn, mag_id, payload))
+
+    @app.delete("/api/magazines/{mag_id}", status_code=204)
+    def remove_magazine(request: Request, mag_id: int):
+        _db_touch(request, lambda conn: sessions.delete_magazine(conn, mag_id))
+
+    @app.put("/api/firearms/{firearm_id}/quick-buttons")
+    def gun_quick_buttons(request: Request, firearm_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: sessions.set_firearm_quick_buttons(conn, firearm_id, payload.get("buttons")))
+
+    @app.get("/api/settings/quick-buttons")
+    def get_quick_buttons(request: Request):
+        return {"buttons": with_db(request.app.state.settings, sessions.global_quick_buttons)}
+
+    @app.put("/api/settings/quick-buttons")
+    def put_quick_buttons(request: Request, payload: dict = Body(...)):
+        return {"buttons": _db_touch(request, lambda conn: sessions.set_global_quick_buttons(conn, payload.get("buttons")))}
+
+    @app.get("/api/sessions/active")
+    def active_session(request: Request):
+        def read(conn):
+            session_id = sessions.active_session_id(conn)
+            return {"session": sessions.get_session(conn, session_id) if session_id else None}
+
+        return with_db(request.app.state.settings, read)
+
+    @app.post("/api/sessions", status_code=201)
+    def start_session(request: Request, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: sessions.start_session(conn, payload))
+
+    @app.get("/api/sessions/{session_id}")
+    def session_detail(request: Request, session_id: int):
+        return with_db(request.app.state.settings, lambda conn: sessions.get_session(conn, session_id))
+
+    @app.post("/api/sessions/{session_id}/taps")
+    def session_tap(request: Request, session_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: sessions.add_tap(conn, session_id, payload))
+
+    @app.post("/api/sessions/{session_id}/undo")
+    def session_undo(request: Request, session_id: int):
+        return _db_touch(request, lambda conn: sessions.undo_tap(conn, session_id))
+
+    @app.post("/api/sessions/{session_id}/guns")
+    def session_add_gun(request: Request, session_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: sessions.add_session_gun(conn, session_id, payload))
+
+    @app.patch("/api/sessions/{session_id}/guns/{firearm_id}")
+    def session_edit_gun(request: Request, session_id: int, firearm_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: sessions.update_session_gun(conn, session_id, firearm_id, payload))
+
+    @app.delete("/api/sessions/{session_id}/guns/{firearm_id}")
+    def session_remove_gun(request: Request, session_id: int, firearm_id: int):
+        return _db_touch(request, lambda conn: sessions.remove_session_gun(conn, session_id, firearm_id))
+
+    @app.post("/api/sessions/{session_id}/end")
+    def session_end(request: Request, session_id: int, payload: dict = Body(default={})):
+        return _db_touch(request, lambda conn: sessions.end_session(conn, session_id, payload or {}))
+
+    @app.delete("/api/sessions/{session_id}", status_code=204)
+    def session_discard(request: Request, session_id: int):
+        _db_touch(request, lambda conn: sessions.discard_session(conn, session_id))
 
     @app.patch("/api/firearms/{firearm_id}")
     def update_firearm_route(request: Request, firearm_id: int, payload: dict = Body(...)):

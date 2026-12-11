@@ -292,11 +292,141 @@ def _apply_v4(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_accessory_moves ON accessory_moves(accessory_id)")
 
 
+def _apply_v5(conn: sqlite3.Connection) -> None:
+    """Range Mode: magazines, quick buttons, live sessions, malfunctions."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(firearms)")}
+    if "quick_buttons" not in columns:
+        conn.execute("ALTER TABLE firearms ADD COLUMN quick_buttons TEXT")
+    # Rounds fired before tracking started. Lifetime = prior + logged.
+    if "prior_rounds" not in columns:
+        conn.execute("ALTER TABLE firearms ADD COLUMN prior_rounds INTEGER NOT NULL DEFAULT 0 CHECK (prior_rounds >= 0)")
+    if "prior_rounds_as_of" not in columns:
+        conn.execute("ALTER TABLE firearms ADD COLUMN prior_rounds_as_of TEXT")
+    if "prior_rounds_estimated" not in columns:
+        conn.execute("ALTER TABLE firearms ADD COLUMN prior_rounds_estimated INTEGER NOT NULL DEFAULT 1")
+    if "prior_since_cleaning" not in columns:
+        conn.execute("ALTER TABLE firearms ADD COLUMN prior_since_cleaning INTEGER CHECK (prior_since_cleaning >= 0)")
+    loc_columns = {row[1] for row in conn.execute("PRAGMA table_info(locations)")}
+    if "kind" not in loc_columns:
+        # Existing locations become 'other'; we don't guess what they are.
+        conn.execute("ALTER TABLE locations ADD COLUMN kind TEXT NOT NULL DEFAULT 'other'")
+    if "parent_location_id" not in loc_columns:
+        conn.execute("ALTER TABLE locations ADD COLUMN parent_location_id INTEGER REFERENCES locations(id) ON DELETE SET NULL")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS app_settings (
+          id INTEGER PRIMARY KEY,
+          key TEXT NOT NULL UNIQUE,
+          value TEXT NOT NULL DEFAULT ''
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS magazines (
+          id INTEGER PRIMARY KEY,
+          firearm_id INTEGER NOT NULL REFERENCES firearms(id) ON DELETE CASCADE,
+          capacity INTEGER NOT NULL CHECK (capacity >= 1),
+          label TEXT NOT NULL DEFAULT '',
+          count INTEGER NOT NULL DEFAULT 1 CHECK (count >= 0),
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS range_sessions (
+          id INTEGER PRIMARY KEY,
+          status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'ended')),
+          started_at TEXT NOT NULL,
+          ended_at TEXT,
+          location TEXT NOT NULL DEFAULT '',
+          range_day_id INTEGER REFERENCES range_days(id) ON DELETE SET NULL,
+          created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS range_session_guns (
+          id INTEGER PRIMARY KEY,
+          session_id INTEGER NOT NULL REFERENCES range_sessions(id) ON DELETE CASCADE,
+          firearm_id INTEGER NOT NULL REFERENCES firearms(id) ON DELETE CASCADE,
+          ammo_id INTEGER REFERENCES ammo(id) ON DELETE SET NULL,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          UNIQUE (session_id, firearm_id)
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS range_session_taps (
+          id INTEGER PRIMARY KEY,
+          session_id INTEGER NOT NULL REFERENCES range_sessions(id) ON DELETE CASCADE,
+          firearm_id INTEGER NOT NULL REFERENCES firearms(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL CHECK (kind IN ('rounds', 'malfunction')),
+          delta INTEGER NOT NULL DEFAULT 0,
+          malfunction_type TEXT NOT NULL DEFAULT '',
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS malfunctions (
+          id INTEGER PRIMARY KEY,
+          range_day_id INTEGER NOT NULL REFERENCES range_days(id) ON DELETE CASCADE,
+          firearm_id INTEGER NOT NULL REFERENCES firearms(id) ON DELETE CASCADE,
+          malfunction_type TEXT NOT NULL DEFAULT 'other',
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS firearm_notes (
+          id INTEGER PRIMARY KEY,
+          firearm_id INTEGER NOT NULL REFERENCES firearms(id) ON DELETE CASCADE,
+          noted_on TEXT NOT NULL,
+          body TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_firearm_notes ON firearm_notes(firearm_id)")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS round_adjustments (
+          id INTEGER PRIMARY KEY,
+          firearm_id INTEGER NOT NULL REFERENCES firearms(id) ON DELETE CASCADE,
+          rounds INTEGER NOT NULL,
+          happened_on TEXT NOT NULL,
+          happened_at TEXT NOT NULL,
+          time_explicit INTEGER NOT NULL DEFAULT 0,
+          reason TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_round_adjustments ON round_adjustments(firearm_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_magazines_firearm ON magazines(firearm_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_session_guns ON range_session_guns(session_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_session_taps ON range_session_taps(session_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_malfunctions_day ON malfunctions(range_day_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_malfunctions_firearm ON malfunctions(firearm_id)")
+
+
 MIGRATIONS: list[Migration] = [
     Migration(1, _apply_v1),
     Migration(2, _apply_v2),
     Migration(3, _apply_v3),
     Migration(4, _apply_v4),
+    Migration(5, _apply_v5),
 ]
 
 

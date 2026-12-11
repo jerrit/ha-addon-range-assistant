@@ -19,7 +19,7 @@ from app.validate import cents_to_dollars, clean_text, dollars_to_cents, parse_c
 
 # Column order is the backup format. Import rejects rows that don't match.
 TABLES: dict[str, list[str]] = {
-    "locations": ["id", "name", "sort_order", "created_at"],
+    "locations": ["id", "name", "sort_order", "created_at", "kind", "parent_location_id"],
     "firearms": [
         "id",
         "make",
@@ -35,6 +35,11 @@ TABLES: dict[str, list[str]] = {
         "location_id",
         "cleaning_interval",
         "status",
+        "quick_buttons",
+        "prior_rounds",
+        "prior_rounds_as_of",
+        "prior_rounds_estimated",
+        "prior_since_cleaning",
         "created_at",
         "updated_at",
     ],
@@ -136,15 +141,51 @@ TABLES: dict[str, list[str]] = {
     ],
 }
 
+TABLES.update(
+    {
+        "app_settings": ["id", "key", "value"],
+        "magazines": ["id", "firearm_id", "capacity", "label", "count", "created_at", "updated_at"],
+        "range_sessions": ["id", "status", "started_at", "ended_at", "location", "range_day_id", "created_at"],
+        "range_session_guns": ["id", "session_id", "firearm_id", "ammo_id", "sort_order"],
+        "range_session_taps": ["id", "session_id", "firearm_id", "kind", "delta", "malfunction_type", "notes", "created_at"],
+        "malfunctions": ["id", "range_day_id", "firearm_id", "malfunction_type", "notes", "created_at"],
+        "firearm_notes": ["id", "firearm_id", "noted_on", "body", "created_at", "updated_at"],
+        "round_adjustments": ["id", "firearm_id", "rounds", "happened_on", "happened_at", "time_explicit", "reason", "created_at", "updated_at"],
+    }
+)
+
 # Tables and columns added after the first backup format. Older zips that lack
 # them still restore; the missing values get these defaults.
-ADDED_TABLES = {"ammo", "ammo_adjustments", "firearm_status_history", "accessories", "accessory_moves"}
+ADDED_TABLES = {
+    "ammo",
+    "ammo_adjustments",
+    "firearm_status_history",
+    "accessories",
+    "accessory_moves",
+    "app_settings",
+    "magazines",
+    "range_sessions",
+    "range_session_guns",
+    "range_session_taps",
+    "malfunctions",
+    "firearm_notes",
+    "round_adjustments",
+}
 ADDED_COLUMNS: dict[str, dict] = {
     "range_day_firearms": {"ammo_id": None},
-    "firearms": {"status": "owned"},
+    "firearms": {
+        "status": "owned",
+        "quick_buttons": None,
+        "prior_rounds": 0,
+        "prior_rounds_as_of": None,
+        "prior_rounds_estimated": 1,
+        "prior_since_cleaning": None,
+    },
+    "locations": {"kind": "other", "parent_location_id": None},
 }
 
 STATUSES = ("owned", "sold", "transferred", "lost", "stolen")
+LOCATION_KINDS = ("safe", "cabinet", "vehicle", "bag", "holster", "other")
 
 IMPORT_ORDER = [
     "locations",
@@ -161,6 +202,14 @@ IMPORT_ORDER = [
     "firearm_status_history",
     "accessories",
     "accessory_moves",
+    "app_settings",
+    "magazines",
+    "range_sessions",
+    "range_session_guns",
+    "range_session_taps",
+    "malfunctions",
+    "firearm_notes",
+    "round_adjustments",
 ]
 
 
@@ -220,7 +269,15 @@ def _range_event(row: sqlite3.Row, rounds: int) -> dict:
 
 
 def round_stats(conn: sqlite3.Connection, firearm_id: int) -> dict:
-    lifetime = int(
+    """Lifetime includes rounds fired before tracking; rounds since cleaning don't,
+    except an entered 'since last cleaning' estimate, used until the first logged cleaning."""
+    base = conn.execute(
+        "SELECT prior_rounds, prior_rounds_as_of, prior_rounds_estimated, prior_since_cleaning FROM firearms WHERE id = ?",
+        (firearm_id,),
+    ).fetchone()
+    prior = int(base["prior_rounds"] or 0) if base else 0
+    prior_since = base["prior_since_cleaning"] if base else None
+    logged = int(
         conn.execute(
             "SELECT COALESCE(SUM(rounds), 0) FROM range_day_firearms WHERE firearm_id = ?",
             (firearm_id,),
@@ -245,14 +302,31 @@ def round_stats(conn: sqlite3.Connection, firearm_id: int) -> dict:
             (firearm_id,),
         )
     ]
+    adjustments = [
+        {"date": row["happened_on"], "at": row["happened_at"], "explicit": bool(row["time_explicit"]), "created_at": row["created_at"], "rounds": int(row["rounds"])}
+        for row in conn.execute(
+            "SELECT happened_on, happened_at, time_explicit, created_at, rounds FROM round_adjustments WHERE firearm_id = ?",
+            (firearm_id,),
+        )
+    ]
+    adjusted = sum(item["rounds"] for item in adjustments)
+    logged += adjusted
     latest_cleaning = latest_event(cleanings)
     if latest_cleaning is None:
-        since = lifetime
+        since = logged + int(prior_since or 0)
     else:
-        since = sum(item["rounds"] for item in sessions if happened_after(item, latest_cleaning))
+        since = sum(item["rounds"] for item in sessions + adjustments if happened_after(item, latest_cleaning))
+    since = max(0, since)
     last_session = latest_event(sessions)
     return {
-        "lifetime_rounds": lifetime,
+        "lifetime_rounds": prior + logged,
+        "logged_rounds": logged,
+        "adjusted_rounds": adjusted,
+        "prior_rounds": prior,
+        "prior_rounds_as_of": base["prior_rounds_as_of"] if base else None,
+        "prior_rounds_estimated": bool(base["prior_rounds_estimated"]) if base else True,
+        "prior_since_cleaning": prior_since,
+        "lifetime_estimated": prior > 0 and (bool(base["prior_rounds_estimated"]) if base else True),
         "rounds_since_cleaning": since,
         "last_cleaned": latest_cleaning["at"] if latest_cleaning else None,
         "last_cleaned_time": display_clock(latest_cleaning["at"], latest_cleaning["explicit"]) if latest_cleaning else "",
@@ -306,6 +380,7 @@ def _firearm_summary(conn: sqlite3.Connection, row: sqlite3.Row, location_name: 
         "notes": row["notes"],
         "location_id": row["location_id"],
         "location_name": location_name,
+        "location_kind": row["location_kind"] if "location_kind" in row.keys() else None,
         "cleaning_interval": interval,
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
@@ -339,7 +414,7 @@ def list_firearms(conn: sqlite3.Connection, status: str = "all") -> list[dict]:
         raise BadInput("Unknown status filter")
     rows = conn.execute(
         f"""
-        SELECT f.*, l.name AS location_name
+        SELECT f.*, l.name AS location_name, l.kind AS location_kind
         FROM firearms f
         LEFT JOIN locations l ON l.id = f.location_id
         {where}
@@ -429,7 +504,7 @@ def list_cleanings(conn: sqlite3.Connection, firearm_id: int) -> list[dict]:
 def get_firearm(conn: sqlite3.Connection, firearm_id: int) -> dict:
     row = conn.execute(
         """
-        SELECT f.*, l.name AS location_name
+        SELECT f.*, l.name AS location_name, l.kind AS location_kind
         FROM firearms f
         LEFT JOIN locations l ON l.id = f.location_id
         WHERE f.id = ?
@@ -452,6 +527,15 @@ def get_firearm(conn: sqlite3.Connection, firearm_id: int) -> dict:
     data["status_history"] = status_history(conn, firearm_id)
     data["status_detail"] = data["status_history"][0] if data["status_history"] else None
     data["accessories"] = list_accessories(conn, firearm_id=firearm_id)
+    from app import sessions  # sessions builds on this module
+
+    data["magazines"] = sessions.list_magazines(conn, firearm_id)
+    quick = sessions.firearm_quick_buttons(conn, firearm_id)
+    data["quick_buttons"] = quick["buttons"]
+    data["quick_buttons_custom"] = quick["custom"]
+    data["malfunction_count"] = sessions.malfunction_totals(conn).get(firearm_id, 0)
+    data["note_log"] = list_firearm_notes(conn, firearm_id)
+    data["round_adjustments"] = list_round_adjustments(conn, firearm_id)
     return data
 
 
@@ -529,6 +613,16 @@ def _firearm_columns(conn: sqlite3.Connection, data: dict, partial: bool) -> dic
             columns["cleaning_interval"] = None
         else:
             columns["cleaning_interval"] = parse_int(data.get("cleaning_interval"), "Cleaning interval", minimum=1)
+    if not partial or "prior_rounds" in data:
+        columns["prior_rounds"] = parse_int(data.get("prior_rounds") or 0, "Rounds fired before tracking", minimum=0)
+    if not partial or "prior_rounds_as_of" in data:
+        columns["prior_rounds_as_of"] = parse_date(data.get("prior_rounds_as_of"), "As of date")
+    if not partial or "prior_rounds_estimated" in data:
+        raw = data.get("prior_rounds_estimated", True)
+        columns["prior_rounds_estimated"] = 0 if raw in (False, 0, "0", "false") else 1
+    if not partial or "prior_since_cleaning" in data:
+        raw = data.get("prior_since_cleaning")
+        columns["prior_since_cleaning"] = None if raw in (None, "") else parse_int(raw, "Rounds since last cleaning", minimum=0)
     return columns
 
 
@@ -595,6 +689,13 @@ def delete_firearm(conn: sqlite3.Connection, firearm_id: int) -> list[str]:
             (firearm_id,),
         )
     ]
+    note_ids = [row[0] for row in conn.execute("SELECT id FROM firearm_notes WHERE firearm_id = ?", (firearm_id,))]
+    if note_ids:
+        marks = ",".join("?" for _ in note_ids)
+        names.extend(
+            row[0]
+            for row in conn.execute(f"SELECT filename FROM photos WHERE owner_type = 'note' AND owner_id IN ({marks})", note_ids)
+        )
     if serial_ids:
         marks = ",".join("?" for _ in serial_ids)
         names.extend(
@@ -616,6 +717,9 @@ def delete_firearm(conn: sqlite3.Connection, firearm_id: int) -> list[str]:
                 f"DELETE FROM photos WHERE owner_type = 'serial' AND owner_id IN ({marks})",
                 serial_ids,
             )
+        if note_ids:
+            marks = ",".join("?" for _ in note_ids)
+            conn.execute(f"DELETE FROM photos WHERE owner_type = 'note' AND owner_id IN ({marks})", note_ids)
         conn.execute(
             "UPDATE licenses SET firearm_id = NULL, updated_at = ? WHERE firearm_id = ?",
             (now, firearm_id),
@@ -787,6 +891,9 @@ def add_owner_photo(conn: sqlite3.Connection, owner_type: str, owner_id: int, ki
     elif owner_type == "license":
         if conn.execute("SELECT 1 FROM licenses WHERE id = ?", (owner_id,)).fetchone() is None:
             raise NotFound("License not found")
+    elif owner_type == "note":
+        if conn.execute("SELECT 1 FROM firearm_notes WHERE id = ?", (owner_id,)).fetchone() is None:
+            raise NotFound("Note not found")
     else:
         raise BadInput("Unknown photo owner")
     return _insert_photo(conn, owner_type, owner_id, kind, caption, stored)
@@ -809,17 +916,49 @@ def list_locations(conn: sqlite3.Connection) -> list[dict]:
         ORDER BY l.sort_order, l.name COLLATE NOCASE
         """
     ).fetchall()
-    return [dict(row) for row in rows]
+    names = {row["id"]: row["name"] for row in rows}
+    out = []
+    for row in rows:
+        item = dict(row)
+        item["parent_name"] = names.get(row["parent_location_id"])
+        out.append(item)
+    return out
+
+
+def _location_kind(value) -> str:
+    kind = value or "other"
+    if kind not in LOCATION_KINDS:
+        raise BadInput("Kind must be safe, cabinet, vehicle, bag, holster, or other")
+    return kind
+
+
+def _location_parent(conn: sqlite3.Connection, value, location_id: int | None) -> int | None:
+    if value in (None, ""):
+        return None
+    parent = parse_int(value, "Inside", minimum=1)
+    if conn.execute("SELECT 1 FROM locations WHERE id = ?", (parent,)).fetchone() is None:
+        raise BadInput("The containing location no longer exists")
+    # Walk up from the parent; reaching this location would make a loop.
+    seen, cursor = set(), parent
+    while cursor is not None and cursor not in seen:
+        if cursor == location_id:
+            raise BadInput("A location can't sit inside itself")
+        seen.add(cursor)
+        row = conn.execute("SELECT parent_location_id FROM locations WHERE id = ?", (cursor,)).fetchone()
+        cursor = row[0] if row else None
+    return parent
 
 
 def create_location(conn: sqlite3.Connection, data: dict) -> dict:
     name = clean_text(data.get("name"), "Name", 100, required=True)
+    kind = _location_kind(data.get("kind"))
+    parent = _location_parent(conn, data.get("parent_location_id"), None)
     try:
         with transaction(conn):
             sort = conn.execute("SELECT COALESCE(MAX(sort_order), 0) + 1 FROM locations").fetchone()[0]
             cursor = conn.execute(
-                "INSERT INTO locations (name, sort_order, created_at) VALUES (?, ?, ?)",
-                (name, sort, utcnow_iso()),
+                "INSERT INTO locations (name, sort_order, created_at, kind, parent_location_id) VALUES (?, ?, ?, ?, ?)",
+                (name, sort, utcnow_iso(), kind, parent),
             )
             location_id = int(cursor.lastrowid)
     except sqlite3.IntegrityError as exc:
@@ -828,12 +967,22 @@ def create_location(conn: sqlite3.Connection, data: dict) -> dict:
 
 
 def update_location(conn: sqlite3.Connection, location_id: int, data: dict) -> dict:
-    if conn.execute("SELECT 1 FROM locations WHERE id = ?", (location_id,)).fetchone() is None:
+    current = conn.execute("SELECT * FROM locations WHERE id = ?", (location_id,)).fetchone()
+    if current is None:
         raise NotFound("Location not found")
-    name = clean_text(data.get("name"), "Name", 100, required=True)
+    name = clean_text(data.get("name"), "Name", 100, required=True) if "name" in data else current["name"]
+    kind = _location_kind(data.get("kind")) if "kind" in data else current["kind"]
+    parent = (
+        _location_parent(conn, data.get("parent_location_id"), location_id)
+        if "parent_location_id" in data
+        else current["parent_location_id"]
+    )
     try:
         with transaction(conn):
-            conn.execute("UPDATE locations SET name = ? WHERE id = ?", (name, location_id))
+            conn.execute(
+                "UPDATE locations SET name = ?, kind = ?, parent_location_id = ? WHERE id = ?",
+                (name, kind, parent, location_id),
+            )
     except sqlite3.IntegrityError as exc:
         raise BadInput("A location with that name already exists") from exc
     return next(item for item in list_locations(conn) if item["id"] == location_id)
@@ -913,6 +1062,13 @@ def _range_day_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
         item.pop("ammo_caliber", None)
         item.pop("ammo_brand", None)
         item.pop("ammo_load", None)
+        item["malfunctions"] = [
+            {"id": m["id"], "type": m["malfunction_type"], "notes": m["notes"]}
+            for m in conn.execute(
+                "SELECT id, malfunction_type, notes FROM malfunctions WHERE range_day_id = ? AND firearm_id = ? ORDER BY id",
+                (row["id"], item["firearm_id"]),
+            )
+        ]
         gun_rows.append(item)
     photos = [photo for photo in list_photos(conn, "range_day", row["id"]) if photo["kind"] == "target"]
     explicit = bool(row["time_explicit"])
@@ -929,6 +1085,7 @@ def _range_day_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
         "updated_at": row["updated_at"],
         "guns": gun_rows,
         "total_rounds": sum(gun["rounds"] for gun in gun_rows),
+        "total_malfunctions": sum(len(gun["malfunctions"]) for gun in gun_rows),
         "photos": photos,
     }
 
@@ -1032,7 +1189,8 @@ def _resolve_shot(data: dict, existing: sqlite3.Row | None = None) -> tuple[str,
     return date, f"{date}T00:00:00", 0
 
 
-def create_range_day(conn: sqlite3.Connection, data: dict) -> dict:
+def create_range_day(conn: sqlite3.Connection, data: dict, also=None) -> dict:
+    """Insert a range day. `also(day_id)` runs inside the same transaction."""
     shot_date, shot_at, explicit = _resolve_shot(data)
     location = clean_text(data.get("location"), "Location", 200)
     weather = clean_text(data.get("weather"), "Weather", 80)
@@ -1050,6 +1208,8 @@ def create_range_day(conn: sqlite3.Connection, data: dict) -> dict:
         )
         day_id = int(cursor.lastrowid)
         _write_guns(conn, day_id, guns)
+        if also is not None:
+            also(day_id)
     return get_range_day(conn, day_id)
 
 
@@ -1083,6 +1243,11 @@ def update_range_day(conn: sqlite3.Connection, day_id: int, data: dict) -> dict:
         )
         if guns is not None:
             _write_guns(conn, day_id, guns)
+            kept = [gun["firearm_id"] for gun in guns]
+            conn.execute(
+                f"DELETE FROM malfunctions WHERE range_day_id = ? AND firearm_id NOT IN ({', '.join('?' for _ in kept) or 'NULL'})",
+                (day_id, *kept),
+            )
     return get_range_day(conn, day_id)
 
 
@@ -1279,12 +1444,23 @@ def dashboard(conn: sqlite3.Connection, today: date, window: int) -> dict:
         "needs_attention": attention,
         "ammo_on_hand": sum(max(0, line["on_hand"]) for line in ammo),
         "ammo_low_count": sum(1 for line in ammo if line["low_stock"]),
+        "ammo_lot_count": len(ammo),
         "firearm_count": len(firearms),
         "total_value": total_value,
         "total_rounds": sum(gun["lifetime_rounds"] for gun in everything),
         "inactive_count": len(everything) - len(firearms),
         "days_since_range": days_since,
         "range_days_this_year": int(this_year),
+        "rounds_this_year": int(
+            conn.execute(
+                """
+                SELECT COALESCE(SUM(rdf.rounds), 0) FROM range_day_firearms rdf
+                JOIN range_days d ON d.id = rdf.range_day_id
+                WHERE d.shot_date BETWEEN ? AND ?
+                """,
+                (f"{year}-01-01", f"{year}-12-31"),
+            ).fetchone()[0]
+        ),
         "due_for_cleaning": due,
         "recent_range_days": recent,
         "expiring_licenses": expiring[:6],
@@ -1314,7 +1490,10 @@ def _ammo_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
             (row["id"],),
         ).fetchone()[0]
     )
-    on_hand = added - used
+    raw = added - used
+    # Shown counts stop at zero. If more was logged than was ever added, the
+    # count is probably off (not tracked closely); rounds still count per gun.
+    on_hand = max(0, raw)
     threshold = row["low_stock_threshold"]
     location = None
     if row["location_id"] is not None:
@@ -1333,6 +1512,8 @@ def _ammo_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
         "low_stock_threshold": threshold,
         "notes": row["notes"],
         "on_hand": on_hand,
+        "on_hand_raw": raw,
+        "count_may_be_off": raw < 0,
         "rounds_used": used,
         "low_stock": threshold is not None and on_hand <= threshold,
         "value": round(on_hand * cost, 2) if cost is not None and on_hand > 0 else None,
@@ -1455,7 +1636,7 @@ def adjust_ammo(conn: sqlite3.Connection, ammo_id: int, data: dict) -> dict:
     notes = clean_text(data.get("notes"), "Notes", 500)
     if data.get("count") not in (None, ""):
         target = parse_int(data.get("count"), "Count", minimum=0)
-        on_hand = _ammo_dict(conn, _require_ammo(conn, ammo_id))["on_hand"]
+        on_hand = _ammo_dict(conn, _require_ammo(conn, ammo_id))["on_hand_raw"]
         delta, reason = target - on_hand, "count"
     else:
         delta = parse_int(data.get("delta"), "Rounds", minimum=-10_000_000)
@@ -1763,10 +1944,17 @@ def load_dump(conn: sqlite3.Connection, payload: dict) -> None:
         for table in IMPORT_ORDER:
             columns = TABLES[table]
             for row in payload.get(table, []):
+                values = [row[column] for column in columns]
+                if table == "locations":
+                    # A parent can have a higher id; link parents after every row exists.
+                    values[columns.index("parent_location_id")] = None
                 conn.execute(
                     f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})",
-                    [row[column] for column in columns],
+                    values,
                 )
+        for row in payload.get("locations", []):
+            if row.get("parent_location_id") is not None:
+                conn.execute("UPDATE locations SET parent_location_id = ? WHERE id = ?", (row["parent_location_id"], row["id"]))
 
 
 def local_today() -> str:
@@ -1776,3 +1964,187 @@ def local_today() -> str:
 def parse_today(value: str | None = None) -> date:
     raw = value or local_today()
     return date.fromisoformat(raw)
+
+
+# --- dated notes per firearm -----------------------------------------------
+
+def _note_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "firearm_id": row["firearm_id"],
+        "noted_on": row["noted_on"],
+        "body": row["body"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+        "photos": list_photos(conn, "note", row["id"]),
+    }
+
+
+def list_firearm_notes(conn: sqlite3.Connection, firearm_id: int) -> list[dict]:
+    rows = conn.execute(
+        "SELECT * FROM firearm_notes WHERE firearm_id = ? ORDER BY noted_on DESC, id DESC", (firearm_id,)
+    ).fetchall()
+    return [_note_dict(conn, row) for row in rows]
+
+
+def _require_note(conn: sqlite3.Connection, note_id: int) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM firearm_notes WHERE id = ?", (note_id,)).fetchone()
+    if row is None:
+        raise NotFound("Note not found")
+    return row
+
+
+def create_firearm_note(conn: sqlite3.Connection, firearm_id: int, data: dict, today: str) -> dict:
+    _require_firearm(conn, firearm_id)
+    noted_on = parse_date(data.get("noted_on"), "Date") or today
+    body = clean_text(data.get("body"), "Note", 20000)
+    if not body.strip():
+        raise BadInput("Write something in the note")
+    now = utcnow_iso()
+    with transaction(conn):
+        cursor = conn.execute(
+            "INSERT INTO firearm_notes (firearm_id, noted_on, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            (firearm_id, noted_on, body, now, now),
+        )
+    return _note_dict(conn, _require_note(conn, int(cursor.lastrowid)))
+
+
+def update_firearm_note(conn: sqlite3.Connection, note_id: int, data: dict) -> dict:
+    current = _require_note(conn, note_id)
+    noted_on = current["noted_on"]
+    body = current["body"]
+    if "noted_on" in data:
+        noted_on = parse_date(data.get("noted_on"), "Date", required=True)
+    if "body" in data:
+        body = clean_text(data.get("body"), "Note", 20000)
+        if not body.strip():
+            raise BadInput("Write something in the note, or delete it")
+    with transaction(conn):
+        conn.execute(
+            "UPDATE firearm_notes SET noted_on = ?, body = ?, updated_at = ? WHERE id = ?",
+            (noted_on, body, utcnow_iso(), note_id),
+        )
+    return _note_dict(conn, _require_note(conn, note_id))
+
+
+def delete_firearm_note(conn: sqlite3.Connection, note_id: int) -> list[str]:
+    _require_note(conn, note_id)
+    names = [row[0] for row in conn.execute("SELECT filename FROM photos WHERE owner_type = 'note' AND owner_id = ?", (note_id,))]
+    with transaction(conn):
+        conn.execute("DELETE FROM photos WHERE owner_type = 'note' AND owner_id = ?", (note_id,))
+        conn.execute("DELETE FROM firearm_notes WHERE id = ?", (note_id,))
+    return names
+
+
+def note_search_text(conn: sqlite3.Connection) -> dict[int, str]:
+    out: dict[int, str] = {}
+    for row in conn.execute("SELECT firearm_id, body FROM firearm_notes"):
+        out[row[0]] = (out.get(row[0], "") + " " + row[1]).strip()
+    return out
+
+
+# --- round-count adjustments ---------------------------------------------------
+# A missed range day or a corrected total is stored as a dated +/- entry, never
+# as an overwritten number, so the history stays auditable.
+
+def _adjustment_dict(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "firearm_id": row["firearm_id"],
+        "rounds": row["rounds"],
+        "happened_on": row["happened_on"],
+        "happened_time": display_clock(row["happened_at"], bool(row["time_explicit"])),
+        "reason": row["reason"],
+        "created_at": row["created_at"],
+    }
+
+
+def list_round_adjustments(conn: sqlite3.Connection, firearm_id: int) -> list[dict]:
+    rows = conn.execute(
+        "SELECT * FROM round_adjustments WHERE firearm_id = ? ORDER BY happened_at DESC, id DESC", (firearm_id,)
+    ).fetchall()
+    return [_adjustment_dict(row) for row in rows]
+
+
+def _adjustment_when(data: dict, today: str, current: sqlite3.Row | None = None) -> tuple[str, str, int]:
+    if current is not None and "happened_on" not in data and "happened_time" not in data:
+        return current["happened_on"], current["happened_at"], int(current["time_explicit"])
+    day = parse_date(data.get("happened_on"), "Date") or (current["happened_on"] if current is not None else today)
+    clock = parse_clock(data.get("happened_time"), "Time")
+    if clock:
+        return day, f"{day}T{clock}", 1
+    if day == today and current is None:
+        now = local_now_naive()
+        return day, now, 1
+    return day, f"{day}T00:00:00", 0
+
+
+def _check_lifetime(conn: sqlite3.Connection, firearm_id: int, change: int) -> None:
+    if round_stats(conn, firearm_id)["lifetime_rounds"] + change < 0:
+        raise BadInput("That would make lifetime rounds negative")
+
+
+def create_round_adjustment(conn: sqlite3.Connection, firearm_id: int, data: dict, today: str) -> dict:
+    _require_firearm(conn, firearm_id)
+    if data.get("set_total") not in (None, ""):
+        target = parse_int(data.get("set_total"), "Total", minimum=0)
+        rounds = target - round_stats(conn, firearm_id)["lifetime_rounds"]
+        if rounds == 0:
+            raise BadInput("Lifetime rounds are already at that total")
+        default_reason = f"Set total to {target:,}"
+    else:
+        try:
+            rounds = int(str(data.get("rounds")).strip())
+        except (TypeError, ValueError) as exc:
+            raise BadInput("Rounds must be a whole number") from exc
+        if rounds == 0 or abs(rounds) > 1_000_000:
+            raise BadInput("Rounds must be a non-zero number")
+        default_reason = ""
+    _check_lifetime(conn, firearm_id, rounds)
+    day, at, explicit = _adjustment_when(data, today)
+    reason = clean_text(data.get("reason"), "Reason", 500) or default_reason
+    now = utcnow_iso()
+    with transaction(conn):
+        cursor = conn.execute(
+            """
+            INSERT INTO round_adjustments (firearm_id, rounds, happened_on, happened_at, time_explicit, reason, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (firearm_id, rounds, day, at, explicit, reason, now, now),
+        )
+    return _adjustment_dict(conn.execute("SELECT * FROM round_adjustments WHERE id = ?", (cursor.lastrowid,)).fetchone())
+
+
+def _require_adjustment(conn: sqlite3.Connection, adjustment_id: int) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM round_adjustments WHERE id = ?", (adjustment_id,)).fetchone()
+    if row is None:
+        raise NotFound("Adjustment not found")
+    return row
+
+
+def update_round_adjustment(conn: sqlite3.Connection, adjustment_id: int, data: dict, today: str) -> dict:
+    current = _require_adjustment(conn, adjustment_id)
+    rounds = current["rounds"]
+    if "rounds" in data:
+        try:
+            rounds = int(str(data.get("rounds")).strip())
+        except (TypeError, ValueError) as exc:
+            raise BadInput("Rounds must be a whole number") from exc
+        if rounds == 0:
+            raise BadInput("Rounds must be a non-zero number; delete the entry instead")
+    _check_lifetime(conn, current["firearm_id"], rounds - current["rounds"])
+    day, at, explicit = _adjustment_when(data, today, current)
+    reason = clean_text(data.get("reason"), "Reason", 500) if "reason" in data else current["reason"]
+    with transaction(conn):
+        conn.execute(
+            "UPDATE round_adjustments SET rounds = ?, happened_on = ?, happened_at = ?, time_explicit = ?, reason = ?, updated_at = ? WHERE id = ?",
+            (rounds, day, at, explicit, reason, utcnow_iso(), adjustment_id),
+        )
+    return _adjustment_dict(_require_adjustment(conn, adjustment_id))
+
+
+def delete_round_adjustment(conn: sqlite3.Connection, adjustment_id: int) -> None:
+    current = _require_adjustment(conn, adjustment_id)
+    _check_lifetime(conn, current["firearm_id"], -current["rounds"])
+    with transaction(conn):
+        conn.execute("DELETE FROM round_adjustments WHERE id = ?", (adjustment_id,))

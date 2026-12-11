@@ -23,7 +23,7 @@ from app.errors import BadInput, Conflict
 from app.lock import data_lock
 from app.photos import SAFE_FILENAME, open_image
 from app.photos import _write_thumb
-from app.repository import ADDED_COLUMNS, ADDED_TABLES, IMPORT_ORDER, STATUSES, TABLES, dump_all, load_dump
+from app.repository import ADDED_COLUMNS, ADDED_TABLES, IMPORT_ORDER, LOCATION_KINDS, STATUSES, TABLES, dump_all, load_dump
 from app.settings import Settings
 
 log = logging.getLogger(__name__)
@@ -35,12 +35,14 @@ _OWNERS = {
     "serial": "firearm_serials",
     "range_day": "range_days",
     "license": "licenses",
+    "note": "firearm_notes",
 }
 _KINDS = {
     "firearm": {"gallery", "serial", "receipt", "document"},
     "serial": {"serial"},
     "range_day": {"target"},
     "license": {"front", "back"},
+    "note": {"note"},
 }
 
 
@@ -172,6 +174,41 @@ def validate_backup(manifest: dict, data: dict, files: dict[str, bytes]) -> None
     for row in data["accessory_moves"]:
         if row["accessory_id"] not in ids["accessories"]:
             raise BadInput("Accessory history points at a missing accessory")
+    for row in data["locations"]:
+        if row["kind"] not in LOCATION_KINDS:
+            raise BadInput("A location kind is invalid")
+        if row["parent_location_id"] is not None and row["parent_location_id"] not in ids["locations"]:
+            raise BadInput("A location sits inside a missing location")
+    for row in data["round_adjustments"]:
+        if row["firearm_id"] not in ids["firearms"] or not _is_int(row["rounds"]):
+            raise BadInput("A round adjustment is invalid")
+    for row in data["firearm_notes"]:
+
+        if row["firearm_id"] not in ids["firearms"] or not isinstance(row["body"], str):
+            raise BadInput("A firearm note is invalid")
+    for row in data["magazines"]:
+        if row["firearm_id"] not in ids["firearms"] or not _is_int(row["capacity"]) or row["capacity"] < 1:
+            raise BadInput("A magazine is invalid")
+    for row in data["range_sessions"]:
+        if row["status"] not in ("active", "ended"):
+            raise BadInput("A range session status is invalid")
+        if row["range_day_id"] is not None and row["range_day_id"] not in ids["range_days"]:
+            raise BadInput("A range session points at a missing range day")
+    for row in data["range_session_guns"]:
+        if row["session_id"] not in ids["range_sessions"] or row["firearm_id"] not in ids["firearms"]:
+            raise BadInput("A range session firearm is invalid")
+        if row["ammo_id"] is not None and row["ammo_id"] not in ids["ammo"]:
+            raise BadInput("A range session points at missing ammo")
+    for row in data["range_session_taps"]:
+        if row["session_id"] not in ids["range_sessions"] or row["firearm_id"] not in ids["firearms"]:
+            raise BadInput("A range session tap is invalid")
+        if row["kind"] not in ("rounds", "malfunction") or not _is_int(row["delta"]):
+            raise BadInput("A range session tap is invalid")
+    for row in data["malfunctions"]:
+        if row["range_day_id"] not in ids["range_days"] or row["firearm_id"] not in ids["firearms"]:
+            raise BadInput("A malfunction points at a missing range day or firearm")
+    if len([row for row in data["range_sessions"] if row["status"] == "active"]) > 1:
+        raise BadInput("A backup can hold only one active range session")
     for row in data["ammo"]:
         _optional_int(row["location_id"], "Ammo points at a missing location")
         if row["location_id"] is not None and row["location_id"] not in ids["locations"]:

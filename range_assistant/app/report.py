@@ -18,6 +18,15 @@ _REGULAR = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
 _BOLD = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
 
 
+def lifetime_text(gun: dict) -> str:
+    total = f"{gun.get('lifetime_rounds', 0):,}"
+    prior = gun.get("prior_rounds") or 0
+    if not prior:
+        return total
+    mark = "~" if gun.get("prior_rounds_estimated", True) else ""
+    return f"{mark}{total} (incl. {mark}{prior:,}{' est.' if mark else ''} before tracking)"
+
+
 def _money(value) -> str:
     if value is None:
         return "—"
@@ -102,6 +111,7 @@ def build_html(conn, files_dir: Path, today: date) -> str:
                   <p><strong>Purchased:</strong> {_esc(gun['purchase_date'] or "—")}
                      from {_esc(gun['purchased_from'] or "—")} for {_money(gun['purchase_price'])}</p>
                   <p><strong>Current value:</strong> {_money(gun['current_value'])}</p>
+                  <p><strong>Lifetime rounds:</strong> {html.escape(lifetime_text(gun))}</p>
                   {"<p class='notes'>" + _esc(gun['notes']) + "</p>" if gun["notes"] else ""}
                   <div class="photos">{photos}</div>
                 </article>
@@ -270,6 +280,7 @@ def build_pdf(conn, files_dir: Path, today: date) -> bytes:
                 f"Purchased: {gun['purchase_date'] or '—'} from {gun['purchased_from'] or '—'} for {_money(gun['purchase_price'])}"
             )
             say(f"Current value: {_money(gun['current_value'])}")
+            say(f"Lifetime rounds: {lifetime_text(gun)}")
             if gun["notes"]:
                 say(gun["notes"], size=10)
             image_block(_photo_jpeg(files_dir, gun["photos"]["serial"]), "Serial photo")

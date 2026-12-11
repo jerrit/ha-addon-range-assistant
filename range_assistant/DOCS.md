@@ -28,6 +28,24 @@ Records that only have a date — including ones saved before times existed — 
 
 **Needs attention** on Home lists what needs action first (cleaning due, licenses expiring or expired, ammo at or under its alert level), then firearms missing a serial number, a photo, a current value, or a receipt. Tap a row to fix it.
 
+## Range Mode
+
+Live round counting at the range, built for one thumb and gloves.
+
+1. Tap **Range Mode** on Home or the Range tab (or **+ → Range Mode**). Tick the guns you brought; a bag location chip such as "🎒 Range bag (2)" selects everything in that bag. Picking an ammo lot per gun is optional (**Skip · not tracking** is fine), then tap **Hot range!**
+2. Each gun gets a card. Tap a **magazine** button to add a full mag (+15), or the cartridge buttons for **+1 / +5 / +10 / −1**. **Undo** reverses the last tap. The wrench logs a **malfunction** (FTF, FTE, double feed, light strike, other, with an optional note). **✎ note** adds a dated note to that gun.
+3. Tap **Cease fire**. The session becomes today's range day (start time, rounds and ammo per gun, malfunctions). Add target photos and notes on the summary screen.
+
+Every tap is saved to the add-on immediately, so locking the phone or reloading never loses the count; Range Mode reopens the running session. Editing or deleting that range day later puts ammo back exactly like any other range day. Ammo is never required: with no lot chosen, rounds still count for the gun. If a lot runs out, it stops at 0 and shows "count may be off" (record a count on the ammo page to fix it).
+
+**Magazines** are per gun (firearm page → Magazines): capacity, how many you own, and an optional label. **Quick buttons** default to +1, +5, +10, −1; change them per gun on the firearm page or for every gun under **More → Range Mode quick buttons**.
+
+**Lifetime rounds** = rounds fired before tracking (an estimate you enter on the firearm page or form, shown with "~") + logged range days + **adjustments**. Use **Adjust count** on the firearm page for a missed range day ("Add rounds") or to correct the total ("Set total to…", which stores the difference). Adjustments are listed on the firearm page and can be edited or deleted. Rounds since cleaning do not include the before-tracking estimate; enter **Rounds since last cleaning (estimate)** if you want a starting point, used only until the first logged cleaning. Adjustments dated after the latest cleaning count toward rounds since cleaning.
+
+**Notes**: every firearm has a Notes card (tap to edit) and a dated **Notes log** with optional photos. The Firearms search also searches notes.
+
+**Locations** have a kind (safe, cabinet/closet, vehicle, bag, holster/on-body, other) with an icon, and can sit inside another location (a bag in the truck). Locations from 1.2 and earlier are set to "other".
+
 **Status** (firearm page → Ownership → Change status): Owned, Sold, Transferred, Lost, or Stolen, with a date, the buyer or recipient (or a police report number), a price, and notes. Every change is kept as history, so you can mark a gun sold and later bought back. Guns that are not Owned are hidden from the Firearms list by default (use the **Sold, lost, stolen** or **All** chip), left out of collection value, Needs attention, the insurance report, and per-gun MQTT sensors. Their range days stay in your history and lifetime rounds. Prefer changing the status over deleting, so the record survives.
 
 **Theft / loss report** (firearm page) downloads a PDF for police or your insurer: the serial number in large type, extra serialized parts, the serial photo, status details, description and notes, purchase date, seller, price, value, attached accessories with their serials, every gallery photo, and receipts. It has blank lines for the agency and case number. For several guns, open `api/theft-report.pdf?ids=1,2` in the panel; it adds a summary page.
@@ -65,16 +83,17 @@ Turn MQTT off in the add-on options if you do not want sensors. When it is on:
 
 Discovery uses the prefix in the options (default `homeassistant`). States are retained. If the add-on stops, entities go unavailable.
 
-**These values are never published:** serial numbers, serial photos, license numbers, holder names, notes, purchase details, and the storage location of a specific firearm.
+**These values are never published:** serial numbers, serial photos, license numbers, holder names, notes and the notes log, malfunction notes, location kinds, purchase details, and the storage location of a specific firearm.
 
 Each owned firearm is a device named from make, model, and caliber (not the serial). Object ids use the firearm's internal id, which does not change if you rename it:
 
 | Entity | Meaning |
 | --- | --- |
-| `sensor.ra_firearm_<id>_lifetime_rounds` | Lifetime rounds, `total_increasing` |
+| `sensor.ra_firearm_<id>_lifetime_rounds` | Lifetime rounds, including the before-tracking estimate and adjustments |
 | `sensor.ra_firearm_<id>_rounds_since_cleaning` | Rounds since the last cleaning |
 | `sensor.ra_firearm_<id>_last_fired` | Timestamp of the last range day, once one exists |
 | `binary_sensor.ra_firearm_<id>_cleaning_due` | On when the cleaning interval is set and rounds since cleaning have reached it |
+| `sensor.ra_firearm_<id>_malfunctions` | Malfunctions logged in Range Mode (saved range days plus the running session) |
 
 The binary sensor stays off when no interval is set. Set the interval on the firearm page.
 
@@ -90,6 +109,8 @@ Collection device **Range Assistant**:
 | `sensor.ra_location_<id>_gun_count` | Guns in that storage location. The friendly name is the location name. |
 | `sensor.ra_needs_attention` | Number of rows in Needs attention on Home |
 | `sensor.ra_ammo_on_hand` | All ammo on hand, in rounds |
+| `binary_sensor.ra_range_session_active` | On while a Range Mode session is running |
+| `sensor.ra_session_rounds` | Rounds counted so far in the running session |
 
 Each ammo line is a device named from caliber, brand, and load. Cost, notes, and where it is stored are not published:
 

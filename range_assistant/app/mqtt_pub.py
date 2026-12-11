@@ -42,6 +42,11 @@ def _timestamp_state(value: str) -> str:
 
 def collect_snapshot(conn, today, warning_days: int) -> dict:
     """Fields that are safe to publish. Secrets are not copied onto this dict."""
+    from app.sessions import active_session_id, get_session, malfunction_totals
+
+    malfunctions = malfunction_totals(conn)
+    live_id = active_session_id(conn)
+    live = get_session(conn, live_id) if live_id else None
     firearms = []
     for gun in list_firearms(conn, status="owned"):
         firearms.append(
@@ -55,6 +60,7 @@ def collect_snapshot(conn, today, warning_days: int) -> dict:
                 "last_fired": gun["last_fired"],
                 "cleaning_due": gun["cleaning_due"],
                 "cleaning_interval": gun["cleaning_interval"],
+                "malfunctions": malfunctions.get(gun["id"], 0),
             }
         )
     licenses = []
@@ -98,6 +104,8 @@ def collect_snapshot(conn, today, warning_days: int) -> dict:
             "range_days_this_year": home["range_days_this_year"],
             "needs_attention": len(home["needs_attention"]),
             "ammo_on_hand": home["ammo_on_hand"],
+            "session_active": live is not None,
+            "session_rounds": live["total_rounds"] if live else 0,
         },
     }
 
@@ -239,6 +247,25 @@ def build_messages(snapshot: dict, prefix: str = "homeassistant") -> list[tuple[
         unit_of_measurement="rounds",
         icon="mdi:ammunition",
     )
+    add_binary(
+        collection,
+        "ra_range_session_active",
+        "Range session active",
+        "range_assistant/collection/session_active",
+        "on" if stats.get("session_active") else "off",
+        device_class="running",
+        icon="mdi:target-account",
+    )
+    add_sensor(
+        collection,
+        "ra_session_rounds",
+        "Range session rounds",
+        "range_assistant/collection/session_rounds",
+        str(stats.get("session_rounds", 0)),
+        state_class="measurement",
+        unit_of_measurement="rounds",
+        icon="mdi:counter",
+    )
     for line in snapshot.get("ammo", []):
         label = _one_line(" ".join(part for part in (line["caliber"], line["brand"], line["load"]) if part)) or "Ammo"
         device = {
@@ -319,6 +346,15 @@ def build_messages(snapshot: dict, prefix: str = "homeassistant") -> list[tuple[
             "on" if gun["cleaning_due"] else "off",
             device_class="problem",
             icon="mdi:broom",
+        )
+        add_sensor(
+            device,
+            f"ra_firearm_{gun['id']}_malfunctions",
+            "Malfunctions",
+            f"{base}/malfunctions",
+            str(gun.get("malfunctions", 0)),
+            state_class="total",
+            icon="mdi:wrench-clock",
         )
     for item in snapshot["licenses"]:
         label = _one_line(f"{item['doc_type']} {item['issuing_state']}".strip()) or "License"
