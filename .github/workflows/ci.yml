@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests (Python 3.12)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: range_assistant
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            range_assistant/requirements.txt
+            range_assistant/requirements-dev.txt
+      - name: Install system tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+      - name: Run tests
+        env:
+          MQTT_ENABLED: "false"
+          RECALL_WATCH: "false"
+        run: python -m pytest -q
+
+  lint:
+    name: Lint (ruff, non-blocking)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install ruff
+      - run: ruff check --output-format=github --exit-zero range_assistant/app range_assistant/tests
+      - name: Add-on linter
+        uses: frenck/action-addon-linter@v2
+        with:
+          path: "."
+        continue-on-error: true
+
+  build:
+    name: Build image (${{ matrix.arch }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build ${{ matrix.arch }} image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: range_assistant
+          file: range_assistant/Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          build-args: |
+            BUILD_ARCH=${{ matrix.arch }}
+          push: false
+          load: true
+          tags: range-assistant:ci-${{ matrix.arch }}
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
+      - name: Smoke test the image
+        run: |
+          docker run -d --name ra -p 8099:8099 -e MQTT_ENABLED=false -e RECALL_WATCH=false range-assistant:ci-${{ matrix.arch }}
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8099/api/health; then echo; exit 0; fi
+            sleep 1
+          done
+          docker logs ra
+          exit 1

@@ -4,6 +4,8 @@
 
 # Range Assistant
 
+[![CI](https://github.com/jerrit/ha-addon-range-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/jerrit/ha-addon-range-assistant/actions/workflows/ci.yml)
+
 Home Assistant add-on for documenting firearms and logging range days, with photos. The database, serial numbers, and photo files stay on the Home Assistant host under the add-on's `/data` directory. Nothing in the app calls out to the internet.
 
 ## Screenshots
@@ -129,6 +131,21 @@ docker run --rm -p 8099:8099 -v "$PWD/data:/data" -e MQTT_ENABLED=false range-as
 ```
 
 Home Assistant's builder still passes `BUILD_FROM` from `build.yaml` for amd64 and aarch64.
+
+## Development and tests
+
+CI runs the test suite on Python 3.12 and builds the add-on image for amd64 on every push and pull request to `main`.
+
+From `range_assistant/`, with Python 3.12 and `pdftotext` (from `poppler-utils`) installed for the PDF tests:
+
+```bash
+python -m venv .venv
+. .venv/bin/activate
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+The tests use a temporary data directory and need no network, no Home Assistant, and no broker. `requirements-dev.txt` adds pytest, httpx and pypdf to the add-on's own requirements. See [CONTRIBUTING.md](CONTRIBUTING.md) for the release checklist and the data-safety rules.
 
 ## Layout
 
