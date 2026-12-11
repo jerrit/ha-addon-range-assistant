@@ -38,7 +38,32 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h9l2-2h5v3h-2l-1 3H8v-2H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 14V9h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         Firearms
       </button>
-      <button class="fab" type="button" data-action="open-create" aria-label="Add">+</button>
+      <button class="fab" type="button" data-action="open-create" aria-label="Add"><svg class="fab-head" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+        <defs>
+          <radialGradient id="fabBrass" cx="36%" cy="28%" r="78%"><stop offset="0" stop-color="#f6e3a4"/><stop offset="0.38" stop-color="#dcb85f"/><stop offset="0.72" stop-color="#b98f3a"/><stop offset="1" stop-color="#7d5c1d"/></radialGradient>
+          <linearGradient id="fabRim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f1d98c"/><stop offset="0.45" stop-color="#a37c2c"/><stop offset="0.6" stop-color="#c9a24a"/><stop offset="1" stop-color="#6b4e17"/></linearGradient>
+          <radialGradient id="fabGroove" cx="50%" cy="50%" r="50%"><stop offset="0.86" stop-color="#000" stop-opacity="0"/><stop offset="0.93" stop-color="#3d2c0c" stop-opacity="0.55"/><stop offset="1" stop-color="#2a1e07" stop-opacity="0.75"/></radialGradient>
+          <radialGradient id="fabSeat" cx="50%" cy="42%" r="60%"><stop offset="0" stop-color="#5a4214"/><stop offset="1" stop-color="#8a6724"/></radialGradient>
+          <radialGradient id="fabPrimer" cx="38%" cy="30%" r="72%"><stop offset="0" stop-color="#f4f6f8"/><stop offset="0.4" stop-color="#cdd3d9"/><stop offset="0.8" stop-color="#9aa3ac"/><stop offset="1" stop-color="#6e777f"/></radialGradient>
+          <radialGradient id="fabDimple" cx="42%" cy="36%" r="70%"><stop offset="0" stop-color="#b9c0c7"/><stop offset="0.7" stop-color="#8d969e"/><stop offset="1" stop-color="#6b747c"/></radialGradient>
+          <path id="fabArcTop" d="M32 32 m -23.2 0 a 23.2 23.2 0 0 1 46.4 0"/>
+          <path id="fabArcBottom" d="M32 32 m -23.2 0 a 23.2 23.2 0 0 0 46.4 0"/>
+        </defs>
+        <circle cx="32" cy="32" r="31.4" fill="url(#fabRim)"/>
+        <circle cx="32" cy="32" r="29.6" fill="url(#fabBrass)"/>
+        <circle cx="32" cy="32" r="29.6" fill="url(#fabGroove)"/>
+        <g fill="#5b4212" opacity="0.62" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="4.6" font-weight="700" letter-spacing="0.9">
+          <text><textPath href="#fabArcTop" startOffset="50%" text-anchor="middle">RANGE ★ ASST</textPath></text>
+          <text><textPath href="#fabArcBottom" startOffset="50%" text-anchor="middle">9MM LUGER</textPath></text>
+        </g>
+        <circle cx="32" cy="32.4" r="14.6" fill="#4a350e" opacity="0.45"/>
+        <circle cx="32" cy="32" r="14.2" fill="url(#fabSeat)"/>
+        <circle cx="32" cy="32" r="12.8" fill="url(#fabPrimer)"/>
+        <circle cx="32" cy="32" r="12.8" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="0.7"/>
+        <circle cx="32" cy="32.3" r="7.2" fill="url(#fabDimple)" opacity="0.55"/>
+        <path d="M32 25.6v12.8M25.6 32h12.8" stroke="#ffffff" stroke-opacity="0.55" stroke-width="3.4" stroke-linecap="round" transform="translate(0 0.7)"/>
+        <path d="M32 25.6v12.8M25.6 32h12.8" stroke="#1b222b" stroke-width="3.4" stroke-linecap="round"/>
+      </svg></button>
       <button class="tab" type="button" data-tab="range" data-href="#/range" aria-label="Range days">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         Range

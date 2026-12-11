@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.1
+
+- The center **+** button in the bottom bar is now a perfect circle. It measured 74 × 64 px because the browser's default button padding (1px 6px) was added on top of `box-sizing: content-box` and the 3px border. The nav's grid was not squashing it. It is now a fixed 60 × 60 px at every width (`aspect-ratio: 1`, `flex-shrink: 0`, no padding, `border-box`).
+- It is redesigned as the back of a centerfire cartridge seen straight on: a brass head with a metallic gradient, a rim and extractor-groove shading, a stamped "RANGE ★ ASST" over "9MM LUGER", and a recessed nickel primer with a firing-pin dimple and a bold graphite +. It is drawn as an inline SVG. Tapping it shrinks it slightly, like pressing it in. The aria label is still "Add".
+
 ## 1.5.0
 
 - **Privacy mode** (More → Privacy & PIN): serial numbers, license numbers, and dollar amounts show as dots and serial photos are blurred, on every screen. **Show for 10 seconds** on a firearm reveals its serial. Reports, backups, and MQTT are unchanged.

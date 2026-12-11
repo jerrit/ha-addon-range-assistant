@@ -156,19 +156,37 @@ body.has-save main {
 .tab.active { color: var(--primary); }
 .tab.active svg { background: var(--accent-soft); }
 .fab {
-  width: 56px;
-  height: 56px;
-  margin: -18px auto 6px;
+  /* 1.5.1: a perfect circle. The browser's default button padding (1px 6px)
+     plus content-box sizing made it 74 × 64. */
+  box-sizing: border-box;
+  width: 60px;
+  height: 60px;
+  min-width: 60px;
+  min-height: 60px;
+  max-width: 60px;
+  flex: 0 0 60px;
+  flex-shrink: 0;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  margin: -20px auto 4px;
+  justify-self: center;
+  align-self: end;
   border: 0;
   border-radius: 50%;
-  background: var(--brand-grad);
-  color: #ffffff;
-  font-size: 34px;
+  background: transparent;
+  color: #1b222b;
   line-height: 1;
-  border: 3px solid var(--nav);
-  box-sizing: content-box;
-  box-shadow: 0 6px 16px rgba(0, 60, 140, 0.32);
+  -webkit-appearance: none;
+  appearance: none;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 0 0 3px var(--nav), 0 6px 16px rgba(0, 0, 0, 0.38);
+  transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
+  -webkit-tap-highlight-color: transparent;
 }
+.fab .fab-head { display: block; width: 60px; height: 60px; border-radius: 50%; pointer-events: none; }
+.fab:active { transform: scale(0.93) translateY(1px); filter: brightness(0.9); box-shadow: 0 0 0 3px var(--nav), inset 0 2px 6px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3); }
+.fab:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; }
 
 .card, .serial-card, .stat, .row, .gun-row, .license-card {
   background: var(--card);
@@ -410,7 +428,7 @@ label { display: block; font-weight: 650; margin: 12px 0; }
   margin-bottom: 12px;
   box-shadow: 0 4px 12px rgba(0, 60, 150, 0.22);
 }
-.primary:active, .fab:active, .stepper button:active { filter: brightness(0.94); }
+.primary:active, .stepper button:active { filter: brightness(0.94); }
 .danger { background: transparent; color: var(--danger); }
 .ghost { background: var(--tint); color: var(--primary); border: 1px solid var(--accent-line); }
 .savebar {
