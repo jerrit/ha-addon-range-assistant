@@ -1,0 +1,25 @@
+configuration:
+  mqtt_enabled:
+    name: Enable MQTT
+    description: >-
+      Publish collection and firearm sensors for automations.
+      Serial numbers and license numbers are never published.
+  mqtt_host:
+    name: MQTT host
+    description: >-
+      Leave empty to use the Mosquitto add-on through the Supervisor
+      services API when that add-on is installed.
+  mqtt_port:
+    name: MQTT port
+  mqtt_username:
+    name: MQTT username
+  mqtt_password:
+    name: MQTT password
+  mqtt_discovery_prefix:
+    name: MQTT discovery prefix
+    description: Usually homeassistant.
+  expiration_warning_days:
+    name: License expiration warning
+    description: >-
+      Days before a license expires when its "expiring soon" sensor turns on.
+      The default is 90. Already expired licenses stay on.

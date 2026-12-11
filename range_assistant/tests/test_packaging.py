@@ -1,0 +1,45 @@
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_addon_metadata_and_icons():
+    config = (ROOT / "config.yaml").read_text(encoding="utf-8")
+    assert 'version: "1.0.0"' in config
+    assert "ingress: true" in config
+    assert "mdi:target" in config
+    assert "amd64" in config
+    assert "aarch64" in config
+    build = (ROOT / "build.yaml").read_text(encoding="utf-8")
+    assert "amd64" in build and "aarch64" in build
+    docs = (ROOT / "DOCS.md").read_text(encoding="utf-8")
+    assert "/data" in docs
+    assert "binary_sensor.ra_firearm_" in docs
+    assert "serial number" in docs.lower()
+    readme = (ROOT.parent / "README.md").read_text(encoding="utf-8")
+    assert "Add-on store" in readme
+    icon = Image.open(ROOT / "icon.png")
+    logo = Image.open(ROOT / "logo.png")
+    assert icon.size == (128, 128)
+    assert logo.size == (250, 100)
+    html = (ROOT / "app" / "static" / "index.html").read_text(encoding="utf-8")
+    script = (ROOT / "app" / "static" / "js" / "app.js").read_text(encoding="utf-8")
+    for label in ("Home", "Firearms", "Range", "More"):
+        assert label in html
+    assert 'capture="environment"' in script
+    assert "localStorage" in script
+
+
+def test_ingress_base_and_shell(client):
+    http, _data = client
+    page = http.get("/")
+    assert page.status_code == 200
+    assert 'base href="/"' in page.text
+    health = http.get("/api/health")
+    assert health.status_code == 200
+    assert health.json()["schema"] == 1
+    ingress = http.get("/", headers={"X-Ingress-Path": "/api/hassio_ingress/abc"})
+    assert 'base href="/api/hassio_ingress/abc/"' in ingress.text
+    assert 'content="/api/hassio_ingress/abc"' in ingress.text

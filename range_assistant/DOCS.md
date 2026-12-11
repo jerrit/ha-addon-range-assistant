@@ -1,0 +1,141 @@
+# Range Assistant
+
+Document firearms and log range days on the Home Assistant system you already trust. Photos, serial numbers, and license numbers stay in this add-on's `/data` folder. The app does not call the internet.
+
+Open it from the sidebar (target icon). The layout is a phone screen: Home, Firearms, Range, and More, plus the center **+** button for a range day, a photo, or a cleaning.
+
+## Install
+
+Add this repository in **Settings → Add-ons → Add-on store → Repositories**, install **Range Assistant**, and start it. The panel uses Home Assistant ingress. Leave the host port unpublished so the collection is not reachable without logging into Home Assistant.
+
+## What to record
+
+Each firearm has make, model, caliber (free text, with suggestions), type, purchase date, price, and where you bought it, current value, and notes. The **serial number** is its own field on the form and a large line on the firearm page. Add a **serial photo** (a close-up of the stamp) separately from the gallery. If the gun has more than one stamped part, add those under **Other serialized parts** with a label such as Slide or Barrel. Each of those can have its own photo.
+
+Caliber is not a fixed list. Suggestions are there to tap; you can type anything.
+
+**Locations** (More → Locations) are a list you define: Main safe, Bedroom safe, Truck, Loaned to someone, Gunsmith. Each firearm has one location. The firearms list can filter or group by it. Changing the location records a short history (date, from, to). The location is on the firearm page and in the insurance report. It is not published as a per-gun Home Assistant sensor.
+
+**Range days** have a date, a range name, optional weather you type yourself, notes, and one or more firearms. Rounds use **+** and **−**. Target photos attach to the day. If you leave a form, the draft is kept in the browser and restored when you come back.
+
+**Cleaning** is logged per firearm. Set a cleaning interval in rounds on the firearm. Rounds since cleaning are the rounds from range days dated *after* the last cleaning. Rounds on the cleaning date itself count as already cleaned, so log the range day first and the cleaning second when they happen the same day. Lifetime rounds are every round ever logged for that gun.
+
+**Licenses & documents** (under More) cover carry licenses (LTC, CHL, CCW), C&R, FFL, NFA tax stamps, and Form 4. Each one has type, issuing state, license number, holder, issue date, expiration, notes, and front/back photos. A stamp or Form 4 can be linked to one firearm. You can keep more than one.
+
+On a phone, **Take photo** uses the camera (`capture`). **Choose from library** picks an existing picture. Receipts and documents can be a photo or a PDF.
+
+## Backups and export
+
+Home Assistant backups include this add-on's `/data` directory:
+
+- `range_assistant.db` — the database
+- `files/` — original photos and PDFs
+- `thumbs/` — previews only
+- `backups/` — safety copies
+- `options.json` — these add-on options
+
+Do not exclude `/data` from backups. That folder is the collection.
+
+The app copies the database into `/data/backups` before it migrates to a new schema, and again before a restore. Updates do not wipe the database. If a restore file is invalid, the live data is left as it was.
+
+**More → Download full backup** saves a zip of `manifest.json`, `data.json`, and every file under `files/`. Keep that zip somewhere other than the Home Assistant box if you want a second copy. **Restore** on the backup page replaces the current collection with the zip. Read the confirmation; a safety copy is written first.
+
+**Insurance / theft report** downloads a PDF or a printable HTML file. It lists every firearm with photos, the serial number, extra serialized parts, storage location, purchase details, and current value. Licenses are included with their numbers. That file is for you. It is not uploaded anywhere.
+
+## MQTT entities
+
+Turn MQTT off in the add-on options if you do not want sensors. When it is on:
+
+- Leave **MQTT host** empty to use the Mosquitto add-on via the Supervisor services API (`http://supervisor/services/mqtt`), if that add-on is installed.
+- Or set host, port, username, and password for another broker on your network.
+
+Discovery uses the prefix in the options (default `homeassistant`). States are retained. If the add-on stops, entities go unavailable.
+
+**These values are never published:** serial numbers, serial photos, license numbers, holder names, notes, purchase details, and the storage location of a specific firearm.
+
+Each firearm is a device named from make, model, and caliber (not the serial). Object ids use the firearm's internal id, which does not change if you rename it:
+
+| Entity | Meaning |
+| --- | --- |
+| `sensor.ra_firearm_<id>_lifetime_rounds` | Lifetime rounds, `total_increasing` |
+| `sensor.ra_firearm_<id>_rounds_since_cleaning` | Rounds since the last cleaning |
+| `sensor.ra_firearm_<id>_last_fired` | Timestamp of the last range day, once one exists |
+| `binary_sensor.ra_firearm_<id>_cleaning_due` | On when the cleaning interval is set and rounds since cleaning have reached it |
+
+The binary sensor stays off when no interval is set. Set the interval on the firearm page.
+
+Collection device **Range Assistant**:
+
+| Entity | Meaning |
+| --- | --- |
+| `sensor.ra_gun_count` | Number of firearms |
+| `sensor.ra_total_value` | Sum of current values, USD |
+| `sensor.ra_total_rounds` | All logged rounds, `total_increasing` |
+| `sensor.ra_days_since_range` | Days since the latest range day |
+| `sensor.ra_range_days_this_year` | Range days in the current year |
+| `sensor.ra_location_<id>_gun_count` | Guns in that storage location. The friendly name is the location name. |
+
+Each license that has an expiration date:
+
+| Entity | Meaning |
+| --- | --- |
+| `sensor.ra_license_<id>_days_until_expiration` | Days until expiration, named by type and state only |
+| `binary_sensor.ra_license_<id>_expiring_soon` | On from the warning window through after expiration |
+
+The window is **License expiration warning** in the options. The default is 90 days. A license with no expiration (many tax stamps) does not get these sensors.
+
+### Example automation
+
+Replace `1` with the firearm id shown in the app's URL (`#/firearms/1`). The friendly name is the make and model, so the notification does not need a serial number.
+
+```yaml
+alias: Firearm cleaning due
+description: Range Assistant turns on binary_sensor.ra_firearm_1_cleaning_due
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.ra_firearm_1_cleaning_due
+    to: "on"
+actions:
+  - action: notify.notify
+    data:
+      title: Cleaning due
+      message: >-
+        {{ trigger.to_state.name }} has reached its cleaning interval.
+```
+
+A license reminder, again by type and state, never by number:
+
+```yaml
+alias: License expiring soon
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.ra_license_1_expiring_soon
+    to: "on"
+actions:
+  - action: notify.notify
+    data:
+      title: License expiring
+      message: >-
+        {{ trigger.to_state.name }} —
+        {{ states('sensor.ra_license_1_days_until_expiration') }} days.
+```
+
+`notify.notify` has to be a notify service you actually have, such as the companion app. The sensors only change state; Home Assistant sends the notification.
+
+## Options
+
+| Option | Default | Purpose |
+| --- | --- | --- |
+| Enable MQTT | on | Publish the sensors above |
+| MQTT host | empty | Empty uses the Mosquitto add-on when Supervisor can see it |
+| MQTT port | 1883 | Broker port |
+| MQTT username / password | empty | Used when a host is set, or filled from Supervisor |
+| MQTT discovery prefix | homeassistant | Discovery topic prefix |
+| License expiration warning | 90 | Days before expiration for the binary sensor |
+
+## If something looks wrong
+
+- The sidebar panel is blank after an update: pull to refresh. The page itself is not cached.
+- Rounds since cleaning did not drop: the cleaning date has to be on or after the range day. Same-day rounds are treated as already cleaned only when the cleaning date is that day.
+- MQTT entities never appear: confirm the broker, or install the Mosquitto add-on and leave the host empty. Check the add-on log. The app keeps working when the broker is down.
+- A restore was refused: the zip has to be a Range Assistant backup (`format` 1) with every photo file present. The current collection is unchanged.

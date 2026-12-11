@@ -1,0 +1,237 @@
+"""SQLite connection, migrations, and pre-migration backups.
+
+synchronous=FULL plus the backup API is deliberate: the collection, serials,
+and photo index have to survive a crash or an add-on update.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Callable, Sequence
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+
+SCHEMA_SQL = """
+CREATE TABLE schema_migrations (
+  version INTEGER PRIMARY KEY,
+  applied_at TEXT NOT NULL
+);
+
+CREATE TABLE locations (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE firearms (
+  id INTEGER PRIMARY KEY,
+  make TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  caliber TEXT NOT NULL DEFAULT '',
+  serial TEXT NOT NULL DEFAULT '',
+  firearm_type TEXT NOT NULL DEFAULT '',
+  purchase_date TEXT,
+  purchase_price_cents INTEGER,
+  purchased_from TEXT NOT NULL DEFAULT '',
+  current_value_cents INTEGER,
+  notes TEXT NOT NULL DEFAULT '',
+  location_id INTEGER REFERENCES locations(id) ON DELETE RESTRICT,
+  cleaning_interval INTEGER CHECK (cleaning_interval IS NULL OR cleaning_interval > 0),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  CHECK (length(make) > 0 OR length(model) > 0)
+);
+
+CREATE TABLE firearm_serials (
+  id INTEGER PRIMARY KEY,
+  firearm_id INTEGER NOT NULL REFERENCES firearms(id) ON DELETE CASCADE,
+  label TEXT NOT NULL,
+  serial TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE photos (
+  id INTEGER PRIMARY KEY,
+  owner_type TEXT NOT NULL,
+  owner_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  filename TEXT NOT NULL,
+  original_name TEXT NOT NULL DEFAULT '',
+  content_type TEXT NOT NULL DEFAULT '',
+  caption TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE location_history (
+  id INTEGER PRIMARY KEY,
+  firearm_id INTEGER NOT NULL REFERENCES firearms(id) ON DELETE CASCADE,
+  from_location_id INTEGER,
+  to_location_id INTEGER,
+  from_name TEXT NOT NULL DEFAULT '',
+  to_name TEXT NOT NULL DEFAULT '',
+  moved_at TEXT NOT NULL,
+  notes TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE range_days (
+  id INTEGER PRIMARY KEY,
+  shot_date TEXT NOT NULL,
+  location TEXT NOT NULL DEFAULT '',
+  weather TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE range_day_firearms (
+  id INTEGER PRIMARY KEY,
+  range_day_id INTEGER NOT NULL REFERENCES range_days(id) ON DELETE CASCADE,
+  firearm_id INTEGER NOT NULL REFERENCES firearms(id) ON DELETE CASCADE,
+  rounds INTEGER NOT NULL CHECK (rounds >= 0),
+  UNIQUE (range_day_id, firearm_id)
+);
+
+CREATE TABLE cleanings (
+  id INTEGER PRIMARY KEY,
+  firearm_id INTEGER NOT NULL REFERENCES firearms(id) ON DELETE CASCADE,
+  cleaned_at TEXT NOT NULL,
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE licenses (
+  id INTEGER PRIMARY KEY,
+  doc_type TEXT NOT NULL,
+  issuing_state TEXT NOT NULL DEFAULT '',
+  license_number TEXT NOT NULL DEFAULT '',
+  holder_name TEXT NOT NULL DEFAULT '',
+  issue_date TEXT,
+  expiration_date TEXT,
+  notes TEXT NOT NULL DEFAULT '',
+  firearm_id INTEGER REFERENCES firearms(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX idx_firearms_location ON firearms(location_id);
+CREATE INDEX idx_serials_firearm ON firearm_serials(firearm_id);
+CREATE INDEX idx_photos_owner ON photos(owner_type, owner_id, kind);
+CREATE INDEX idx_history_firearm ON location_history(firearm_id, moved_at);
+CREATE INDEX idx_range_days_date ON range_days(shot_date);
+CREATE INDEX idx_rdf_firearm ON range_day_firearms(firearm_id);
+CREATE INDEX idx_rdf_day ON range_day_firearms(range_day_id);
+CREATE INDEX idx_cleanings_firearm ON cleanings(firearm_id, cleaned_at);
+CREATE INDEX idx_licenses_firearm ON licenses(firearm_id);
+CREATE INDEX idx_licenses_exp ON licenses(expiration_date);
+"""
+
+
+def utcnow_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+class Migration:
+    def __init__(self, version: int, apply: Callable[[sqlite3.Connection], None]):
+        self.version = version
+        self.apply = apply
+
+
+def _apply_v1(conn: sqlite3.Connection) -> None:
+    for statement in SCHEMA_SQL.split(";"):
+        sql = statement.strip()
+        if sql:
+            conn.execute(sql)
+
+
+MIGRATIONS: list[Migration] = [
+    Migration(1, _apply_v1),
+]
+
+
+def connect(path: Path) -> sqlite3.Connection:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, timeout=30, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA synchronous = FULL")
+    conn.execute("PRAGMA busy_timeout = 30000")
+    return conn
+
+
+@contextmanager
+def transaction(conn: sqlite3.Connection):
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    else:
+        conn.execute("COMMIT")
+
+
+def current_version(conn: sqlite3.Connection) -> int:
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'"
+    ).fetchone()
+    if row is None:
+        return 0
+    value = conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_migrations").fetchone()[0]
+    return int(value)
+
+
+def backup_connection(conn: sqlite3.Connection, dest: Path) -> None:
+    """Consistent copy, including anything still sitting in the WAL."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    out = sqlite3.connect(dest)
+    try:
+        conn.backup(out)
+    finally:
+        out.close()
+
+
+def migrate(
+    conn: sqlite3.Connection,
+    backup_dir: Path,
+    migrations: Sequence[Migration] | None = None,
+) -> int:
+    """Apply pending migrations. Copies the database first when it already has a schema."""
+    steps = list(migrations if migrations is not None else MIGRATIONS)
+    current = current_version(conn)
+    pending = [step for step in steps if step.version > current]
+    if not pending:
+        return current
+    if current > 0:
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        backup_connection(conn, backup_dir / f"pre-migrate-v{current}-{stamp}.db")
+    for step in pending:
+        with transaction(conn):
+            step.apply(conn)
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+                (step.version, utcnow_iso()),
+            )
+    return pending[-1].version
+
+
+def prune_backups(backup_dir: Path, keep: int = 30) -> None:
+    """Keep recent safety copies. The live database is never in this folder."""
+    if not backup_dir.exists():
+        return
+    items = [
+        path
+        for path in backup_dir.iterdir()
+        if path.name.startswith("pre-migrate-") or path.name.startswith("pre-import-")
+    ]
+    items.sort(key=lambda path: path.stat().st_mtime, reverse=True)
+    for old in items[keep:]:
+        if old.is_dir():
+            import shutil
+
+            shutil.rmtree(old, ignore_errors=True)
+        else:
+            old.unlink(missing_ok=True)

@@ -1,0 +1,452 @@
+"""MQTT discovery for Home Assistant.
+
+Serial numbers, license numbers, holder names, notes, purchase details,
+and per-gun storage locations are never put on a topic. Location names
+appear only on the optional per-location gun-count sensor.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import threading
+import urllib.request
+from datetime import date
+
+import paho.mqtt.client as mqtt
+
+from app.db import connect
+from app.lock import data_lock
+from app.repository import dashboard, list_firearms, list_licenses, list_locations
+from app.settings import APP_VERSION, Settings
+
+log = logging.getLogger(__name__)
+
+STATUS_TOPIC = "range_assistant/status"
+
+
+def _one_line(value, limit: int = 80) -> str:
+    return " ".join(str(value or "").split())[:limit]
+
+
+def collect_snapshot(conn, today: date, warning_days: int) -> dict:
+    """Fields that are safe to publish. Secrets are not copied onto this dict."""
+    firearms = []
+    for gun in list_firearms(conn):
+        firearms.append(
+            {
+                "id": gun["id"],
+                "make": gun["make"],
+                "model": gun["model"],
+                "caliber": gun["caliber"],
+                "lifetime_rounds": gun["lifetime_rounds"],
+                "rounds_since_cleaning": gun["rounds_since_cleaning"],
+                "last_fired": gun["last_fired"],
+                "cleaning_due": gun["cleaning_due"],
+                "cleaning_interval": gun["cleaning_interval"],
+            }
+        )
+    licenses = []
+    for item in list_licenses(conn, today, warning_days):
+        if not item["expiration_date"]:
+            continue
+        licenses.append(
+            {
+                "id": item["id"],
+                "doc_type": item["doc_type"],
+                "issuing_state": item["issuing_state"],
+                "days_until_expiration": item["days_until_expiration"],
+                "expiring_soon": item["expiring_soon"],
+            }
+        )
+    home = dashboard(conn, today, warning_days)
+    return {
+        "firearms": firearms,
+        "licenses": licenses,
+        "locations": [
+            {"id": loc["id"], "name": loc["name"], "gun_count": loc["gun_count"]}
+            for loc in list_locations(conn)
+        ],
+        "collection": {
+            "gun_count": home["firearm_count"],
+            "total_value": home["total_value"],
+            "total_rounds": home["total_rounds"],
+            "days_since_range": home["days_since_range"],
+            "range_days_this_year": home["range_days_this_year"],
+        },
+    }
+
+
+def _device_collection() -> dict:
+    return {
+        "identifiers": ["ra_collection"],
+        "name": "Range Assistant",
+        "manufacturer": "Range Assistant",
+        "model": "Collection",
+        "sw_version": APP_VERSION,
+    }
+
+
+def _device_firearm(gun: dict) -> dict:
+    name = _one_line(f"{gun['make']} {gun['model']}".strip())
+    if gun.get("caliber"):
+        name = _one_line(f"{name} · {gun['caliber']}".strip(" ·"))
+    if not name:
+        name = f"Firearm {gun['id']}"
+    return {
+        "identifiers": [f"ra_firearm_{gun['id']}"],
+        "name": name,
+        "manufacturer": _one_line(gun["make"]) or "Range Assistant",
+        "model": _one_line(gun["model"]) or "Firearm",
+        "sw_version": APP_VERSION,
+        "via_device": "ra_collection",
+    }
+
+
+def _config(component: str, object_id: str, prefix: str) -> str:
+    return f"{prefix}/{component}/range_assistant/{object_id}/config"
+
+
+def _sensor(device: dict, object_id: str, name: str, state_topic: str, **extra) -> dict:
+    payload = {
+        "name": name,
+        "unique_id": object_id,
+        "object_id": object_id,
+        "state_topic": state_topic,
+        "availability_topic": STATUS_TOPIC,
+        "payload_available": "online",
+        "payload_not_available": "offline",
+        "device": device,
+        "origin": {"name": "Range Assistant", "sw": APP_VERSION},
+    }
+    payload.update(extra)
+    return payload
+
+
+def build_messages(snapshot: dict, prefix: str = "homeassistant") -> list[tuple[str, str]]:
+    """Discovery configs and states. Every string here is safe to retain on the broker."""
+    messages: list[tuple[str, str]] = []
+    collection = _device_collection()
+    stats = snapshot["collection"]
+
+    def add_sensor(device, object_id, name, state_topic, state: str, **extra):
+        messages.append(
+            (
+                _config("sensor", object_id, prefix),
+                json.dumps(_sensor(device, object_id, name, state_topic, **extra), ensure_ascii=False),
+            )
+        )
+        messages.append((state_topic, state))
+
+    def add_binary(device, object_id, name, state_topic, state: str, **extra):
+        payload = _sensor(device, object_id, name, state_topic, **extra)
+        payload["payload_on"] = "on"
+        payload["payload_off"] = "off"
+        messages.append((_config("binary_sensor", object_id, prefix), json.dumps(payload, ensure_ascii=False)))
+        messages.append((state_topic, state))
+
+    add_sensor(
+        collection,
+        "ra_gun_count",
+        "Gun count",
+        "range_assistant/collection/gun_count",
+        str(stats["gun_count"]),
+        state_class="measurement",
+        icon="mdi:pistol",
+    )
+    add_sensor(
+        collection,
+        "ra_total_value",
+        "Total value",
+        "range_assistant/collection/total_value",
+        f"{float(stats['total_value']):.2f}",
+        device_class="monetary",
+        unit_of_measurement="USD",
+        state_class="measurement",
+        icon="mdi:cash",
+    )
+    add_sensor(
+        collection,
+        "ra_total_rounds",
+        "Total rounds",
+        "range_assistant/collection/total_rounds",
+        str(stats["total_rounds"]),
+        state_class="total_increasing",
+        unit_of_measurement="rounds",
+        icon="mdi:counter",
+    )
+    days = stats["days_since_range"]
+    add_sensor(
+        collection,
+        "ra_days_since_range",
+        "Days since last range day",
+        "range_assistant/collection/days_since_range",
+        "unknown" if days is None else str(days),
+        state_class="measurement",
+        unit_of_measurement="d",
+        icon="mdi:calendar-clock",
+    )
+    add_sensor(
+        collection,
+        "ra_range_days_this_year",
+        "Range days this year",
+        "range_assistant/collection/range_days_this_year",
+        str(stats["range_days_this_year"]),
+        state_class="measurement",
+        icon="mdi:target",
+    )
+    for loc in snapshot["locations"]:
+        add_sensor(
+            collection,
+            f"ra_location_{loc['id']}_gun_count",
+            _one_line(f"{loc['name']} guns", 80),
+            f"range_assistant/location/{loc['id']}/gun_count",
+            str(loc["gun_count"]),
+            state_class="measurement",
+            icon="mdi:safe",
+        )
+    for gun in snapshot["firearms"]:
+        device = _device_firearm(gun)
+        base = f"range_assistant/firearm/{gun['id']}"
+        add_sensor(
+            device,
+            f"ra_firearm_{gun['id']}_lifetime_rounds",
+            "Lifetime rounds",
+            f"{base}/lifetime_rounds",
+            str(gun["lifetime_rounds"]),
+            state_class="total_increasing",
+            unit_of_measurement="rounds",
+            icon="mdi:counter",
+        )
+        add_sensor(
+            device,
+            f"ra_firearm_{gun['id']}_rounds_since_cleaning",
+            "Rounds since cleaning",
+            f"{base}/rounds_since_cleaning",
+            str(gun["rounds_since_cleaning"]),
+            state_class="measurement",
+            unit_of_measurement="rounds",
+            icon="mdi:broom",
+        )
+        if gun.get("last_fired"):
+            add_sensor(
+                device,
+                f"ra_firearm_{gun['id']}_last_fired",
+                "Last fired",
+                f"{base}/last_fired",
+                f"{gun['last_fired']}T00:00:00+00:00",
+                device_class="timestamp",
+                icon="mdi:calendar",
+            )
+        add_binary(
+            device,
+            f"ra_firearm_{gun['id']}_cleaning_due",
+            "Cleaning due",
+            f"{base}/cleaning_due",
+            "on" if gun["cleaning_due"] else "off",
+            device_class="problem",
+            icon="mdi:broom",
+        )
+    for item in snapshot["licenses"]:
+        label = _one_line(f"{item['doc_type']} {item['issuing_state']}".strip()) or "License"
+        device = {
+            "identifiers": [f"ra_license_{item['id']}"],
+            "name": label,
+            "manufacturer": "Range Assistant",
+            "model": "License",
+            "via_device": "ra_collection",
+        }
+        base = f"range_assistant/license/{item['id']}"
+        add_sensor(
+            device,
+            f"ra_license_{item['id']}_days_until_expiration",
+            f"{label} days until expiration",
+            f"{base}/days_until_expiration",
+            str(item["days_until_expiration"]),
+            state_class="measurement",
+            unit_of_measurement="d",
+            icon="mdi:calendar-clock",
+        )
+        add_binary(
+            device,
+            f"ra_license_{item['id']}_expiring_soon",
+            f"{label} expiring soon",
+            f"{base}/expiring_soon",
+            "on" if item["expiring_soon"] else "off",
+            device_class="problem",
+            icon="mdi:calendar-alert",
+        )
+    return messages
+
+
+def supervisor_mqtt() -> dict | None:
+    """Read the Mosquitto add-on from the Supervisor services API, when it is installed."""
+    token = os.environ.get("SUPERVISOR_TOKEN", "")
+    if not token:
+        return None
+    request = urllib.request.Request(
+        "http://supervisor/services/mqtt",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=3) as response:
+            body = json.loads(response.read().decode("utf-8"))
+    except Exception as exc:
+        log.warning("Supervisor MQTT service is not available (%s)", exc.__class__.__name__)
+        return None
+    data = body.get("data") if isinstance(body, dict) else None
+    if not isinstance(data, dict) or not data.get("host"):
+        return None
+    return data
+
+
+class MqttPublisher:
+    def __init__(self, settings: Settings):
+        self.settings = settings
+        self.connected = False
+        self._client = None
+        self._timer: threading.Timer | None = None
+        self._lock = threading.Lock()
+        self._known: set[str] = set()
+        self._topics_path = settings.data_dir / "mqtt_topics.json"
+        self._broker = None
+
+    def start(self) -> None:
+        broker = self._resolve()
+        if broker is None:
+            log.warning(
+                "MQTT is enabled but no broker is configured and the Supervisor MQTT service was not found"
+            )
+            return
+        host, port, username, password, use_tls = broker
+        self._broker = (host, port)
+        self._known = self._load_known()
+        client = mqtt.Client(
+            mqtt.CallbackAPIVersion.VERSION2,
+            client_id="range_assistant",
+            protocol=mqtt.MQTTv311,
+        )
+        if username:
+            client.username_pw_set(username, password or None)
+        if use_tls:
+            client.tls_set()
+        client.will_set(STATUS_TOPIC, "offline", qos=1, retain=True)
+        client.on_connect = self._on_connect
+        client.on_disconnect = self._on_disconnect
+        client.connect_async(host, port, keepalive=30)
+        client.loop_start()
+        self._client = client
+        log.info("MQTT connecting to %s:%s", host, port)
+
+    def stop(self) -> None:
+        client = self._client
+        if client is None:
+            return
+        try:
+            client.publish(STATUS_TOPIC, "offline", qos=1, retain=True)
+            client.loop_stop()
+            client.disconnect()
+        except Exception:
+            log.warning("MQTT disconnect failed")
+
+    def notify(self) -> None:
+        if self._client is None:
+            return
+        with self._lock:
+            if self._timer is not None:
+                self._timer.cancel()
+            self._timer = threading.Timer(0.4, self.publish_all)
+            self._timer.daemon = True
+            self._timer.start()
+
+    def _resolve(self):
+        if self.settings.mqtt_host:
+            return (
+                self.settings.mqtt_host,
+                self.settings.mqtt_port,
+                self.settings.mqtt_username,
+                self.settings.mqtt_password,
+                False,
+            )
+        found = supervisor_mqtt()
+        if not found:
+            return None
+        return (
+            str(found["host"]),
+            int(found.get("port") or 1883),
+            str(found.get("username") or ""),
+            str(found.get("password") or ""),
+            bool(found.get("ssl")),
+        )
+
+    def _load_known(self) -> set[str]:
+        if not self._topics_path.is_file():
+            return set()
+        try:
+            loaded = json.loads(self._topics_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return set()
+        if isinstance(loaded, list):
+            return {item for item in loaded if isinstance(item, str)}
+        return set()
+
+    def _save_known(self) -> None:
+        try:
+            self._topics_path.write_text(json.dumps(sorted(self._known)), encoding="utf-8")
+        except OSError:
+            log.warning("Could not record MQTT topics")
+
+    def _on_connect(self, client, userdata, flags, reason_code, properties):
+        if int(reason_code) != 0:
+            log.warning("MQTT connection refused (%s)", reason_code)
+            self.connected = False
+            return
+        self.connected = True
+        client.publish(STATUS_TOPIC, "online", qos=1, retain=True)
+        self.publish_all()
+
+    def _on_disconnect(self, client, userdata, flags, reason_code, properties):
+        self.connected = False
+
+    def _snapshot(self) -> dict:
+        from app.repository import parse_today
+
+        with data_lock:
+            conn = connect(self.settings.db_path)
+            try:
+                return collect_snapshot(conn, parse_today(), self.settings.expiration_warning_days)
+            finally:
+                conn.close()
+
+    def publish_all(self) -> None:
+        with self._lock:
+            client = self._client
+            if client is None or not self.connected:
+                return
+            try:
+                snapshot = self._snapshot()
+                messages = build_messages(snapshot, self.settings.mqtt_discovery_prefix)
+            except Exception:
+                log.exception("MQTT snapshot failed")
+                return
+            current: set[str] = set()
+            for topic, payload in messages:
+                client.publish(topic, payload, qos=1, retain=True)
+                current.add(topic)
+            for stale in self._known - current:
+                if stale != STATUS_TOPIC:
+                    client.publish(stale, "", qos=1, retain=True)
+            self._known = current
+            self._save_known()
+
+
+def snapshot_for_settings(settings: Settings) -> dict:
+    from app.repository import parse_today
+
+    with data_lock:
+        conn = connect(settings.db_path)
+        try:
+            return collect_snapshot(conn, parse_today(), settings.expiration_warning_days)
+        finally:
+            conn.close()

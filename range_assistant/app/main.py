@@ -1,0 +1,506 @@
+"""HTTP API and the mobile web UI. Ingress is the front door; no host port is published."""
+
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import Body, FastAPI, File, Form, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from starlette.background import BackgroundTask
+
+from app.db import connect, current_version, migrate, prune_backups
+from app.errors import AppError, BadInput, Conflict, NotFound
+from app.exporting import export_zip, import_zip
+from app.lock import data_lock
+from app.mqtt_pub import MqttPublisher
+from app.photos import resolve_stored, store_upload, thumb_or_original, unlink_stored
+from app.report import build_html, build_pdf
+from app.repository import (
+    add_cleaning,
+    add_owner_photo,
+    add_serial,
+    create_firearm,
+    create_license,
+    create_location,
+    create_range_day,
+    dashboard,
+    delete_firearm,
+    delete_license,
+    delete_location,
+    delete_photo,
+    delete_range_day,
+    delete_serial,
+    get_firearm,
+    get_license,
+    get_photo_row,
+    get_range_day,
+    list_firearms,
+    list_licenses,
+    list_locations,
+    list_range_days,
+    local_today,
+    parse_today,
+    update_firearm,
+    update_license,
+    update_location,
+    update_range_day,
+    update_serial,
+)
+from app.settings import Settings, load_settings
+from app.suggestions import suggestions
+
+log = logging.getLogger(__name__)
+STATIC = Path(__file__).resolve().parent / "static"
+_STATUS = {BadInput: 400, NotFound: 404, Conflict: 409}
+
+
+def with_db(settings: Settings, fn):
+    with data_lock:
+        conn = connect(settings.db_path)
+        try:
+            return fn(conn)
+        finally:
+            conn.close()
+
+
+def _today(settings: Settings):
+    return parse_today(local_today())
+
+
+def _touch(request: Request) -> None:
+    publisher = getattr(request.app.state, "mqtt", None)
+    if publisher is not None:
+        publisher.notify()
+
+
+def _save_photo(settings: Settings, raw: bytes, kind: str, content_type: str | None, filename: str | None):
+    return store_upload(settings, raw, kind, content_type, filename)
+
+
+def create_app() -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        settings = load_settings()
+        settings.ensure_dirs()
+        app.state.settings = settings
+        conn = connect(settings.db_path)
+        try:
+            version = migrate(conn, settings.backup_dir)
+            prune_backups(settings.backup_dir)
+        finally:
+            conn.close()
+        log.info("Schema version %s, data in %s", version, settings.data_dir)
+        publisher = None
+        if settings.mqtt_enabled:
+            try:
+                publisher = MqttPublisher(settings)
+                publisher.start()
+            except Exception:
+                log.exception("MQTT did not start; the app will keep running")
+                publisher = None
+        app.state.mqtt = publisher
+        yield
+        if publisher is not None:
+            publisher.stop()
+
+    app = FastAPI(title="Range Assistant", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.exception_handler(AppError)
+    async def app_error(_request: Request, exc: AppError):
+        return JSONResponse({"detail": str(exc)}, status_code=_STATUS.get(type(exc), 400))
+
+    @app.middleware("http")
+    async def cache_headers(request: Request, call_next):
+        response = await call_next(request)
+        path = request.url.path
+        if path == "/" or path.startswith("/api"):
+            response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+    @app.get("/")
+    def index(request: Request):
+        ingress = request.headers.get("x-ingress-path", "").rstrip("/")
+        base_href = f"{ingress}/" if ingress else "/"
+        html = (STATIC / "index.html").read_text(encoding="utf-8")
+        html = html.replace("__BASE_HREF__", base_href).replace("__INGRESS_BASE__", ingress)
+        return HTMLResponse(html)
+
+    @app.get("/api/health")
+    def health(request: Request):
+        settings: Settings = request.app.state.settings
+
+        def read(conn):
+            return current_version(conn)
+
+        return {
+            "ok": True,
+            "version": settings.version,
+            "schema": with_db(settings, read),
+            "expiration_warning_days": settings.expiration_warning_days,
+        }
+
+    @app.get("/api/dashboard")
+    def home(request: Request):
+        settings: Settings = request.app.state.settings
+        today = _today(settings)
+        return with_db(settings, lambda conn: dashboard(conn, today, settings.expiration_warning_days))
+
+    @app.get("/api/suggestions")
+    def suggestion_list(request: Request, field: str):
+        settings: Settings = request.app.state.settings
+        return with_db(settings, lambda conn: suggestions(conn, field))
+
+    @app.get("/api/locations")
+    def locations(request: Request):
+        return with_db(request.app.state.settings, list_locations)
+
+    @app.post("/api/locations", status_code=201)
+    def create_location_route(request: Request, payload: dict = Body(...)):
+        result = with_db(request.app.state.settings, lambda conn: create_location(conn, payload))
+        _touch(request)
+        return result
+
+    @app.patch("/api/locations/{location_id}")
+    def update_location_route(request: Request, location_id: int, payload: dict = Body(...)):
+        result = with_db(
+            request.app.state.settings,
+            lambda conn: update_location(conn, location_id, payload),
+        )
+        _touch(request)
+        return result
+
+    @app.delete("/api/locations/{location_id}", status_code=204)
+    def delete_location_route(request: Request, location_id: int):
+        with_db(request.app.state.settings, lambda conn: delete_location(conn, location_id))
+        _touch(request)
+
+    @app.get("/api/firearms")
+    def firearms(request: Request):
+        return with_db(request.app.state.settings, list_firearms)
+
+    @app.post("/api/firearms", status_code=201)
+    def create_firearm_route(request: Request, payload: dict = Body(...)):
+        today = local_today()
+        result = with_db(
+            request.app.state.settings,
+            lambda conn: create_firearm(conn, payload, today),
+        )
+        _touch(request)
+        return result
+
+    @app.get("/api/firearms/{firearm_id}")
+    def firearm_detail(request: Request, firearm_id: int):
+        return with_db(request.app.state.settings, lambda conn: get_firearm(conn, firearm_id))
+
+    @app.patch("/api/firearms/{firearm_id}")
+    def update_firearm_route(request: Request, firearm_id: int, payload: dict = Body(...)):
+        today = local_today()
+        result = with_db(
+            request.app.state.settings,
+            lambda conn: update_firearm(conn, firearm_id, payload, today),
+        )
+        _touch(request)
+        return result
+
+    @app.delete("/api/firearms/{firearm_id}", status_code=204)
+    def delete_firearm_route(request: Request, firearm_id: int):
+        settings: Settings = request.app.state.settings
+        names = with_db(settings, lambda conn: delete_firearm(conn, firearm_id))
+        for name in names:
+            unlink_stored(settings, name)
+        _touch(request)
+
+    @app.post("/api/firearms/{firearm_id}/serials", status_code=201)
+    def create_serial_route(request: Request, firearm_id: int, payload: dict = Body(...)):
+        result = with_db(
+            request.app.state.settings,
+            lambda conn: add_serial(conn, firearm_id, payload),
+        )
+        _touch(request)
+        return result
+
+    @app.patch("/api/serials/{serial_id}")
+    def update_serial_route(request: Request, serial_id: int, payload: dict = Body(...)):
+        result = with_db(
+            request.app.state.settings,
+            lambda conn: update_serial(conn, serial_id, payload),
+        )
+        _touch(request)
+        return result
+
+    @app.delete("/api/serials/{serial_id}", status_code=204)
+    def delete_serial_route(request: Request, serial_id: int):
+        settings: Settings = request.app.state.settings
+        names = with_db(settings, lambda conn: delete_serial(conn, serial_id))
+        for name in names:
+            unlink_stored(settings, name)
+        _touch(request)
+
+    @app.post("/api/firearms/{firearm_id}/cleanings", status_code=201)
+    def cleaning_route(request: Request, firearm_id: int, payload: dict = Body(...)):
+        today = local_today()
+        result = with_db(
+            request.app.state.settings,
+            lambda conn: add_cleaning(conn, firearm_id, payload, today),
+        )
+        _touch(request)
+        return result
+
+    @app.get("/api/range-days")
+    def range_days(request: Request):
+        return with_db(request.app.state.settings, list_range_days)
+
+    @app.post("/api/range-days", status_code=201)
+    def create_range_day_route(request: Request, payload: dict = Body(...)):
+        result = with_db(request.app.state.settings, lambda conn: create_range_day(conn, payload))
+        _touch(request)
+        return result
+
+    @app.get("/api/range-days/{day_id}")
+    def range_day_detail(request: Request, day_id: int):
+        return with_db(request.app.state.settings, lambda conn: get_range_day(conn, day_id))
+
+    @app.patch("/api/range-days/{day_id}")
+    def update_range_day_route(request: Request, day_id: int, payload: dict = Body(...)):
+        result = with_db(
+            request.app.state.settings,
+            lambda conn: update_range_day(conn, day_id, payload),
+        )
+        _touch(request)
+        return result
+
+    @app.delete("/api/range-days/{day_id}", status_code=204)
+    def delete_range_day_route(request: Request, day_id: int):
+        settings: Settings = request.app.state.settings
+        names = with_db(settings, lambda conn: delete_range_day(conn, day_id))
+        for name in names:
+            unlink_stored(settings, name)
+        _touch(request)
+
+    @app.get("/api/licenses")
+    def licenses(request: Request):
+        settings: Settings = request.app.state.settings
+        today = _today(settings)
+        return with_db(
+            settings,
+            lambda conn: list_licenses(conn, today, settings.expiration_warning_days),
+        )
+
+    @app.post("/api/licenses", status_code=201)
+    def create_license_route(request: Request, payload: dict = Body(...)):
+        settings: Settings = request.app.state.settings
+        today = _today(settings)
+        result = with_db(
+            settings,
+            lambda conn: create_license(conn, payload, today, settings.expiration_warning_days),
+        )
+        _touch(request)
+        return result
+
+    @app.get("/api/licenses/{license_id}")
+    def license_detail(request: Request, license_id: int):
+        settings: Settings = request.app.state.settings
+        today = _today(settings)
+        return with_db(
+            settings,
+            lambda conn: get_license(conn, license_id, today, settings.expiration_warning_days),
+        )
+
+    @app.patch("/api/licenses/{license_id}")
+    def update_license_route(request: Request, license_id: int, payload: dict = Body(...)):
+        settings: Settings = request.app.state.settings
+        today = _today(settings)
+        result = with_db(
+            settings,
+            lambda conn: update_license(conn, license_id, payload, today, settings.expiration_warning_days),
+        )
+        _touch(request)
+        return result
+
+    @app.delete("/api/licenses/{license_id}", status_code=204)
+    def delete_license_route(request: Request, license_id: int):
+        settings: Settings = request.app.state.settings
+        names = with_db(settings, lambda conn: delete_license(conn, license_id))
+        for name in names:
+            unlink_stored(settings, name)
+        _touch(request)
+
+    async def _accept_upload(settings: Settings, file: UploadFile, kind: str):
+        raw = await file.read()
+        return _save_photo(settings, raw, kind, file.content_type, file.filename)
+
+    @app.post("/api/firearms/{firearm_id}/photos", status_code=201)
+    async def firearm_photo(
+        request: Request,
+        firearm_id: int,
+        file: UploadFile = File(...),
+        kind: str = Form(...),
+        caption: str = Form(""),
+    ):
+        settings: Settings = request.app.state.settings
+        stored = await _accept_upload(settings, file, kind)
+        try:
+            photo, old = with_db(
+                settings,
+                lambda conn: add_owner_photo(conn, "firearm", firearm_id, kind, caption, stored),
+            )
+        except Exception:
+            unlink_stored(settings, stored["filename"])
+            raise
+        for name in old:
+            unlink_stored(settings, name)
+        _touch(request)
+        return photo
+
+    @app.post("/api/serials/{serial_id}/photo", status_code=201)
+    async def serial_photo(
+        request: Request,
+        serial_id: int,
+        file: UploadFile = File(...),
+        caption: str = Form(""),
+    ):
+        settings: Settings = request.app.state.settings
+        stored = await _accept_upload(settings, file, "serial")
+        try:
+            photo, old = with_db(
+                settings,
+                lambda conn: add_owner_photo(conn, "serial", serial_id, "serial", caption, stored),
+            )
+        except Exception:
+            unlink_stored(settings, stored["filename"])
+            raise
+        for name in old:
+            unlink_stored(settings, name)
+        _touch(request)
+        return photo
+
+    @app.post("/api/range-days/{day_id}/photos", status_code=201)
+    async def range_photo(
+        request: Request,
+        day_id: int,
+        file: UploadFile = File(...),
+        caption: str = Form(""),
+    ):
+        settings: Settings = request.app.state.settings
+        stored = await _accept_upload(settings, file, "target")
+        try:
+            photo, old = with_db(
+                settings,
+                lambda conn: add_owner_photo(conn, "range_day", day_id, "target", caption, stored),
+            )
+        except Exception:
+            unlink_stored(settings, stored["filename"])
+            raise
+        for name in old:
+            unlink_stored(settings, name)
+        _touch(request)
+        return photo
+
+    @app.post("/api/licenses/{license_id}/photos", status_code=201)
+    async def license_photo(
+        request: Request,
+        license_id: int,
+        file: UploadFile = File(...),
+        kind: str = Form(...),
+        caption: str = Form(""),
+    ):
+        settings: Settings = request.app.state.settings
+        stored = await _accept_upload(settings, file, kind)
+        try:
+            photo, old = with_db(
+                settings,
+                lambda conn: add_owner_photo(conn, "license", license_id, kind, caption, stored),
+            )
+        except Exception:
+            unlink_stored(settings, stored["filename"])
+            raise
+        for name in old:
+            unlink_stored(settings, name)
+        _touch(request)
+        return photo
+
+    @app.delete("/api/photos/{photo_id}", status_code=204)
+    def delete_photo_route(request: Request, photo_id: int):
+        settings: Settings = request.app.state.settings
+        name = with_db(settings, lambda conn: delete_photo(conn, photo_id))
+        unlink_stored(settings, name)
+        _touch(request)
+
+    @app.get("/api/photos/{photo_id}/file")
+    def photo_file(request: Request, photo_id: int):
+        settings: Settings = request.app.state.settings
+        row = with_db(settings, lambda conn: get_photo_row(conn, photo_id))
+        path = resolve_stored(settings, row["filename"])
+        return FileResponse(path, media_type=row["content_type"] or "application/octet-stream")
+
+    @app.get("/api/photos/{photo_id}/thumb")
+    def photo_thumb(request: Request, photo_id: int):
+        settings: Settings = request.app.state.settings
+        row = with_db(settings, lambda conn: get_photo_row(conn, photo_id))
+        if row["content_type"] == "application/pdf" or str(row["filename"]).endswith(".pdf"):
+            raise NotFound("No preview for this file")
+        path, media = thumb_or_original(settings, row["filename"])
+        if media == "application/octet-stream":
+            media = row["content_type"] or media
+        return FileResponse(path, media_type=media)
+
+    @app.get("/api/export")
+    def export_route(request: Request):
+        settings: Settings = request.app.state.settings
+        path = export_zip(settings)
+        filename = f"range-assistant-{local_today()}.zip"
+        return FileResponse(
+            path,
+            media_type="application/zip",
+            filename=filename,
+            background=BackgroundTask(path.unlink, missing_ok=True),
+        )
+
+    @app.post("/api/import")
+    async def import_route(request: Request, file: UploadFile = File(...)):
+        settings: Settings = request.app.state.settings
+        settings.ensure_dirs()
+        dest = settings.data_dir / "tmp" / "upload-restore.zip"
+        content = await file.read()
+        if len(content) > 1024 * 1024 * 1024:
+            raise BadInput("That backup is too large")
+        dest.write_bytes(content)
+        try:
+            result = import_zip(settings, dest)
+        finally:
+            dest.unlink(missing_ok=True)
+        _touch(request)
+        return result
+
+    @app.get("/api/report.pdf")
+    def report_pdf(request: Request):
+        settings: Settings = request.app.state.settings
+        today = _today(settings)
+        blob = with_db(settings, lambda conn: build_pdf(conn, settings.files_dir, today))
+        return Response(
+            blob,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="range-assistant-{today.isoformat()}.pdf"'},
+        )
+
+    @app.get("/api/report.html")
+    def report_html(request: Request):
+        settings: Settings = request.app.state.settings
+        today = _today(settings)
+        body = with_db(settings, lambda conn: build_html(conn, settings.files_dir, today))
+        return Response(
+            body,
+            media_type="text/html; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="range-assistant-{today.isoformat()}.html"'},
+        )
+
+    return app
+
+
+app = create_app()

@@ -1,0 +1,1 @@
+"""Range Assistant application package."""

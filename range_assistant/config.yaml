@@ -1,0 +1,36 @@
+name: Range Assistant
+version: "1.0.0"
+slug: range_assistant
+description: Document firearms and log range days, with photos, on this Home Assistant system.
+url: https://github.com/jerrit-pruyn/range-assistant
+arch:
+  - amd64
+  - aarch64
+init: false
+startup: application
+boot: auto
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:target
+panel_title: Range Assistant
+hassio_api: true
+homeassistant_api: false
+host_network: false
+options:
+  mqtt_enabled: true
+  mqtt_host: ""
+  mqtt_port: 1883
+  mqtt_username: ""
+  mqtt_password: ""
+  mqtt_discovery_prefix: homeassistant
+  expiration_warning_days: 90
+schema:
+  mqtt_enabled: bool
+  mqtt_host: str?
+  mqtt_port: port
+  mqtt_username: str?
+  mqtt_password: password?
+  mqtt_discovery_prefix: str
+  expiration_warning_days: int(1,3650)
+# The database, photos, and serials live in /data and are part of Home Assistant backups.
+backup: hot

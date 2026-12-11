@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="ingress-base" content="__INGRESS_BASE__">
+  <meta name="theme-color" content="#0057c2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101418" media="(prefers-color-scheme: dark)">
+  <title>Range Assistant</title>
+  <base href="__BASE_HREF__">
+  <link rel="icon" href="static/favicon.png">
+  <link rel="stylesheet" href="static/css/app.css?v=3">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <button id="back" class="icon-btn" type="button" hidden aria-label="Back">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <h1 id="title">Range Assistant</h1>
+      <div id="top-actions"></div>
+    </header>
+    <main id="main"></main>
+  </div>
+  <nav class="tabbar" aria-label="Primary">
+    <div class="tabbar-inner">
+      <button class="tab" type="button" data-tab="home" data-href="#/">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        Home
+      </button>
+      <button class="tab" type="button" data-tab="firearms" data-href="#/firearms">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h9l2-2h5v3h-2l-1 3H8v-2H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 14V9h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        Firearms
+      </button>
+      <button class="fab" type="button" data-action="open-create" aria-label="Add">+</button>
+      <button class="tab" type="button" data-tab="range" data-href="#/range" aria-label="Range days">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        Range
+      </button>
+      <button class="tab" type="button" data-tab="more" data-href="#/more">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="18" cy="12" r="1.4" fill="currentColor"/></svg>
+        More
+      </button>
+    </div>
+  </nav>
+  <div id="toast" role="status" hidden></div>
+  <div id="sheet-root" hidden></div>
+  <script src="static/js/app.js?v=2" defer></script>
+</body>
+</html>

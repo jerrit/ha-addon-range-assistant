@@ -1,0 +1,7 @@
+fastapi>=0.110
+uvicorn>=0.27
+python-multipart>=0.0.9
+pillow>=10.4
+pillow-heif>=0.18
+fpdf2>=2.7.9
+paho-mqtt>=2.1
