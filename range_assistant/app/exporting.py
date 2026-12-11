@@ -14,6 +14,7 @@ import os
 import shutil
 import sqlite3
 import uuid
+from urllib.parse import urlsplit
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -37,6 +38,7 @@ _OWNERS = {
     "range_day": "range_days",
     "license": "licenses",
     "note": "firearm_notes",
+    "wish": "wishlist",
 }
 _KINDS = {
     "firearm": {"gallery", "serial", "receipt", "document"},
@@ -44,6 +46,7 @@ _KINDS = {
     "range_day": {"target"},
     "license": {"front", "back"},
     "note": {"note"},
+    "wish": {"gallery"},
 }
 
 
@@ -105,6 +108,11 @@ def prepare_dump(data: dict) -> dict:
         if isinstance(row.get("time_explicit"), bool):
             row["time_explicit"] = int(row["time_explicit"])
     return data
+
+
+def _check_link(url) -> None:
+    if not isinstance(url, str) or urlsplit(url).scheme.lower() not in ("http", "https"):
+        raise BadInput("A saved link is not a web address")
 
 
 def validate_backup(manifest: dict, data: dict, files: dict[str, bytes]) -> None:
@@ -242,6 +250,25 @@ def validate_backup(manifest: dict, data: dict, files: dict[str, bytes]) -> None
     for row in data["location_history"]:
         if row["firearm_id"] not in ids["firearms"]:
             raise BadInput("Location history points at a missing firearm")
+    for row in data["wishlist"]:
+        if not isinstance(row["name"], str) or not row["name"]:
+            raise BadInput("A wish list item has no name")
+        if row["kind"] not in ("gun", "optic", "accessory", "ammo", "other"):
+            raise BadInput("A wish list item has an unknown type")
+        if row["priority"] not in ("must", "want", "someday"):
+            raise BadInput("A wish list item has an unknown priority")
+        if row["status"] not in ("wanted", "acquired"):
+            raise BadInput("A wish list item has an unknown status")
+        _optional_int(row["target_price_cents"], "A wish list target price is invalid")
+        _optional_int(row["seen_price_cents"], "A wish list seen price is invalid")
+    for row in data["wishlist_links"]:
+        if row["wish_id"] not in ids["wishlist"]:
+            raise BadInput("A wish list link points at a missing item")
+        _check_link(row["url"])
+    for row in data["firearm_guides"]:
+        if row["firearm_id"] not in ids["firearms"]:
+            raise BadInput("A cleaning guide points at a missing firearm")
+        _check_link(row["url"])
     for row in data["photos"]:
         owner = row["owner_type"]
         if owner not in _OWNERS or row["kind"] not in _KINDS[owner]:
@@ -382,7 +409,12 @@ def import_zip(settings: Settings, source: Path) -> dict:
                 finally:
                     live.close()
             if settings.files_dir.exists() and any(settings.files_dir.iterdir()):
-                shutil.copytree(settings.files_dir, settings.backup_dir / f"pre-import-{stamp}-files")
+                safety_files = settings.backup_dir / f"pre-import-{stamp}-files"
+                counter = 2
+                while safety_files.exists():  # two restores within one second must not collide
+                    safety_files = settings.backup_dir / f"pre-import-{stamp}-files-{counter}"
+                    counter += 1
+                shutil.copytree(settings.files_dir, safety_files)
 
             if settings.files_dir.exists():
                 settings.files_dir.rename(hold)

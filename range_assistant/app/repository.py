@@ -148,6 +148,12 @@ TABLES.update(
         "magazines": ["id", "firearm_id", "capacity", "label", "count", "style", "baseplate", "created_at", "updated_at"],
         "parts": ["id", "firearm_id", "name", "interval_rounds", "notes", "created_at", "updated_at"],
         "part_installs": ["id", "part_id", "installed_on", "installed_at_rounds", "notes", "created_at"],
+        "wishlist": [
+            "id", "name", "kind", "make", "model", "caliber", "target_price_cents", "seen_price_cents", "priority",
+            "sort_order", "notes", "status", "acquired_on", "acquired_as", "acquired_id", "created_at", "updated_at",
+        ],
+        "wishlist_links": ["id", "wish_id", "title", "url", "sort_order"],
+        "firearm_guides": ["id", "firearm_id", "title", "url", "sort_order", "created_at"],
         "range_sessions": ["id", "status", "started_at", "ended_at", "location", "range_day_id", "created_at"],
         "range_session_guns": ["id", "session_id", "firearm_id", "ammo_id", "sort_order"],
         "range_session_taps": ["id", "session_id", "firearm_id", "kind", "delta", "malfunction_type", "notes", "created_at"],
@@ -175,6 +181,9 @@ ADDED_TABLES = {
     "round_adjustments",
     "parts",
     "part_installs",
+    "wishlist",
+    "wishlist_links",
+    "firearm_guides",
 }
 ADDED_COLUMNS: dict[str, dict] = {
     "range_day_firearms": {"ammo_id": None},
@@ -219,6 +228,9 @@ IMPORT_ORDER = [
     "round_adjustments",
     "parts",
     "part_installs",
+    "wishlist",
+    "wishlist_links",
+    "firearm_guides",
 ]
 
 
@@ -581,6 +593,9 @@ def get_firearm(conn: sqlite3.Connection, firearm_id: int) -> dict:
     data["malfunction_count"] = sessions.malfunction_totals(conn).get(firearm_id, 0)
     data["note_log"] = list_firearm_notes(conn, firearm_id)
     data["round_adjustments"] = list_round_adjustments(conn, firearm_id)
+    from app import guides
+
+    data.update(guides.firearm_guides(conn, firearm_id, data["make"], data["model"]))
     return data
 
 
@@ -977,6 +992,9 @@ def add_owner_photo(conn: sqlite3.Connection, owner_type: str, owner_id: int, ki
     elif owner_type == "note":
         if conn.execute("SELECT 1 FROM firearm_notes WHERE id = ?", (owner_id,)).fetchone() is None:
             raise NotFound("Note not found")
+    elif owner_type == "wish":
+        if conn.execute("SELECT 1 FROM wishlist WHERE id = ?", (owner_id,)).fetchone() is None:
+            raise NotFound("Wish list item not found")
     else:
         raise BadInput("Unknown photo owner")
     return _insert_photo(conn, owner_type, owner_id, kind, caption, stored)
@@ -1539,8 +1557,11 @@ def dashboard(conn: sqlite3.Connection, today: date, window: int) -> dict:
     ammo = list_ammo(conn)
     all_licenses = list_licenses(conn, today, window)
     attention = needs_attention(firearms, all_licenses, ammo)
+    from app import wishlist
+
     return {
         "needs_attention": attention,
+        "wishlist_count": wishlist.open_count(conn),
         "ammo_on_hand": sum(max(0, line["on_hand"]) for line in ammo),
         "ammo_low_count": sum(1 for line in ammo if line["low_stock"]),
         "ammo_lot_count": len(ammo),

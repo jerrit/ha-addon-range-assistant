@@ -66,6 +66,14 @@ On the firearm page:
 - **Cleanings** are listed newest first. Tap one to change its date, time, or notes, or delete it; rounds since cleaning are recounted.
 - **Parts**: recoil springs, extractors, and other wear parts, each with an optional "replace every N rounds". Counts use **lifetime rounds**, including rounds before tracking and adjustments. Adding a part that's already in the gun? Enter the rounds already on it. **Replaced it today** starts the count over and keeps the old part in the history, with how many rounds it lasted. A part past its interval shows **Replace** and appears in Needs attention.
 
+## Wish list
+
+**More → Wish list.** Keep the things you want: name, type, make/model/caliber, links, target and seen price, priority, notes, a photo. Filter by type; the order inside a priority is yours (Move up / Move down). **Got it!** creates the real firearm, accessory or ammo entry with the details copied over and opens it so you can finish it; the wish moves to **Show acquired** and can be reopened. Privacy mode hides the prices. Backups include the wish list.
+
+## Cleaning guides
+
+On each firearm page, **Cleaning guide** holds links you save (a manual PDF, a field-strip video). **Find a guide** opens a YouTube search ("field strip cleaning") or a web search for the owner's manual PDF in your browser. The guide is also linked from **Cleaning due** and from **Log cleaning**. For a few common models the app suggests links you can save with one tap.
+
 ## Privacy mode and PIN
 
 **More → Privacy & PIN.**

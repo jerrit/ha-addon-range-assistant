@@ -71,7 +71,7 @@ from app.repository import (
     update_range_day,
     update_serial,
 )
-from app import csv_import, maintenance, sessions, weather
+from app import csv_import, guides, maintenance, sessions, weather, wishlist
 from app.pin import COOKIE as PIN_COOKIE, HEADER as PIN_HEADER, OPEN_PATHS as PIN_OPEN, TOKEN_TTL, Locked, PinStore
 from app.rounds import local_now_naive
 from app.settings import Settings, load_settings
@@ -500,6 +500,84 @@ def create_app() -> FastAPI:
     @app.post("/api/firearms/{firearm_id}/magazines", status_code=201)
     def add_magazine(request: Request, firearm_id: int, payload: dict = Body(...)):
         return _db_touch(request, lambda conn: sessions.create_magazine(conn, firearm_id, payload))
+
+    # --- Wish list ----------------------------------------------------------
+    def _read(request: Request, fn):
+        return with_db(request.app.state.settings, fn)
+
+    @app.get("/api/wishlist")
+    def wishlist_list(request: Request, kind: str | None = None, acquired: int = 0):
+        return _read(request, lambda conn: wishlist.list_wishes(conn, kind or None, bool(acquired)))
+
+    @app.post("/api/wishlist", status_code=201)
+    def wishlist_create(request: Request, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: wishlist.create_wish(conn, payload))
+
+    @app.get("/api/wishlist/{wish_id}")
+    def wishlist_get(request: Request, wish_id: int):
+        return _read(request, lambda conn: wishlist.get_wish(conn, wish_id))
+
+    @app.patch("/api/wishlist/{wish_id}")
+    def wishlist_update(request: Request, wish_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: wishlist.update_wish(conn, wish_id, payload))
+
+    @app.delete("/api/wishlist/{wish_id}", status_code=204)
+    def wishlist_delete(request: Request, wish_id: int):
+        settings: Settings = request.app.state.settings
+        names = with_db(settings, lambda conn: wishlist.delete_wish(conn, wish_id))
+        for name in names:
+            unlink_stored(settings, name)
+        _touch(request)
+
+    @app.post("/api/wishlist/{wish_id}/move")
+    def wishlist_move(request: Request, wish_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: wishlist.move_wish(conn, wish_id, str(payload.get("direction") or "")))
+
+    @app.post("/api/wishlist/{wish_id}/got-it")
+    def wishlist_got_it(request: Request, wish_id: int):
+        today = local_today()
+        return _db_touch(request, lambda conn: wishlist.got_it(conn, wish_id, today))
+
+    @app.post("/api/wishlist/{wish_id}/reopen")
+    def wishlist_reopen(request: Request, wish_id: int):
+        return _db_touch(request, lambda conn: wishlist.reopen(conn, wish_id))
+
+    @app.post("/api/wishlist/{wish_id}/photo", status_code=201)
+    async def wishlist_photo(request: Request, wish_id: int, file: UploadFile = File(...)):
+        settings: Settings = request.app.state.settings
+        stored = await _accept_upload(settings, file, "gallery")
+        try:
+            photo, old = with_db(settings, lambda conn: add_owner_photo(conn, "wish", wish_id, "gallery", "", stored))
+        except Exception:
+            unlink_stored(settings, stored["filename"])
+            raise
+        for name in old:
+            unlink_stored(settings, name)
+        _touch(request)
+        return photo
+
+    # --- Cleaning guides ----------------------------------------------------
+    @app.get("/api/firearms/{firearm_id}/guides")
+    def guides_list(request: Request, firearm_id: int):
+        def read(conn):
+            row = conn.execute("SELECT make, model FROM firearms WHERE id = ?", (firearm_id,)).fetchone()
+            if row is None:
+                raise NotFound("Firearm not found")
+            return guides.firearm_guides(conn, firearm_id, row["make"], row["model"])
+
+        return _read(request, read)
+
+    @app.post("/api/firearms/{firearm_id}/guides", status_code=201)
+    def guides_add(request: Request, firearm_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: guides.add_guide(conn, firearm_id, payload))
+
+    @app.patch("/api/guides/{guide_id}")
+    def guides_update(request: Request, guide_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: guides.update_guide(conn, guide_id, payload))
+
+    @app.delete("/api/guides/{guide_id}", status_code=204)
+    def guides_delete(request: Request, guide_id: int):
+        _db_touch(request, lambda conn: guides.delete_guide(conn, guide_id))
 
     # --- Maintenance ------------------------------------------------------
     @app.patch("/api/cleanings/{cleaning_id}")

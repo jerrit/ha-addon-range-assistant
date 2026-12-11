@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.6.0
+
+- **Wish list** (More → Wish list). Each item has a name, a type (gun, optic, accessory, ammo, other), optional make, model and caliber, one or more links (title + URL), a target price and an optional seen price, a priority (must have, want, someday), notes and an optional photo. Items are grouped by priority, can be nudged up or down within a priority, and filtered by type. A green **At target** badge shows when the seen price is at or under the target. Privacy mode masks the wish-list prices like every other dollar amount. Home shows nothing from the wish list, and no wish-list dollars appear anywhere on Home.
+- **Got it!** on a wish item adds a real firearm, accessory (optics and everything else) or ammo entry with the name, make, model, caliber, price (seen price, else target), today's date as the purchase date and the notes filled in, marks the wish as acquired, and lands you on the new entry's edit form to finish the rest (serial, location, photos). Acquired items stay in history, hidden by default (**Show acquired**). **Reopen** puts one back on the list; it never deletes the entry that was created.
+- **Cleaning guide per firearm**: a new section on the firearm page with saved links (title + URL, editable, deletable). **Find a guide** has two buttons that open a YouTube search for "<make> <model> field strip cleaning" and a web search for "<make> <model> owner's manual pdf". All outside links are real `<a target="_blank" rel="noopener noreferrer">` anchors, so they open in the external browser from the Home Assistant iOS app instead of inside the panel. Only http(s) links are accepted (javascript:, data: and file: are rejected, also on restore).
+- The guide shows up where you need it: a link under the **Cleaning due** badge on the firearm page, and inside **Log cleaning** (saved links for the selected gun, or the find buttons if none are saved).
+- **Built-in suggestions**: for a few models (Derya TM22, Mossberg Maverick 88, Ruger LCP and LCP II, S&W M&P Shield Plus, Tisas/SDS 1911 A1) the firearm page offers a manual and field-strip videos to save with one tap. They were opened and checked before release. Nothing is saved unless you tap Save.
+- Database: migration v8 adds the `wishlist`, `wishlist_links` and `firearm_guides` tables (new tables only; a `pre-migrate-v7` backup is written first). Backups and restore include them, wish photos included. Older backup zips without them still restore.
+- Fix: two restores within the same second no longer collide on the safety-copy folder name.
+- MQTT unchanged.
+
 ## 1.5.3
 
 - The **Firearms** tab icon is redrawn as a filled modern striker-fired pistol in side profile: a slide with a small step down at the muzzle, a dust cover under the front, a grip angled back with a slight beavertail, and a cut-out rounded trigger guard with a short trigger. It replaces the 1.5.2 outline, which read as a blocky L.

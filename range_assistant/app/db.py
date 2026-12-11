@@ -464,6 +464,59 @@ def _apply_v7(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_part_installs_part ON part_installs(part_id)")
 
 
+def _apply_v8(conn: sqlite3.Connection) -> None:
+    """Wish list (with links) and per-firearm cleaning guide links. New tables only."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS wishlist (
+          id INTEGER PRIMARY KEY,
+          name TEXT NOT NULL,
+          kind TEXT NOT NULL DEFAULT 'gun' CHECK (kind IN ('gun','optic','accessory','ammo','other')),
+          make TEXT NOT NULL DEFAULT '',
+          model TEXT NOT NULL DEFAULT '',
+          caliber TEXT NOT NULL DEFAULT '',
+          target_price_cents INTEGER CHECK (target_price_cents >= 0),
+          seen_price_cents INTEGER CHECK (seen_price_cents >= 0),
+          priority TEXT NOT NULL DEFAULT 'want' CHECK (priority IN ('must','want','someday')),
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          notes TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'wanted' CHECK (status IN ('wanted','acquired')),
+          acquired_on TEXT,
+          acquired_as TEXT NOT NULL DEFAULT '',
+          acquired_id INTEGER,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS wishlist_links (
+          id INTEGER PRIMARY KEY,
+          wish_id INTEGER NOT NULL REFERENCES wishlist(id) ON DELETE CASCADE,
+          title TEXT NOT NULL DEFAULT '',
+          url TEXT NOT NULL,
+          sort_order INTEGER NOT NULL DEFAULT 0
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS firearm_guides (
+          id INTEGER PRIMARY KEY,
+          firearm_id INTEGER NOT NULL REFERENCES firearms(id) ON DELETE CASCADE,
+          title TEXT NOT NULL DEFAULT '',
+          url TEXT NOT NULL,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_wishlist_status ON wishlist(status, priority, sort_order)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_wishlist_links_wish ON wishlist_links(wish_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_firearm_guides_gun ON firearm_guides(firearm_id)")
+
+
 MIGRATIONS: list[Migration] = [
     Migration(1, _apply_v1),
     Migration(2, _apply_v2),
@@ -472,6 +525,7 @@ MIGRATIONS: list[Migration] = [
     Migration(5, _apply_v5),
     Migration(6, _apply_v6),
     Migration(7, _apply_v7),
+    Migration(8, _apply_v8),
 ]
 
 

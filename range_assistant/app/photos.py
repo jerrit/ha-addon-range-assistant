@@ -30,7 +30,7 @@ SAFE_FILENAME = re.compile(r"^[0-9a-f]{32}\.(jpg|jpeg|png|webp|gif|heic|heif|pdf
 
 IMAGE_KINDS = {"gallery", "serial", "target", "front", "back", "note"}
 ANY_FILE_KINDS = {"receipt", "document"}
-SINGLETON_KINDS = {("firearm", "serial"), ("serial", "serial"), ("license", "front"), ("license", "back")}
+SINGLETON_KINDS = {("wish", "gallery"), ("firearm", "serial"), ("serial", "serial"), ("license", "front"), ("license", "back")}
 
 OWNER_KINDS = {
     "firearm": {"gallery", "serial", "receipt", "document"},
@@ -38,6 +38,7 @@ OWNER_KINDS = {
     "range_day": {"target"},
     "license": {"front", "back"},
     "note": {"note"},
+    "wish": {"gallery"},
 }
 
 _EXT = {

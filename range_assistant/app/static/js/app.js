@@ -358,6 +358,7 @@ async function openCleaningSheet(presetId) {
         </select>
       </label>
       <p class="muted small" id="clean-stat"></p>
+      <div id="clean-guide" class="clean-guide"></div>
       <div class="pair">
         <label>Date <input type="date" name="cleaned_at" required value="${todayISO()}"></label>
         <label>Time <input type="time" name="cleaned_time" value="${nowTime()}"></label>
@@ -377,8 +378,22 @@ async function openCleaningSheet(presetId) {
     if (!gun || !stat) return;
     stat.textContent = `${num(gun.rounds_since_cleaning)} rounds since cleaning` + (gun.cleaning_interval ? ` · interval ${num(gun.cleaning_interval)}` : "");
   };
+  // 1.6.0: saved guide links (or a search) for the selected gun, handy while cleaning.
+  const paintGuide = async () => {
+    const gun = guns.find((item) => String(item.id) === form.elements.firearm_id.value);
+    const box = document.getElementById("clean-guide");
+    if (!gun || !box) return;
+    try {
+      const info = await api(`api/firearms/${gun.id}/guides`);
+      if (!document.getElementById("clean-guide") || String(gun.id) !== form.elements.firearm_id.value) return;
+      box.innerHTML = info.guides.length
+        ? `<p class="eyebrow">Cleaning guide</p>${info.guides.slice(0, 3).map((item) => guideRow(item, null)).join("")}`
+        : findGuideLinks(gun);
+    } catch (err) { box.innerHTML = ""; }
+  };
   showStat();
-  form.elements.firearm_id.addEventListener("change", showStat);
+  paintGuide();
+  form.elements.firearm_id.addEventListener("change", () => { showStat(); paintGuide(); });
   form.addEventListener("input", () => Drafts.save("sheet:cleaning", readForm(form)));
   stashSubmit();
   actions.submit = async (current) => {
@@ -402,6 +417,291 @@ async function openCleaningSheet(presetId) {
   };
 }
 
+// ===== 1.6.0: external links, cleaning guides, wish list =====
+const WISH_KINDS = [["gun", "Gun"], ["optic", "Optic"], ["accessory", "Accessory"], ["ammo", "Ammo"], ["other", "Other"]];
+const WISH_PRIORITIES = [["must", "Must have"], ["want", "Want"], ["someday", "Someday"]];
+const WISH_CODES = { gun: "GUN", optic: "OPT", accessory: "ACC", ammo: "AMM", other: "OTH" };
+const wishUi = { kind: "", showAcquired: false };
+function labelOf(list, key) {
+  const found = list.find((item) => item[0] === key);
+  return found ? found[1] : key;
+}
+// Only http(s) links are ever rendered as anchors. target=_blank + rel=noopener so they open in the
+// external browser from the Home Assistant iOS companion app instead of inside the iframe.
+function safeHref(url) {
+  try {
+    const parsed = new URL(String(url || ""), location.href);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : "";
+  } catch (err) { return ""; }
+}
+function extLink(url, inner, cls) {
+  const href = safeHref(url);
+  if (!href) return `<span class="${cls || ""}">${inner}</span>`;
+  return `<a class="${cls || ""}" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
+}
+function linkKind(url) {
+  const href = safeHref(url);
+  if (/(^https?:\/\/(www\.|m\.)?(youtube\.com|youtu\.be))/i.test(href)) return "Video";
+  if (/\.pdf($|\?)/i.test(href) || /pdf/i.test((href.split("?")[1] || ""))) return "PDF";
+  return "Link";
+}
+function linkHost(url) {
+  try { return new URL(url).hostname.replace(/^www\./, ""); } catch (err) { return ""; }
+}
+function guideRow(item, editable) {
+  const kind = item.kind || linkKind(item.url);
+  const kindLabel = kind === "video" ? "Video" : kind === "manual" ? "PDF" : kind;
+  const main = extLink(item.url, `<span class="title">${esc(item.title || linkHost(item.url))}</span><span class="small muted"><span class="kind-tag">${esc(kindLabel)}</span> ${esc(linkHost(item.url))}</span>`, "grow guide-main");
+  return `<div class="row guide-row">${main}${editable ? `<button type="button" class="ghost mini" data-action="${editable.action}" data-id="${editable.id ?? ""}" data-index="${editable.index ?? ""}">${editable.label}</button>` : ""}</div>`;
+}
+function findGuideLinks(gun) {
+  const name = `${gun.make || ""} ${gun.model || ""}`.trim();
+  const yt = `https://www.youtube.com/results?search_query=${encodeURIComponent(name + " field strip cleaning")}`;
+  const web = `https://www.google.com/search?q=${encodeURIComponent(name + " owner's manual pdf")}`;
+  return `<p class="eyebrow">Find a guide</p><div class="pair tight">${extLink(yt, "YouTube: field strip", "btn ghost")}${extLink(web, "Web: owner's manual PDF", "btn ghost")}</div>`;
+}
+function guideSection(gun) {
+  const saved = gun.guides || [];
+  const suggested = gun.suggestions || [];
+  return `
+    <h2 class="section-title">Cleaning guide${saved.length ? ` <span class="count-pill">${saved.length}</span>` : ""}</h2>
+    ${saved.length ? saved.map((item) => guideRow(item, { action: "edit-guide", id: item.id, label: "Edit" })).join("") : `<p class="muted">Save a manual or a field-strip video here so it is one tap away when you clean.</p>`}
+    <button class="ghost" type="button" data-action="add-guide">Add a link</button>
+    ${suggested.length ? `<p class="eyebrow">Suggested for this model</p>${suggested.map((item, index) => guideRow(item, { action: "save-suggested", index, label: "Save" })).join("")}` : ""}
+    ${findGuideLinks(gun)}
+  `;
+}
+function bindGuideActions(gun) {
+  const sheet = (guide) => {
+    openSheet(`
+      <h2>${guide ? "Edit guide link" : "Add guide link"}</h2>
+      <form id="guide-form">
+        <label>Title <input name="title" maxlength="120" placeholder="Field strip video" value="${esc(guide ? guide.title : "")}"></label>
+        <label>Link <input name="url" type="url" inputmode="url" maxlength="1000" required placeholder="https://" value="${esc(guide ? guide.url : "")}"></label>
+        <p class="form-error" hidden></p>
+        <button class="primary" type="submit">Save link</button>
+        ${guide ? `<button class="danger" type="button" data-action="delete-guide" data-id="${guide.id}">Delete this link</button>` : ""}
+      </form>
+    `);
+    stashSubmit();
+    actions.submit = async (form) => {
+      try {
+        const payload = { title: form.title.value, url: form.url.value };
+        await send(guide ? `api/guides/${guide.id}` : `api/firearms/${gun.id}/guides`, guide ? "PATCH" : "POST", payload);
+        closeSheet();
+        toast("Saved");
+        render();
+      } catch (error) { fail(form, error); }
+    };
+  };
+  actions["add-guide"] = () => sheet(null);
+  actions["edit-guide"] = (button) => sheet((gun.guides || []).find((item) => String(item.id) === button.dataset.id));
+  actions["delete-guide"] = async (button) => {
+    if (!confirm("Delete this link?")) return;
+    await api(`api/guides/${button.dataset.id}`, { method: "DELETE" });
+    closeSheet();
+    toast("Deleted");
+    render();
+  };
+  actions["save-suggested"] = async (button) => {
+    const item = (gun.suggestions || [])[Number(button.dataset.index)];
+    if (!item) return;
+    button.disabled = true;
+    try {
+      await send(`api/firearms/${gun.id}/guides`, "POST", { title: item.title, url: item.url });
+      toast("Saved");
+      render();
+    } catch (error) { toast(error.message); button.disabled = false; }
+  };
+}
+
+// --- wish list ---
+function wishThumb(item) {
+  return item.photo
+    ? `<img class="thumb thumb-sm" alt="" src="${esc(u(item.photo.thumb_url))}">`
+    : `<div class="ph thumb-sm ph-wish">${WISH_CODES[item.kind] || "—"}</div>`;
+}
+function wishPrices(item) {
+  const bits = [];
+  if (item.target_price != null) bits.push(`Target <span class="tnum wish-price">${money(item.target_price)}</span>`);
+  if (item.seen_price != null) bits.push(`Seen <span class="tnum wish-price">${money(item.seen_price)}</span>`);
+  return bits.join(" · ");
+}
+function wishRow(item) {
+  const sub = [item.make, item.model].filter(Boolean).join(" ");
+  const meta = [labelOf(WISH_KINDS, item.kind), item.caliber].filter(Boolean).join(" · ");
+  const atTarget = item.target_price != null && item.seen_price != null && item.seen_price <= item.target_price;
+  return `<button class="row list-button wish-row" type="button" data-href="#/more/wishlist/${item.id}">
+    ${wishThumb(item)}
+    <span class="grow">
+      <span class="title">${esc(item.name)}</span>
+      ${sub && sub !== item.name ? `<span class="small muted">${esc(sub)}</span>` : ""}
+      <span class="small muted">${esc(meta)}${item.links.length ? ` · ${item.links.length} link${item.links.length === 1 ? "" : "s"}` : ""}</span>
+      ${wishPrices(item) ? `<span class="small">${wishPrices(item)}</span>` : ""}
+    </span>
+    ${atTarget ? `<span class="badge ok">At target</span>` : ""}
+  </button>`;
+}
+function acquiredRow(item) {
+  const where = { firearm: "Firearm", accessory: "Accessory", ammo: "Ammo" }[item.acquired_as] || "";
+  return `<div class="row wish-row done">
+    <button class="grow wish-main" type="button" data-href="#/more/wishlist/${item.id}">
+      <span class="title">${esc(item.name)}</span>
+      <span class="small muted">Got it ${esc(prettyDate(item.acquired_on))}${where ? ` · added as ${esc(where.toLowerCase())}` : ""}</span>
+    </button>
+    <button type="button" class="ghost mini" data-action="wish-reopen" data-id="${item.id}">Reopen</button>
+  </div>`;
+}
+async function renderWishlist(alive) {
+  bar({ title: "Wish list", tab: "more", back: "#/more", action: `<button class="text-btn" type="button" data-href="#/more/wishlist/new">Add</button>` });
+  const query = `acquired=${wishUi.showAcquired ? 1 : 0}${wishUi.kind ? "&kind=" + encodeURIComponent(wishUi.kind) : ""}`;
+  const data = await api(`api/wishlist?${query}`);
+  if (!alive()) return;
+  const chips = [["", "All"]].concat(WISH_KINDS).map(([key, label]) => `<button type="button" class="chip${wishUi.kind === key ? " active" : ""}" data-action="wish-kind" data-value="${key}">${label}</button>`).join("");
+  const groups = WISH_PRIORITIES.map(([key, label]) => {
+    const list = data.items.filter((item) => item.priority === key);
+    return list.length ? `<h2 class="section-title">${label} <span class="count-pill">${list.length}</span></h2>${list.map(wishRow).join("")}` : "";
+  }).join("");
+  main.innerHTML = `
+    <div class="chips" id="wish-kinds">${chips}</div>
+    ${groups || `<p class="empty">${data.open_count ? "Nothing of that type on the list." : "Nothing on the wish list yet. Add what you are after: links, a target price, how badly you want it."}</p>`}
+    ${data.acquired_count || data.acquired.length ? `<button class="ghost" type="button" data-action="wish-toggle-acquired">${wishUi.showAcquired ? "Hide" : "Show"} acquired (${num(data.acquired_count)})</button>` : ""}
+    ${wishUi.showAcquired && data.acquired.length ? `<h2 class="section-title">Acquired</h2>${data.acquired.map(acquiredRow).join("")}` : ""}
+  `;
+  actions["wish-kind"] = (button) => { wishUi.kind = button.dataset.value; render(); };
+  actions["wish-toggle-acquired"] = () => { wishUi.showAcquired = !wishUi.showAcquired; render(); };
+  actions["wish-reopen"] = async (button) => { await send(`api/wishlist/${button.dataset.id}/reopen`, "POST", {}); toast("Back on the list"); render(); };
+}
+
+async function renderWish(id, alive) {
+  const item = await api("api/wishlist/" + id);
+  if (!alive()) return;
+  pageData.wish = item;
+  bar({ title: item.name, tab: "more", back: "#/more/wishlist", action: `<button class="text-btn" type="button" data-href="#/more/wishlist/${id}/edit">Edit</button>` });
+  const acquired = item.status === "acquired";
+  const madeAs = { firearm: "Firearm", accessory: "Accessory", ammo: "Ammo" }[item.acquired_as] || "";
+  const madePath = item.acquired_as === "firearm" ? `#/firearms/${item.acquired_id}` : item.acquired_as === "ammo" ? `#/more/ammo/${item.acquired_id}` : item.acquired_as === "accessory" ? `#/more/accessories/${item.acquired_id}` : "";
+  main.innerHTML = `
+    ${acquired ? `<div class="banner wish-done"><b>Got it ${esc(prettyDate(item.acquired_on))}</b><span>Added to your collection${madeAs ? " as " + esc(madeAs.toLowerCase()) : ""}.</span>${madePath ? `<button class="ghost" type="button" data-href="${madePath}">Open ${esc(madeAs.toLowerCase())}</button>` : ""}<button class="ghost" type="button" data-action="wish-undo">Reopen (undo)</button></div>` : ""}
+    ${item.photo ? `<button class="slot wish-photo" type="button" data-action="zoom" data-url="${esc(u(item.photo.url))}"><img alt="" src="${esc(u(item.photo.thumb_url))}"></button>` : ""}
+    <section class="card kv">
+      <span>Type</span><b>${esc(labelOf(WISH_KINDS, item.kind))}</b>
+      <span>Priority</span><b>${esc(labelOf(WISH_PRIORITIES, item.priority))}</b>
+      ${item.make ? `<span>Make</span><b>${esc(item.make)}</b>` : ""}
+      ${item.model ? `<span>Model</span><b>${esc(item.model)}</b>` : ""}
+      ${item.caliber ? `<span>Caliber</span><b>${esc(item.caliber)}</b>` : ""}
+      <span>Target price</span><b class="tnum wish-price">${money(item.target_price)}</b>
+      <span>Seen at</span><b class="tnum wish-price">${money(item.seen_price)}</b>
+    </section>
+    <h2 class="section-title">Links${item.links.length ? ` <span class="count-pill">${item.links.length}</span>` : ""}</h2>
+    ${item.links.length ? item.links.map((link) => guideRow({ title: link.title, url: link.url }, null)).join("") : `<p class="muted">No links saved. Edit to add where to buy it or reviews.</p>`}
+    ${item.notes ? `<h2 class="section-title">Notes</h2><section class="card"><p class="notes-body">${esc(item.notes)}</p></section>` : ""}
+    ${acquired ? "" : `
+      <button class="primary" type="button" data-action="wish-gotit">Got it!</button>
+      <div class="pair tight">
+        <button class="ghost" type="button" data-action="wish-move" data-dir="up">Move up</button>
+        <button class="ghost" type="button" data-action="wish-move" data-dir="down">Move down</button>
+      </div>`}
+    <button class="ghost" type="button" data-action="wish-photo">${item.photo ? "Replace photo" : "Add photo"}</button>
+    <button class="danger" type="button" data-action="wish-delete">Delete from wish list</button>
+  `;
+  actions["wish-undo"] = async () => { await send(`api/wishlist/${id}/reopen`, "POST", {}); toast("Back on the list"); render(); };
+  actions["wish-move"] = async (button) => { await send(`api/wishlist/${id}/move`, "POST", { direction: button.dataset.dir }); toast(button.dataset.dir === "up" ? "Moved up" : "Moved down"); };
+  actions["wish-delete"] = async () => {
+    if (!confirm("Delete this wish list item?")) return;
+    await api(`api/wishlist/${id}`, { method: "DELETE" });
+    toast("Deleted");
+    location.hash = "#/more/wishlist";
+  };
+  actions["wish-photo"] = () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.onchange = async () => {
+      if (!input.files[0]) return;
+      try { await upload(`api/wishlist/${id}/photo`, input.files[0], {}); toast("Photo saved"); render(); } catch (error) { toast(error.message); }
+    };
+    input.click();
+  };
+  actions["wish-gotit"] = () => {
+    const what = item.kind === "gun" ? "a firearm" : item.kind === "ammo" ? "an ammo entry" : "an accessory";
+    openSheet(`
+      <h2>Got it!</h2>
+      <p>This adds ${what} with the name, make, model, caliber, price and notes carried over, marks this wish as acquired, and opens the new entry so you can finish the details (serial, location, and the rest).</p>
+      <p class="muted small">It stays in your acquired history. Reopen it any time to undo.</p>
+      <button class="primary" type="button" data-action="wish-gotit-go">Add it and finish details</button>
+      <button class="ghost" type="button" data-action="close-sheet">Not yet</button>
+    `);
+    actions["wish-gotit-go"] = async (button) => {
+      button.disabled = true;
+      try {
+        const result = await send(`api/wishlist/${id}/got-it`, "POST", {});
+        closeSheet();
+        toast("Added. Finish the details.");
+        location.hash = result.created.path;
+      } catch (error) { toast(error.message); button.disabled = false; }
+    };
+  };
+}
+
+async function renderWishForm(id, alive) {
+  const existing = id ? await api("api/wishlist/" + id) : null;
+  if (!alive()) return;
+  const source = existing || { kind: wishUi.kind || "gun", priority: "want", links: [] };
+  bar({ title: id ? "Edit wish" : "Add to wish list", tab: "more", back: id ? `#/more/wishlist/${id}` : "#/more/wishlist" });
+  const linkRow = (link) => `<div class="link-row"><input name="link_title" maxlength="120" placeholder="Title (optional)" value="${esc(link.title || "")}"><input name="link_url" type="url" inputmode="url" maxlength="1000" placeholder="https://" value="${esc(link.url || "")}"><button type="button" class="ghost mini" data-action="wish-link-remove" aria-label="Remove link">✕</button></div>`;
+  main.innerHTML = `
+    <form id="editor">
+      <label>Name <input name="name" maxlength="160" required placeholder="What is it?" value="${esc(source.name || "")}"></label>
+      <div class="pair">
+        <label>Type <select name="kind">${WISH_KINDS.map(([key, label]) => `<option value="${key}"${source.kind === key ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+        <label>Priority <select name="priority">${WISH_PRIORITIES.map(([key, label]) => `<option value="${key}"${source.priority === key ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+      </div>
+      <div class="pair">
+        <label>Make <input name="make" maxlength="80" value="${esc(source.make || "")}"></label>
+        <label>Model <input name="model" maxlength="120" value="${esc(source.model || "")}"></label>
+      </div>
+      <label>Caliber <input name="caliber" maxlength="80" value="${esc(source.caliber || "")}"></label>
+      <div class="pair">
+        <label>Target price <input name="target_price" inputmode="decimal" value="${source.target_price ?? ""}"></label>
+        <label>Seen at <input name="seen_price" inputmode="decimal" value="${source.seen_price ?? ""}"></label>
+      </div>
+      <p class="eyebrow">Links</p>
+      <div id="wish-links">${(source.links.length ? source.links : [{}]).map(linkRow).join("")}</div>
+      <button class="ghost" type="button" data-action="wish-link-add">Add another link</button>
+      <label>Notes <textarea name="notes">${esc(source.notes || "")}</textarea></label>
+      <label>Photo (optional) <input type="file" name="photo" accept="image/*"></label>
+      <div class="savebar">
+        <p class="form-error" hidden></p>
+        <button class="primary" type="submit">Save</button>
+      </div>
+    </form>
+  `;
+  actions["wish-link-add"] = () => { document.getElementById("wish-links").insertAdjacentHTML("beforeend", linkRow({})); };
+  actions["wish-link-remove"] = (button) => { button.closest(".link-row").remove(); };
+  actions.submit = async (form) => {
+    const button = form.querySelector("[type=submit]");
+    button.disabled = true;
+    const links = [...form.querySelectorAll(".link-row")].map((row) => ({ title: row.querySelector("[name=link_title]").value, url: row.querySelector("[name=link_url]").value })).filter((link) => link.url.trim());
+    const payload = {
+      name: form.name.value, kind: form.kind.value, priority: form.priority.value, make: form.make.value, model: form.model.value, caliber: form.caliber.value,
+      target_price: form.target_price.value === "" ? null : form.target_price.value,
+      seen_price: form.seen_price.value === "" ? null : form.seen_price.value,
+      notes: form.notes.value, links,
+    };
+    try {
+      const saved = await send(id ? "api/wishlist/" + id : "api/wishlist", id ? "PATCH" : "POST", payload);
+      const file = form.photo.files[0];
+      if (file) { try { await upload(`api/wishlist/${saved.id}/photo`, file, {}); } catch (error) { toast("Saved, but the photo failed: " + error.message); } }
+      else toast("Saved");
+      location.hash = "#/more/wishlist/" + saved.id;
+    } catch (error) {
+      fail(form, error);
+      button.disabled = false;
+    }
+  };
+}
+
 function route() {
   const hash = (location.hash || "#/").split("?")[0];
   const matchers = [
@@ -416,6 +716,10 @@ function route() {
     [/^#\/range\/(\d+)\/share$/, "share", "range"],
     [/^#\/range\/(\d+)$/, "range-detail", "range"],
     [/^#\/range$/, "range", "range"],
+    [/^#\/more\/wishlist\/new$/, "wish-form", "more"],
+    [/^#\/more\/wishlist\/(\d+)\/edit$/, "wish-form", "more"],
+    [/^#\/more\/wishlist\/(\d+)$/, "wish", "more"],
+    [/^#\/more\/wishlist$/, "wishlist", "more"],
     [/^#\/more\/locations$/, "locations", "more"],
     [/^#\/more\/ammo\/new$/, "ammo-form", "more"],
     [/^#\/more\/ammo\/(\d+)\/edit$/, "ammo-form", "more"],
@@ -467,6 +771,9 @@ async function render() {
     else if (current.name === "range-form") await renderRangeForm(current.id, alive);
     else if (current.name === "more") await renderMore(alive);
     else if (current.name === "locations") await renderLocations(alive);
+    else if (current.name === "wishlist") await renderWishlist(alive);
+    else if (current.name === "wish") await renderWish(current.id, alive);
+    else if (current.name === "wish-form") await renderWishForm(current.id, alive);
     else if (current.name === "licenses") await renderLicenses(alive);
     else if (current.name === "license") await renderLicense(current.id, alive);
     else if (current.name === "license-form") await renderLicenseForm(current.id, alive);
@@ -738,6 +1045,7 @@ async function renderFirearm(id, alive) {
       </div>
       <p class="muted">${esc(interval)}</p>
       ${due}
+      ${gun.cleaning_due && gun.guides && gun.guides.length ? `<p class="small guide-nudge">Cleaning guide: ${extLink(gun.guides[0].url, esc(gun.guides[0].title || linkHost(gun.guides[0].url)), "")}</p>` : ""}
       <p class="small muted">Last cleaned ${esc(prettyDate(gun.last_cleaned))}${gun.last_cleaned_time ? " " + esc(gun.last_cleaned_time) : ""} · Last fired ${esc(prettyDate(gun.last_fired))}${gun.last_fired_time ? " " + esc(gun.last_fired_time) : ""}</p>
       <p class="small muted">Rounds after the latest cleaning count, including later the same day.</p>
     </section>
@@ -785,6 +1093,7 @@ async function renderFirearm(id, alive) {
     <h2 class="section-title">Cleaning</h2>
     ${gun.cleanings.length ? gun.cleanings.map((item) => `<button type="button" class="row list-button" data-action="edit-cleaning" data-id="${item.id}"><span class="grow"><span class="title">${esc(prettyDate(item.cleaned_at))}${item.cleaned_time ? " " + esc(item.cleaned_time) : ""}</span>${item.notes ? `<span class="small muted">${esc(item.notes)}</span>` : ""}</span><span class="chev">›</span></button>`).join("") : `<p class="muted">No cleanings logged.</p>`}
     <button class="ghost" type="button" data-action="clean-this">Log cleaning</button>
+    ${guideSection(gun)}
     <h2 class="section-title">Parts</h2>
     ${gun.parts.length ? gun.parts.map(partRow).join("") : `<p class="muted">Track springs, extractors, and other wear parts. Counts use lifetime rounds, including rounds before tracking.</p>`}
     <button class="ghost" type="button" data-action="add-maint-part">Add part</button>
@@ -837,6 +1146,7 @@ async function renderFirearm(id, alive) {
   };
   bindMagActions(gun);
   bindMaintenanceActions(gun);
+  bindGuideActions(gun);
   bindNoteActions(gun);
   const adjustSheet = (item) => {
     openSheet(`
@@ -1490,6 +1800,7 @@ async function renderMore(alive) {
     <button class="primary" type="button" id="quick-export">Download full backup</button>
     <button class="row list-button" type="button" data-href="#/more/ammo"><span class="grow"><span class="title">Ammo</span><span class="small muted">Inventory, low-stock alerts, range-day usage</span></span></button>
     <button class="row list-button" type="button" data-action="default-quick"><span class="grow"><span class="title">Range Mode quick buttons</span><span class="small muted">Default +1 / +5 / +10 / −1 buttons for every gun</span></span></button>
+    <button class="row list-button" type="button" data-href="#/more/wishlist"><span class="grow"><span class="title">Wish list${home.wishlist_count ? ` <span class="count-pill">${num(home.wishlist_count)}</span>` : ""}</span><span class="small muted">Guns, optics, and gear you want, with links and target prices</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/accessories"><span class="grow"><span class="title">Accessories</span><span class="small muted">Optics, lights, magazines, moved between guns</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/locations"><span class="grow"><span class="title">Locations</span><span class="small muted">Safes, vehicles, loaned out</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/licenses"><span class="grow"><span class="title">Licenses & documents</span><span class="small muted">Carry licenses, stamps, expiration</span></span></button>
