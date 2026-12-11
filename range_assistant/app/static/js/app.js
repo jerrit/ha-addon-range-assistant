@@ -20,6 +20,21 @@ function esc(value) {
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   }[ch]));
 }
+// Features page (1.8.0): every optional feature can be switched off. Off hides it everywhere;
+// data is never deleted. Elements carry class "f-<id>" and the stylesheet hides them.
+const FEATURE_IDS = ["wishlist", "ammo", "batteries", "trackers", "maintenance", "cleaning_guides", "recall_watch", "malfunctions", "weather", "share_card", "range_nudge", "privacy"];
+let features = {};
+function feat(id) { return features[id] !== false; }
+function applyFeatures(map) {
+  features = Object.assign({}, map || {});
+  FEATURE_IDS.forEach((id) => document.body.classList.toggle("off-" + id, !feat(id)));
+}
+// Pages that belong to one feature. Opening one while it is off shows a short note instead.
+const ROUTE_FEATURES = {
+  wishlist: "wishlist", wish: "wishlist", "wish-form": "wishlist",
+  ammo: "ammo", "ammo-detail": "ammo", "ammo-form": "ammo",
+  recalls: "recall_watch", share: "share_card",
+};
 let privacyOn = false;
 // Privacy mode: on-screen masking only. Reports, backups, and forms keep real values.
 function sv(value) {
@@ -382,7 +397,7 @@ async function openCleaningSheet(presetId) {
   const paintGuide = async () => {
     const gun = guns.find((item) => String(item.id) === form.elements.firearm_id.value);
     const box = document.getElementById("clean-guide");
-    if (!gun || !box) return;
+    if (!gun || !box || !feat("cleaning_guides")) return;
     try {
       const info = await api(`api/firearms/${gun.id}/guides`);
       if (!document.getElementById("clean-guide") || String(gun.id) !== form.elements.firearm_id.value) return;
@@ -461,6 +476,7 @@ function findGuideLinks(gun) {
   return `<p class="eyebrow">Find a guide</p><div class="pair tight">${extLink(yt, "YouTube: field strip", "btn ghost")}${extLink(web, "Web: owner's manual PDF", "btn ghost")}</div>`;
 }
 function guideSection(gun) {
+  if (!feat("cleaning_guides")) return "";
   const saved = gun.guides || [];
   const suggested = gun.suggestions || [];
   return `
@@ -730,6 +746,7 @@ function route() {
     [/^#\/more\/ammo$/, "ammo", "more"],
     [/^#\/more\/photos$/, "photo-cleanup", "more"],
     [/^#\/more\/recalls$/, "recalls", "more"],
+    [/^#\/more\/features$/, "features", "more"],
     [/^#\/more\/accessories\/new$/, "accessory-form", "more"],
     [/^#\/more\/accessories\/(\d+)\/edit$/, "accessory-form", "more"],
     [/^#\/more\/accessories\/(\d+)$/, "accessory-detail", "more"],
@@ -765,7 +782,8 @@ async function render() {
     const viewer = document.getElementById("share-viewer");
     if (viewer) viewer.remove();
     ensureSvgDefs();
-    if (current.name === "home") await renderHome(alive);
+    if (ROUTE_FEATURES[current.name] && !feat(ROUTE_FEATURES[current.name])) renderFeatureOff(ROUTE_FEATURES[current.name], current.tab);
+    else if (current.name === "home") await renderHome(alive);
     else if (current.name === "firearms") await renderFirearms(alive);
     else if (current.name === "firearm") await renderFirearm(current.id, alive);
     else if (current.name === "firearm-form") await renderFirearmForm(current.id, alive);
@@ -790,6 +808,7 @@ async function render() {
     else if (current.name === "ammo-form") await renderAmmoForm(current.id, alive);
     else if (current.name === "photo-cleanup") await renderPhotoCleanup(alive);
     else if (current.name === "recalls") await renderRecalls(alive);
+    else if (current.name === "features") await renderFeatures(alive);
     else if (current.name === "accessories") await renderAccessories(alive);
     else if (current.name === "session-start") await renderSessionStart(alive);
     else if (current.name === "session") await renderSession(alive);
@@ -871,7 +890,7 @@ function gunCard(gun) {
       <span class="title">${esc(name)}</span>
       <span class="small muted">${esc(gun.caliber || "Caliber not set")}${gun.firearm_type ? " · " + esc(gun.firearm_type) : ""}</span>
       <span class="small mono">${gun.serial ? esc(sv(gun.serial)) : "No serial"}</span>
-      <span class="small muted">${gun.location_name ? kindIcon(gun.location_kind) + " " + esc(gun.location_name) : "Unassigned"}${trackerIcon(gun)} · ${num(gun.rounds_since_cleaning)} since cleaning</span>
+      <span class="small muted">${gun.location_name ? kindIcon(gun.location_kind) + " " + esc(gun.location_name) : "Unassigned"}${trackerIcon(gun)}<span class="f-maintenance"> · ${num(gun.rounds_since_cleaning)} since cleaning</span></span>
       ${gun.status && gun.status !== "owned" ? `<span class="badge status-${esc(gun.status)}">${esc(STATUS_LABELS[gun.status] || gun.status)}</span>` : gun.cleaning_due ? `<span class="badge">Cleaning due</span>` : ""}
     </span>
   </button>`;
@@ -1091,13 +1110,13 @@ async function renderFirearm(id, alive) {
     <section class="card">
       <p class="eyebrow">Rounds since cleaning</p>
       <p class="rounds-value ${gun.cleaning_due ? "warn-text" : ""}">${num(gun.rounds_since_cleaning)}</p>
-      ${meter(gun.rounds_since_cleaning, gun.cleaning_interval)}
+      <div class="f-maintenance">${meter(gun.rounds_since_cleaning, gun.cleaning_interval)}</div>
       <p class="lifetime-line">${lifetimeLabel(gun)}</p>
       <div class="pair tight">
         <button type="button" class="ghost" data-action="adjust-count">Adjust count</button>
         <button type="button" class="ghost" data-action="edit-prior">Before tracking</button>
       </div>
-      <p class="muted">${esc(interval)}</p>
+      <p class="muted f-maintenance">${esc(interval)}</p>
       ${due}
       ${gun.cleaning_due && gun.guides && gun.guides.length ? `<p class="small guide-nudge">Cleaning guide: ${extLink(gun.guides[0].url, esc(gun.guides[0].title || linkHost(gun.guides[0].url)), "")}</p>` : ""}
       <p class="small muted">Last cleaned ${esc(prettyDate(gun.last_cleaned))}${gun.last_cleaned_time ? " " + esc(gun.last_cleaned_time) : ""} · Last fired ${esc(prettyDate(gun.last_fired))}${gun.last_fired_time ? " " + esc(gun.last_fired_time) : ""}</p>
@@ -1149,9 +1168,11 @@ async function renderFirearm(id, alive) {
     ${gun.cleanings.length ? gun.cleanings.map((item) => `<button type="button" class="row list-button" data-action="edit-cleaning" data-id="${item.id}"><span class="grow"><span class="title">${esc(prettyDate(item.cleaned_at))}${item.cleaned_time ? " " + esc(item.cleaned_time) : ""}</span>${item.notes ? `<span class="small muted">${esc(item.notes)}</span>` : ""}</span><span class="chev">›</span></button>`).join("") : `<p class="muted">No cleanings logged.</p>`}
     <button class="ghost" type="button" data-action="clean-this">Log cleaning</button>
     ${guideSection(gun)}
+    <div class="f-maintenance">
     <h2 class="section-title">Parts</h2>
     ${gun.parts.length ? gun.parts.map(partRow).join("") : `<p class="muted">Track springs, extractors, and other wear parts. Counts use lifetime rounds, including rounds before tracking.</p>`}
     <button class="ghost" type="button" data-action="add-maint-part">Add part</button>
+    </div>
     <h2 class="section-title">Round count adjustments</h2>
     ${gun.round_adjustments.length ? gun.round_adjustments.map((item) => `<button type="button" class="row list-button" data-action="edit-adjust" data-id="${item.id}"><span class="grow"><span class="title"><span class="tnum">${item.rounds > 0 ? "+" : "−"}${num(Math.abs(item.rounds))}</span> rounds</span><span class="small muted">${esc(prettyDate(item.happened_on))}${item.reason ? " · " + esc(item.reason) : ""}</span></span><span class="chev">›</span></button>`).join("") : `<p class="muted">Missed a range day? Use Adjust count. Each change is kept here.</p>`}
     <h2 class="section-title">Location history</h2>
@@ -1449,7 +1470,7 @@ async function renderFirearmForm(id, alive) {
       <label>Purchase price <input name="purchase_price" inputmode="decimal" value="${source.purchase_price ?? ""}"></label>
       <label>Purchased from <input name="purchased_from" maxlength="160" value="${esc(source.purchased_from || "")}"></label>
       <label>Current value <input name="current_value" inputmode="decimal" value="${source.current_value ?? ""}"></label>
-      <div class="pair">
+      <div class="pair f-maintenance">
         <label>Clean every (rounds)
           <input name="cleaning_interval" inputmode="numeric" placeholder="500" value="${source.cleaning_interval ?? ""}">
         </label>
@@ -1568,7 +1589,7 @@ async function renderRangeDetail(id, alive) {
   main.innerHTML = `
     <section class="card">
       <p class="title">${esc(day.location || "Location not set")}</p>
-      <p class="muted">${esc(day.weather || "Weather not set")} · <span id="day-total">${num(day.total_rounds)} rounds</span></p>
+      <p class="muted"><span class="f-weather">${esc(day.weather || "Weather not set")} · </span><span id="day-total">${num(day.total_rounds)} rounds</span></p>
       ${day.notes ? `<p>${esc(day.notes)}</p>` : ""}
     </section>
     <h2 class="section-title">Rounds</h2>
@@ -1578,7 +1599,7 @@ async function renderRangeDetail(id, alive) {
       ${day.photos.map((photo) => `<button type="button" data-action="zoom" data-url="${esc(u(photo.url))}"><img alt="${esc(photo.caption || "Target")}" src="${esc(u(photo.thumb_url))}"></button>`).join("")}
     </div>
     <button class="ghost" type="button" data-action="add-target">Add target photo</button>
-    <button class="primary" type="button" data-href="#/range/${id}/share">Share range day</button>
+    <button class="primary f-share_card" type="button" data-href="#/range/${id}/share">Share range day</button>
     <button class="danger" type="button" data-action="delete-day">Delete range day</button>
   `;
   }
@@ -1622,11 +1643,11 @@ function summaryView(day, malfTotal) {
     return `<div class="sum-gun">
       <div class="sum-gun-head">
         <div class="grow"><p class="sum-gun-name">${esc(gun.make)} ${esc(gun.model)}</p>
-          <p class="sum-gun-line">${gun.ammo_label ? esc(gun.ammo_label) : "Ammo not tracked"}</p></div>
+          <p class="sum-gun-line f-ammo">${gun.ammo_label ? esc(gun.ammo_label) : "Ammo not tracked"}</p></div>
         <div class="sum-gun-count"><b>${num(gun.rounds)}</b><span>Rounds</span></div>
       </div>
       <div class="sum-gun-foot">
-        <span class="malf-line${m.length ? " has" : ""}">${JAM_SVG} ${m.length ? `${m.length} malfunction${m.length === 1 ? "" : "s"}: ${m.map((x) => esc(MALF_ICONS[x.type] || x.type) + (x.notes ? ` (${esc(x.notes)})` : "")).join(", ")}` : "No malfunctions"}</span>
+        <span class="malf-line f-malfunctions${m.length ? " has" : ""}">${JAM_SVG} ${m.length ? `${m.length} malfunction${m.length === 1 ? "" : "s"}: ${m.map((x) => esc(MALF_ICONS[x.type] || x.type) + (x.notes ? ` (${esc(x.notes)})` : "")).join(", ")}` : "No malfunctions"}</span>
         ${gun.lifetime_rounds != null ? `<span class="sum-life">${num(gun.lifetime_rounds)} lifetime</span>` : ""}
       </div>
     </div>`;
@@ -1642,7 +1663,7 @@ function summaryView(day, malfTotal) {
     </section>
     <div class="sum-stats">
       ${stat(day.guns.length, day.guns.length === 1 ? "Gun" : "Guns")}
-      ${stat(malfTotal, malfTotal === 1 ? "Malfunction" : "Malfunctions", malfTotal ? "warn" : "")}
+      ${stat(malfTotal, malfTotal === 1 ? "Malfunction" : "Malfunctions", (malfTotal ? "warn " : "") + "f-malfunctions")}
       ${stat(dur || "—", "Time on line")}
     </div>
     <p class="sum-label">By gun</p>
@@ -1657,7 +1678,7 @@ function summaryView(day, malfTotal) {
       <textarea name="notes" aria-label="Notes" placeholder="How did it go? Groups, drills, what to work on.">${esc(day.notes || "")}</textarea>
       <button class="ghost" type="submit">Save notes</button>
     </form>
-    <button class="share-btn" type="button" data-href="#/range/${day.id}/share">Share range day</button>
+    <button class="share-btn f-share_card" type="button" data-href="#/range/${day.id}/share">Share range day</button>
     <div class="sum-actions">
       <button class="primary" type="button" data-href="#/">Done</button>
       <button class="ghost" type="button" data-href="#/range/${day.id}">Edit counts</button>
@@ -1671,8 +1692,8 @@ function paintDetailGuns() {
     <div class="card">
       <p class="title">${esc(gun.make)} ${esc(gun.model)}</p>
       <p class="small mono">${esc(sv(gun.serial) || "")}</p>
-      ${gun.ammo_label ? `<p class="small"><span class="badge info">Ammo</span> ${esc(gun.ammo_label)}</p>` : ""}
-      ${(gun.malfunctions || []).length ? `<p class="small"><span class="badge">${gun.malfunctions.length} malfunction${gun.malfunctions.length === 1 ? "" : "s"}</span> ${gun.malfunctions.map((m) => esc(MALF_ICONS[m.type] || m.type) + (m.notes ? ` (${esc(m.notes)})` : "")).join(", ")}</p>` : ""}
+      ${gun.ammo_label ? `<p class="small f-ammo"><span class="badge info">Ammo</span> ${esc(gun.ammo_label)}</p>` : ""}
+      ${(gun.malfunctions || []).length ? `<p class="small f-malfunctions"><span class="badge">${gun.malfunctions.length} malfunction${gun.malfunctions.length === 1 ? "" : "s"}</span> ${gun.malfunctions.map((m) => esc(MALF_ICONS[m.type] || m.type) + (m.notes ? ` (${esc(m.notes)})` : "")).join(", ")}</p>` : ""}
       <div class="stepper">
         <button type="button" data-step="-1" data-index="${index}" aria-label="Fewer rounds">−</button>
         <input data-rounds="${index}" inputmode="numeric" value="${gun.rounds}" aria-label="Rounds">
@@ -1730,9 +1751,11 @@ async function renderRangeForm(id, alive) {
       </div>
       <label>Range <input name="location" maxlength="200" value="${esc(source.location || "")}"></label>
       <div class="chips" id="place-chips"></div>
+      <div class="f-weather">
       <label>Weather <input name="weather" maxlength="80" value="${esc(source.weather || "")}"></label>
       <div class="chips"><button type="button" class="chip" id="weather-now" hidden data-action="weather-now">☁ Fill from Home Assistant</button></div>
       <div class="chips" id="weather-chips"></div>
+      </div>
       <label>Notes <textarea name="notes">${esc(source.notes || "")}</textarea></label>
       <h2 class="section-title">Firearms and rounds</h2>
       <div id="gun-rows"></div>
@@ -1856,13 +1879,14 @@ async function renderMore(alive) {
     <section class="card kv"><span>Collection value</span><b>${money(home.total_value)}</b><span>Owned firearms</span><b>${num(home.firearm_count)}</b></section>
     <p class="muted">Serials, photos, and documents stay in this add-on's data folder. Version ${esc(health.version)}.</p>
     <button class="primary" type="button" id="quick-export">Download full backup</button>
-    <button class="row list-button" type="button" data-href="#/more/ammo"><span class="grow"><span class="title">Ammo</span><span class="small muted">Inventory, low-stock alerts, range-day usage</span></span></button>
+    <button class="row list-button f-ammo" type="button" data-href="#/more/ammo"><span class="grow"><span class="title">Ammo</span><span class="small muted">Inventory, low-stock alerts, range-day usage</span></span></button>
     <button class="row list-button" type="button" data-action="default-quick"><span class="grow"><span class="title">Range Mode quick buttons</span><span class="small muted">Default +1 / +5 / +10 / −1 buttons for every gun</span></span></button>
-    <button class="row list-button" type="button" data-href="#/more/wishlist"><span class="grow"><span class="title">Wish list${home.wishlist_count ? ` <span class="count-pill">${num(home.wishlist_count)}</span>` : ""}</span><span class="small muted">Guns, optics, and gear you want, with links and target prices</span></span></button>
+    <button class="row list-button f-wishlist" type="button" data-href="#/more/wishlist"><span class="grow"><span class="title">Wish list${home.wishlist_count ? ` <span class="count-pill">${num(home.wishlist_count)}</span>` : ""}</span><span class="small muted">Guns, optics, and gear you want, with links and target prices</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/accessories"><span class="grow"><span class="title">Accessories</span><span class="small muted">Optics, lights, magazines, moved between guns</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/locations"><span class="grow"><span class="title">Locations</span><span class="small muted">Safes, vehicles, loaned out</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/licenses"><span class="grow"><span class="title">Licenses & documents</span><span class="small muted">Carry licenses, stamps, expiration</span></span></button>
-    <button class="row list-button" type="button" data-href="#/more/recalls"><span class="grow"><span class="title">Recall watch${home.recalls_new ? ` <span class="count-pill">${num(home.recalls_new)}</span>` : ""}</span><span class="small muted">Daily check of maker recall pages against the guns you own</span></span></button>
+    <button class="row list-button f-recall_watch" type="button" data-href="#/more/recalls"><span class="grow"><span class="title">Recall watch${home.recalls_new ? ` <span class="count-pill">${num(home.recalls_new)}</span>` : ""}</span><span class="small muted">Daily check of maker recall pages against the guns you own</span></span></button>
+    <button class="row list-button" type="button" data-href="#/more/features"><span class="grow"><span class="title">Features</span><span class="small muted">Switch off what you do not use. Your data stays.</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/photos"><span class="grow"><span class="title">Photo location data</span><span class="small muted">Remove GPS from photos saved before 1.1.0</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/security"><span class="grow"><span class="title">Privacy & PIN ${privacyOn ? `<span class="badge info">Privacy on</span>` : ""}</span><span class="small muted">Hide serials and values on screen, lock the app with a PIN</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/report"><span class="grow"><span class="title">Insurance report</span><span class="small muted">Pick the guns and what to include, then download a PDF</span></span></button>
@@ -2101,6 +2125,7 @@ async function renderAccessories(alive) {
 }
 
 function batteryCard(item) {
+  if (!feat("batteries")) return "";
   const state = item.battery;
   if (!state) {
     return `<section class="card battery-card"><p class="eyebrow">Battery</p><p class="muted">Not tracking a battery. Edit to add the type and when you last changed it.</p></section>`;
@@ -2239,6 +2264,7 @@ async function renderAccessoryForm(id, alive) {
         <label>Price <input name="purchase_price" inputmode="decimal" value="${source.purchase_price ?? ""}"></label>
       </div>
       <label>Current value (total for the quantity) <input name="current_value" inputmode="decimal" value="${source.current_value ?? ""}"></label>
+      <div class="f-batteries">
       <p class="eyebrow">Battery <span class="muted">(optics and lights)</span></p>
       <div class="pair">
         <label>Battery type
@@ -2251,6 +2277,7 @@ async function renderAccessoryForm(id, alive) {
       </div>
       <label>Battery last changed <input type="date" name="battery_changed_on" value="${esc(source.battery_changed_on || "")}"></label>
       <p class="small muted" id="battery-hint"></p>
+      </div>
       <label>Notes <textarea name="notes">${esc(source.notes || "")}</textarea></label>
       <div class="savebar">
         <p class="form-error" hidden></p>
@@ -2360,6 +2387,66 @@ async function renderRecalls(alive) {
   if (status.running) watch();
 }
 
+function renderFeatureOff(id, tab) {
+  const info = (FEATURE_INFO.find((item) => item.id === id) || { name: "This feature" });
+  bar({ title: info.name, tab: tab || "more", back: "#/more" });
+  main.innerHTML = `
+    <section class="card feature-off">
+      <p class="eyebrow">Turned off</p>
+      <p class="title">${esc(info.name)} is off</p>
+      <p class="muted">Nothing was deleted. Turn it back on and everything returns as you left it.</p>
+      <button class="primary" type="button" data-href="#/more/features">Open Features</button>
+    </section>`;
+}
+
+// Names and descriptions come from the server (api/features); this list only covers the "off" notice before they load.
+let FEATURE_INFO = [
+  { id: "wishlist", name: "Wish list" }, { id: "ammo", name: "Ammo tracking" }, { id: "recall_watch", name: "Recall watch" }, { id: "share_card", name: "Share card" },
+];
+
+async function renderFeatures(alive) {
+  bar({ title: "Features", tab: "more", back: "#/more" });
+  const data = await api("api/features");
+  if (!alive()) return;
+  FEATURE_INFO = data.features;
+  applyFeatures(Object.fromEntries(data.features.map((item) => [item.id, item.enabled])));
+  const offCount = data.features.filter((item) => !item.enabled).length;
+  const row = (item) => `
+    <button type="button" class="row list-button toggle-row feature-row${item.enabled ? "" : " is-off"}" role="switch" aria-checked="${item.enabled}" data-action="feature-toggle" data-id="${esc(item.id)}">
+      <span class="grow">
+        <span class="title">${esc(item.name)}</span>
+        <span class="small muted">${esc(item.description)}</span>
+        ${item.id === "recall_watch" && !data.recall_daily_check ? `<span class="small muted">The daily check is also off in the add-on options. Check now still works.</span>` : ""}
+      </span>
+      <span class="switch ${item.enabled ? "on" : ""}" aria-hidden="true"><i></i></span>
+    </button>`;
+  main.innerHTML = `
+    <p class="muted feature-intro">Turn off what you do not use. A feature that is off disappears from the app and stops its background work. <b>Nothing is deleted</b>, and turning it back on restores everything.</p>
+    <p class="small muted feature-count" id="feature-count">${offCount ? `${offCount} of ${data.features.length} off` : "Everything is on"}</p>
+    ${data.groups.map((group) => `
+      <h2 class="section-title">${esc(group)}</h2>
+      ${data.features.filter((item) => item.group === group).map(row).join("")}`).join("")}
+    <p class="small muted">The app PIN and your backups are not affected by these switches.</p>
+  `;
+  actions["feature-toggle"] = async (button) => {
+    const id = button.dataset.id;
+    const next = !feat(id);
+    button.disabled = true;
+    try {
+      const result = await send("api/features", "PATCH", { [id]: next });
+      applyFeatures(Object.fromEntries(result.features.map((item) => [item.id, item.enabled])));
+      if (id === "privacy") await loadPrefs();
+      button.classList.toggle("is-off", !next);
+      button.setAttribute("aria-checked", String(next));
+      button.querySelector(".switch").classList.toggle("on", next);
+      const off = result.features.filter((item) => !item.enabled).length;
+      document.getElementById("feature-count").textContent = off ? `${off} of ${result.features.length} off` : "Everything is on";
+      toast(`${result.features.find((item) => item.id === id).name} ${next ? "on" : "off"}`);
+    } catch (error) { toast(error.message); }
+    button.disabled = false;
+  };
+}
+
 async function renderPhotoCleanup(alive) {
   bar({ title: "Photo location data", tab: "more", back: "#/more" });
   const status = await api("api/photo-cleanup");
@@ -2432,20 +2519,23 @@ const TRACKABLE_KINDS = ["bag", "lockbox", "safe"];
 const TRACKER_TYPES = [["airtag", "AirTag"], ["tile", "Tile"], ["other", "Other tracker"]];
 const TAG_PATHS = `<circle cx="12" cy="12" r="8.4"/><circle cx="12" cy="12" r="2.1" fill="currentColor" stroke="none"/><path d="M12 6.2v1.4"/>`;
 function trackerIcon(item) {
-  if (!item || !item.tracker_name) return "";
+  if (!feat("trackers") || !item || !item.tracker_name) return "";
   return `<span class="tracker-ico" title="${esc(labelOf(TRACKER_TYPES, item.tracker_type || "airtag"))}: ${esc(item.tracker_name)}">${svgIcon(TAG_PATHS, "tag-svg")}</span>`;
 }
 function trackerFields(source) {
   const kind = source.tracker_type || "airtag";
+  // Hidden (not removed) when Trackers is off, so saving the form keeps the stored tag.
   return `
+    <div class="f-trackers">
     <p class="eyebrow">Tracker <span class="muted">(optional)</span></p>
     <div class="pair">
       <label>Tag name <input name="tracker_name" maxlength="60" placeholder="Range bag" value="${esc(source.tracker_name || "")}"></label>
       <label>Type <select name="tracker_type">${TRACKER_TYPES.map(([key, label]) => `<option value="${key}"${kind === key ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+    </div>
     </div>`;
 }
 function findMyButton(item) {
-  if (!item || !item.tracker_name) return "";
+  if (!feat("trackers") || !item || !item.tracker_name) return "";
   const kind = item.tracker_type || "airtag";
   if (kind === "tile") return `<p class="small muted tracker-note">${trackerIcon(item)} Tile “${esc(item.tracker_name)}”. Open the Tile app to find it.</p>`;
   return `
@@ -2472,7 +2562,7 @@ function locationSheet(loc, locations) {
           ${parents.map((item) => `<option value="${item.id}"${loc && loc.parent_location_id === item.id ? " selected" : ""}>${esc(item.name)} (${esc(kindLabel(item.kind))})</option>`).join("")}
         </select>
       </label>
-      <div id="loc-tracker"${TRACKABLE_KINDS.includes(kind) ? "" : " hidden"}>
+      <div id="loc-tracker" class="f-trackers"${TRACKABLE_KINDS.includes(kind) ? "" : " hidden"}>
         ${trackerFields(trackerSource)}
         ${loc ? findMyButton(loc) : ""}
         <p class="small muted">Apple does not share AirTag locations with Home Assistant, so this only stores the tag's name. The button opens the Find My app.</p>
@@ -2517,7 +2607,7 @@ async function renderLocations(alive) {
           <div class="ph thumb-sm kind-ph">${kindIcon(loc.kind)}</div>
           <span class="grow">
             <span class="title">${esc(loc.name)} ${trackerIcon(loc)}</span>
-            <span class="small muted">${num(loc.gun_count)} ${loc.gun_count === 1 ? "firearm" : "firearms"}${loc.ammo_count ? ` · ${num(loc.ammo_count)} ammo` : ""}${loc.parent_name ? ` · inside ${esc(loc.parent_name)}` : ""}</span>
+            <span class="small muted">${num(loc.gun_count)} ${loc.gun_count === 1 ? "firearm" : "firearms"}${loc.ammo_count && feat("ammo") ? ` · ${num(loc.ammo_count)} ammo` : ""}${loc.parent_name ? ` · inside ${esc(loc.parent_name)}` : ""}</span>
           </span>
           <span class="chev">›</span>
         </button>`).join("")}
@@ -3312,7 +3402,7 @@ function paintSession(session, prev) {
       <header class="gun-live-head">
         <div class="grow">
           <p class="title">${esc(gun.label)} <button type="button" class="note-mini" data-action="session-note" data-gun="${gun.firearm_id}" aria-label="Add a note to ${esc(gun.label)}">✎ note</button></p>
-          <button type="button" class="ammo-line" data-action="session-ammo" data-gun="${gun.firearm_id}">${gun.ammo_id ? `${esc(gun.ammo_label)} · <span data-ammo-left="${gun.firearm_id}">${ammoLeft(gun)}</span>` : `${esc(gun.caliber || "")}${gun.caliber ? " · " : ""}ammo not tracked`}</button>
+          <button type="button" class="ammo-line f-ammo" data-action="session-ammo" data-gun="${gun.firearm_id}">${gun.ammo_id ? `${esc(gun.ammo_label)} · <span data-ammo-left="${gun.firearm_id}">${ammoLeft(gun)}</span>` : `${esc(gun.caliber || "")}${gun.caliber ? " · " : ""}ammo not tracked`}</button>
         </div>
         <div class="live-count"><b data-counter="${gun.firearm_id}" data-value="${gun.rounds}">${num(gun.rounds)}</b><span>rounds</span></div>
       </header>
@@ -3320,7 +3410,7 @@ function paintSession(session, prev) {
         : `<p class="small muted">Add magazines on the gun's page to get one-tap mag buttons.</p>`}
       <div class="quick-row">
         ${gun.quick_buttons.map((n) => `<button type="button" class="quick-btn${n < 0 ? " neg" : ""}" data-action="quick" data-gun="${gun.firearm_id}" data-n="${n}" aria-label="${n > 0 ? "Add" : "Remove"} ${Math.abs(n)} round${Math.abs(n) === 1 ? "" : "s"}">${roundSvg(n)}<span class="q-num">${n > 0 ? "+" : "−"}${Math.abs(n)}</span></button>`).join("")}
-        <button type="button" class="malf-btn${gun.malfunction_count ? " has" : ""}" data-action="malf" data-gun="${gun.firearm_id}" aria-label="Log a malfunction">${JAM_SVG}<span><b class="q-num" data-malf-count="${gun.firearm_id}">${gun.malfunction_count}</b> malf</span></button>
+        <button type="button" class="malf-btn f-malfunctions${gun.malfunction_count ? " has" : ""}" data-action="malf" data-gun="${gun.firearm_id}" aria-label="Log a malfunction">${JAM_SVG}<span><b class="q-num" data-malf-count="${gun.firearm_id}">${gun.malfunction_count}</b> malf</span></button>
       </div>
     </section>
   `).join("");
@@ -3352,7 +3442,7 @@ function magSection(gun) {
       <button class="ghost" type="button" data-action="add-mag">Add magazine</button>
       <button class="ghost" type="button" data-action="edit-quick">Quick buttons: ${gun.quick_buttons.map((n) => (n > 0 ? "+" : "−") + Math.abs(n)).join(" ")}</button>
     </div>
-    ${gun.malfunction_count ? `<p class="small muted">${num(gun.malfunction_count)} malfunction${gun.malfunction_count === 1 ? "" : "s"} logged in Range Mode.</p>` : ""}
+    ${gun.malfunction_count ? `<p class="small muted f-malfunctions">${num(gun.malfunction_count)} malfunction${gun.malfunction_count === 1 ? "" : "s"} logged in Range Mode.</p>` : ""}
   `;
 }
 
@@ -3741,7 +3831,11 @@ window.addEventListener("hashchange", () => {
 });
 window.addEventListener("pagehide", () => { if (flushDraft) flushDraft(); });
 async function loadPrefs() {
-  try { setPrivacy((await api("api/prefs")).privacy_mode); } catch (err) { /* keep current */ }
+  try {
+    const prefs = await api("api/prefs");
+    applyFeatures(prefs.features);
+    setPrivacy(prefs.privacy_mode);
+  } catch (err) { /* keep current */ }
 }
 async function start() {
   try {
@@ -4303,8 +4397,8 @@ async function renderSecurity(alive) {
   if (!alive()) return;
   setPrivacy(prefs.privacy_mode);
   main.innerHTML = `
-    <h2 class="section-title">Privacy mode</h2>
-    <button type="button" class="row list-button toggle-row" data-action="toggle-privacy" aria-pressed="${privacyOn}">
+    <h2 class="section-title f-privacy">Privacy mode</h2>
+    <button type="button" class="row list-button toggle-row f-privacy" data-action="toggle-privacy" aria-pressed="${privacyOn}">
       <span class="grow"><span class="title">Hide serials and values</span>
       <span class="small muted">Serial numbers, license numbers, and dollar amounts show as dots, and serial photos are blurred. Good for screenshots or showing the app to someone. Reports, backups, and edit forms are not changed.</span></span>
       <span class="switch ${privacyOn ? "on" : ""}" aria-hidden="true"><i></i></span>

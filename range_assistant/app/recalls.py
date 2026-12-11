@@ -683,9 +683,11 @@ class DailyWatcher:
         first_delay: float = 90.0,
         interval: float = 3600.0,
         on_done: Callable[[], None] | None = None,
+        enabled: Callable[[], bool] | None = None,
     ):
         self.db = db
         self.on_done = on_done
+        self.enabled = enabled
         self.notify_service = notify_service
         self.first_delay = first_delay
         self.interval = interval
@@ -697,6 +699,16 @@ class DailyWatcher:
 
     def stop(self) -> None:
         self._stop.set()
+
+    def _is_enabled(self) -> bool:
+        """The Features switch can change at any time, so it is read on every pass."""
+        if self.enabled is None:
+            return True
+        try:
+            return bool(self.enabled())
+        except Exception:
+            log.exception("Could not read the Recall watch switch; skipping this pass")
+            return False
 
     def _due(self) -> bool:
         from datetime import datetime, timedelta, timezone
@@ -717,7 +729,7 @@ class DailyWatcher:
             return
         while not self._stop.is_set():
             try:
-                if self._due():
+                if self._is_enabled() and self._due():
                     run_check(self.db, self.notify_service, on_done=self.on_done)
             except Exception:
                 log.exception("Recall watcher loop error")

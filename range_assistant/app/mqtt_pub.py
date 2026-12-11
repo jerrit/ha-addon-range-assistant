@@ -42,8 +42,12 @@ def _timestamp_state(value: str) -> str:
 
 def collect_snapshot(conn, today, warning_days: int) -> dict:
     """Fields that are safe to publish. Secrets are not copied onto this dict."""
+    from app import features
     from app.sessions import active_session_id, get_session, malfunction_totals
 
+    # A feature that is switched off publishes nothing: its sensors are removed from
+    # Home Assistant (retained discovery is cleared) and come back when it is turned on.
+    on = features.states(conn)
     malfunctions = malfunction_totals(conn)
     live_id = active_session_id(conn)
     live = get_session(conn, live_id) if live_id else None
@@ -66,7 +70,7 @@ def collect_snapshot(conn, today, warning_days: int) -> dict:
         "bag_gun_count": len(bag),
         "maintenance_due": [label(g) for g in due],
         "open_path": "#/session/start",
-    }
+    } if on["range_nudge"] else None
     for gun in owned:
         firearms.append(
             {
@@ -77,9 +81,9 @@ def collect_snapshot(conn, today, warning_days: int) -> dict:
                 "lifetime_rounds": gun["lifetime_rounds"],
                 "rounds_since_cleaning": gun["rounds_since_cleaning"],
                 "last_fired": gun["last_fired"],
-                "cleaning_due": gun["cleaning_due"],
+                "cleaning_due": gun["cleaning_due"] if on["maintenance"] else None,
                 "cleaning_interval": gun["cleaning_interval"],
-                "malfunctions": malfunctions.get(gun["id"], 0),
+                "malfunctions": malfunctions.get(gun["id"], 0) if on["malfunctions"] else None,
             }
         )
     licenses = []
@@ -105,7 +109,7 @@ def collect_snapshot(conn, today, warning_days: int) -> dict:
             "on_hand": line["on_hand"],
             "low_stock": line["low_stock"],
         }
-        for line in list_ammo(conn)
+        for line in (list_ammo(conn) if on["ammo"] else [])
     ]
     return {
         "nudge": nudge,
@@ -123,9 +127,9 @@ def collect_snapshot(conn, today, warning_days: int) -> dict:
             "days_since_range": home["days_since_range"],
             "range_days_this_year": home["range_days_this_year"],
             "needs_attention": len(home["needs_attention"]),
-            "batteries_due": home["batteries_due"],
-            "recalls_new": home["recalls_new"],
-            "ammo_on_hand": home["ammo_on_hand"],
+            "batteries_due": home["batteries_due"] if on["batteries"] else None,
+            "recalls_new": home["recalls_new"] if on["recall_watch"] else None,
+            "ammo_on_hand": home["ammo_on_hand"] if on["ammo"] else None,
             "session_active": live is not None,
             "session_rounds": live["total_rounds"] if live else 0,
         },
@@ -259,34 +263,37 @@ def build_messages(snapshot: dict, prefix: str = "homeassistant") -> list[tuple[
         state_class="measurement",
         icon="mdi:alert-circle-outline",
     )
-    add_sensor(
-        collection,
-        "ra_batteries_due",
-        "Batteries due",
-        "range_assistant/collection/batteries_due",
-        str(stats.get("batteries_due", 0)),
-        state_class="measurement",
-        icon="mdi:battery-alert-variant-outline",
-    )
-    add_sensor(
-        collection,
-        "ra_possible_recalls",
-        "Possible recalls",
-        "range_assistant/collection/possible_recalls",
-        str(stats.get("recalls_new", 0)),
-        state_class="measurement",
-        icon="mdi:alert-octagon-outline",
-    )
-    add_sensor(
-        collection,
-        "ra_ammo_on_hand",
-        "Ammo on hand",
-        "range_assistant/collection/ammo_on_hand",
-        str(stats.get("ammo_on_hand", 0)),
-        state_class="measurement",
-        unit_of_measurement="rounds",
-        icon="mdi:ammunition",
-    )
+    if stats.get("batteries_due") is not None:
+        add_sensor(
+            collection,
+            "ra_batteries_due",
+            "Batteries due",
+            "range_assistant/collection/batteries_due",
+            str(stats.get("batteries_due", 0)),
+            state_class="measurement",
+            icon="mdi:battery-alert-variant-outline",
+        )
+    if stats.get("recalls_new") is not None:
+        add_sensor(
+            collection,
+            "ra_possible_recalls",
+            "Possible recalls",
+            "range_assistant/collection/possible_recalls",
+            str(stats.get("recalls_new", 0)),
+            state_class="measurement",
+            icon="mdi:alert-octagon-outline",
+        )
+    if stats.get("ammo_on_hand") is not None:
+        add_sensor(
+            collection,
+            "ra_ammo_on_hand",
+            "Ammo on hand",
+            "range_assistant/collection/ammo_on_hand",
+            str(stats.get("ammo_on_hand", 0)),
+            state_class="measurement",
+            unit_of_measurement="rounds",
+            icon="mdi:ammunition",
+        )
     add_binary(
         collection,
         "ra_range_session_active",
@@ -393,24 +400,26 @@ def build_messages(snapshot: dict, prefix: str = "homeassistant") -> list[tuple[
                 device_class="timestamp",
                 icon="mdi:calendar",
             )
-        add_binary(
-            device,
-            f"ra_firearm_{gun['id']}_cleaning_due",
-            "Cleaning due",
-            f"{base}/cleaning_due",
-            "on" if gun["cleaning_due"] else "off",
-            device_class="problem",
-            icon="mdi:broom",
-        )
-        add_sensor(
-            device,
-            f"ra_firearm_{gun['id']}_malfunctions",
-            "Malfunctions",
-            f"{base}/malfunctions",
-            str(gun.get("malfunctions", 0)),
-            state_class="total",
-            icon="mdi:wrench-clock",
-        )
+        if gun.get("cleaning_due") is not None:
+            add_binary(
+                device,
+                f"ra_firearm_{gun['id']}_cleaning_due",
+                "Cleaning due",
+                f"{base}/cleaning_due",
+                "on" if gun["cleaning_due"] else "off",
+                device_class="problem",
+                icon="mdi:broom",
+            )
+        if gun.get("malfunctions") is not None:
+            add_sensor(
+                device,
+                f"ra_firearm_{gun['id']}_malfunctions",
+                "Malfunctions",
+                f"{base}/malfunctions",
+                str(gun.get("malfunctions", 0)),
+                state_class="total",
+                icon="mdi:wrench-clock",
+            )
     for item in snapshot["licenses"]:
         label = _one_line(f"{item['doc_type']} {item['issuing_state']}".strip()) or "License"
         device = {

@@ -11,7 +11,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import date, datetime
 
-from app import batteries
+from app import batteries, features
 from app.db import transaction, utcnow_iso
 from app.errors import BadInput, Conflict, NotFound
 from app.photos import is_singleton, kinds_for
@@ -421,6 +421,11 @@ def _firearm_summary(conn: sqlite3.Connection, row: sqlite3.Row, location_name: 
         """,
         (row["id"],),
     ).fetchone()[0]
+    maintenance_on = features.is_on(conn, "maintenance")
+    due_info = _cleaning_due(interval, row["cleaning_interval_days"] if "cleaning_interval_days" in row.keys() else None, stats)
+    if not maintenance_on:
+        # Intervals stay stored; with Maintenance off nothing is ever "due".
+        due_info = {"cleaning_due": False, "cleaning_due_by_rounds": False, "cleaning_due_by_days": False, "cleaning_due_reason": ""}
     return {
         "id": row["id"],
         "make": row["make"],
@@ -452,8 +457,8 @@ def _firearm_summary(conn: sqlite3.Connection, row: sqlite3.Row, location_name: 
             else None
         ),
         "cleaning_interval_days": row["cleaning_interval_days"] if "cleaning_interval_days" in row.keys() else None,
-        **_cleaning_due(interval, row["cleaning_interval_days"] if "cleaning_interval_days" in row.keys() else None, stats),
-        "parts_due": _parts_due_names(conn, row["id"], stats["lifetime_rounds"]),
+        **due_info,
+        "parts_due": _parts_due_names(conn, row["id"], stats["lifetime_rounds"]) if maintenance_on else [],
         **stats,
     }
 
@@ -609,7 +614,7 @@ def get_firearm(conn: sqlite3.Connection, firearm_id: int) -> dict:
     data["magazines"] = sessions.list_magazines(conn, firearm_id)
     from app import maintenance
 
-    data["parts"] = maintenance.list_parts(conn, firearm_id, data["lifetime_rounds"])
+    data["parts"] = maintenance.list_parts(conn, firearm_id, data["lifetime_rounds"]) if features.is_on(conn, "maintenance") else []
     quick = sessions.firearm_quick_buttons(conn, firearm_id)
     data["quick_buttons"] = quick["buttons"]
     data["quick_buttons_custom"] = quick["custom"]
@@ -618,7 +623,10 @@ def get_firearm(conn: sqlite3.Connection, firearm_id: int) -> dict:
     data["round_adjustments"] = list_round_adjustments(conn, firearm_id)
     from app import guides
 
-    data.update(guides.firearm_guides(conn, firearm_id, data["make"], data["model"]))
+    if features.is_on(conn, "cleaning_guides"):
+        data.update(guides.firearm_guides(conn, firearm_id, data["make"], data["model"]))
+    else:
+        data.update({"guides": [], "suggestions": []})
     return data
 
 
@@ -1583,16 +1591,18 @@ def dashboard(conn: sqlite3.Connection, today: date, window: int) -> dict:
         "SELECT COUNT(*) FROM range_days WHERE shot_date >= ? AND shot_date <= ?",
         (f"{year}-01-01", f"{year}-12-31"),
     ).fetchone()[0]
-    ammo = list_ammo(conn)
+    on = features.states(conn)
+    ammo = list_ammo(conn) if on["ammo"] else []
     all_licenses = list_licenses(conn, today, window)
     from app import recalls, wishlist
 
-    due_batteries = batteries.due_items(conn, today)
-    attention = needs_attention(firearms, all_licenses, ammo, due_batteries, recalls.new_hits(conn))
+    due_batteries = batteries.due_items(conn, today) if on["batteries"] else []
+    recall_hits = recalls.new_hits(conn) if on["recall_watch"] else []
+    attention = needs_attention(firearms, all_licenses, ammo, due_batteries, recall_hits)
 
     return {
         "needs_attention": attention,
-        "wishlist_count": wishlist.open_count(conn),
+        "wishlist_count": wishlist.open_count(conn) if on["wishlist"] else 0,
         "batteries_due": len(due_batteries),
         "recalls_new": len([item for item in attention if item["type"] == "recall"]),
         "ammo_on_hand": sum(max(0, line["on_hand"]) for line in ammo),
@@ -2005,7 +2015,7 @@ def _accessory_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
         "battery_type": row["battery_type"],
         "battery_changed_on": row["battery_changed_on"],
         "battery_interval_months": row["battery_interval_months"],
-        "battery": batteries.status(row, parse_today()),
+        "battery": batteries.status(row, parse_today()) if features.is_on(conn, "batteries") else None,
         "battery_default_months": batteries.DEFAULT_MONTHS,
         "battery_kind": batteries.is_battery_kind(row["kind"]),
     }

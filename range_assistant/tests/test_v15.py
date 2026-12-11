@@ -15,14 +15,14 @@ def _gun(http, **extra):
 
 def test_privacy_mode_pref_round_trips_and_exports(client):
     http, _ = client
-    assert http.get("/api/prefs").json() == {"privacy_mode": False}
-    assert http.patch("/api/prefs", json={"privacy_mode": True}).json() == {"privacy_mode": True}
+    assert http.get("/api/prefs").json()["privacy_mode"] is False
+    assert http.patch("/api/prefs", json={"privacy_mode": True}).json()["privacy_mode"] is True
     blob = http.get("/api/export").content
     rows = json.loads(zipfile.ZipFile(io.BytesIO(blob)).read("data.json"))["app_settings"]
     assert {"key": "privacy_mode", "value": "1"}.items() <= {k: v for r in rows if r["key"] == "privacy_mode" for k, v in r.items()}.items()
     http.patch("/api/prefs", json={"privacy_mode": False})
     http.post("/api/import", files={"file": ("b.zip", blob, "application/zip")})
-    assert http.get("/api/prefs").json() == {"privacy_mode": True}
+    assert http.get("/api/prefs").json()["privacy_mode"] is True
 
 
 def test_privacy_mode_ui_masks(client):

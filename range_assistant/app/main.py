@@ -71,7 +71,7 @@ from app.repository import (
     update_range_day,
     update_serial,
 )
-from app import batteries, csv_import, guides, maintenance, recalls, sessions, weather, wishlist
+from app import batteries, csv_import, features, guides, maintenance, recalls, sessions, weather, wishlist
 from app.recall_sources import NO_PAGE
 from app.pin import COOKIE as PIN_COOKIE, HEADER as PIN_HEADER, OPEN_PATHS as PIN_OPEN, TOKEN_TTL, Locked, PinStore
 from app.rounds import local_now_naive
@@ -80,7 +80,7 @@ from app.suggestions import suggestions
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).resolve().parent / "static"
-_STATUS = {BadInput: 400, NotFound: 404, Conflict: 409}
+_STATUS = {BadInput: 400, NotFound: 404, Conflict: 409, features.FeatureOff: 404}
 
 
 def with_db(settings: Settings, fn):
@@ -148,7 +148,10 @@ def create_app() -> FastAPI:
         if settings.recall_watch:
             try:
                 watcher = recalls.DailyWatcher(
-                    lambda fn: with_db(settings, fn), settings.recall_notify, on_done=lambda: publisher.notify() if publisher else None
+                    lambda fn: with_db(settings, fn),
+                    settings.recall_notify,
+                    on_done=lambda: publisher.notify() if publisher else None,
+                    enabled=lambda: with_db(settings, lambda conn: features.is_on(conn, "recall_watch")),
                 )
                 watcher.start()
             except Exception:
@@ -175,6 +178,15 @@ def create_app() -> FastAPI:
             response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
+
+    @app.middleware("http")
+    async def feature_gate(request: Request, call_next):
+        feature = features.gate_for(request.method, request.url.path)
+        if feature is not None:
+            settings = getattr(request.app.state, "settings", None)
+            if settings is not None and not with_db(settings, lambda conn: features.is_on(conn, feature)):
+                return JSONResponse({"detail": str(features.FeatureOff(feature))}, status_code=404)
+        return await call_next(request)
 
     @app.middleware("http")
     async def pin_gate(request: Request, call_next):
@@ -255,28 +267,53 @@ def create_app() -> FastAPI:
         response.delete_cookie(PIN_COOKIE, path=(ingress or "") + "/")
         return response
 
+    def _prefs(conn) -> dict:
+        on = features.states(conn)
+        row = conn.execute("SELECT value FROM app_settings WHERE key = 'privacy_mode'").fetchone()
+        saved = bool(row and row[0] == "1")
+        # The saved choice is kept while the controls are off, but nothing is masked.
+        return {"privacy_mode": saved and on["privacy"], "features": on}
+
     @app.get("/api/prefs")
     def prefs_get(request: Request):
-        def read(conn):
-            row = conn.execute("SELECT value FROM app_settings WHERE key = 'privacy_mode'").fetchone()
-            return {"privacy_mode": bool(row and row[0] == "1")}
-
-        return with_db(request.app.state.settings, read)
+        return with_db(request.app.state.settings, _prefs)
 
     @app.patch("/api/prefs")
     def prefs_set(request: Request, payload: dict = Body(...)):
         def write(conn):
             if "privacy_mode" in payload:
+                features.require(conn, "privacy")
                 value = "1" if payload.get("privacy_mode") in (True, 1, "1", "true") else "0"
                 with transaction(conn):
                     conn.execute(
                         "INSERT INTO app_settings (key, value) VALUES ('privacy_mode', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                         (value,),
                     )
-            row = conn.execute("SELECT value FROM app_settings WHERE key = 'privacy_mode'").fetchone()
-            return {"privacy_mode": bool(row and row[0] == "1")}
+            return _prefs(conn)
 
         return with_db(request.app.state.settings, write)
+
+    @app.get("/api/features")
+    def features_get(request: Request):
+        settings: Settings = request.app.state.settings
+
+        def read(conn):
+            return {"features": features.listing(conn), "groups": list(features.GROUPS), "recall_daily_check": bool(settings.recall_watch)}
+
+        return with_db(settings, read)
+
+    @app.patch("/api/features")
+    def features_set(request: Request, payload: dict = Body(...)):
+        settings: Settings = request.app.state.settings
+
+        def write(conn):
+            with transaction(conn):
+                features.set_states(conn, payload.get("features", payload) if isinstance(payload, dict) else payload)
+            return {"features": features.listing(conn), "groups": list(features.GROUPS), "recall_daily_check": bool(settings.recall_watch)}
+
+        result = with_db(settings, write)
+        _touch(request)  # MQTT drops or restores the sensors of whatever changed
+        return result
 
     @app.post("/api/import/csv")
     async def csv_import_route(
@@ -716,7 +753,12 @@ def create_app() -> FastAPI:
 
     @app.post("/api/sessions/{session_id}/taps")
     def session_tap(request: Request, session_id: int, payload: dict = Body(...)):
-        return _db_touch(request, lambda conn: sessions.add_tap(conn, session_id, payload))
+        def run(conn):
+            if str(payload.get("kind") or "") == "malfunction":
+                features.require(conn, "malfunctions")
+            return sessions.add_tap(conn, session_id, payload)
+
+        return _db_touch(request, run)
 
     @app.post("/api/sessions/{session_id}/undo")
     def session_undo(request: Request, session_id: int):
@@ -807,6 +849,8 @@ def create_app() -> FastAPI:
         settings = request.app.state.settings
         if not settings.weather_entity or (payload.get("weather") or "").strip():
             return payload
+        if not with_db(settings, lambda conn: features.is_on(conn, "weather")):
+            return payload
         day = str(payload.get("shot_date") or payload.get("shot_at") or "")[:10]
         if day and day != local_now_naive()[:10]:
             return payload
@@ -818,6 +862,8 @@ def create_app() -> FastAPI:
     @app.get("/api/weather")
     def weather_now(request: Request):
         settings = request.app.state.settings
+        if not with_db(settings, lambda conn: features.is_on(conn, "weather")):
+            return {"configured": False, "weather": None, "status": "off"}
         text, status = weather.current_weather(settings.weather_entity)
         return {"configured": bool(settings.weather_entity), "weather": text, "status": status}
 
@@ -851,7 +897,8 @@ def create_app() -> FastAPI:
 
     @app.get("/api/ammo")
     def ammo_list(request: Request):
-        return with_db(request.app.state.settings, list_ammo)
+        # With Ammo tracking off the list is empty, so every ammo picker and shortcut disappears on its own.
+        return with_db(request.app.state.settings, lambda conn: list_ammo(conn) if features.is_on(conn, "ammo") else [])
 
     @app.post("/api/ammo", status_code=201)
     def create_ammo_route(request: Request, payload: dict = Body(...)):

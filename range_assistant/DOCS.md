@@ -58,6 +58,18 @@ On a phone, **Take photo** uses the camera (`capture`). **Choose from library** 
 
 **Photo location data.** From 1.1.0, photos have their GPS location and camera details (EXIF, XMP, IPTC) removed when they are saved. JPEG, PNG, and WebP pictures are not re-encoded, so the picture is unchanged; JPEG keeps only its rotation tag. iPhone HEIC photos are re-saved at high quality without metadata. PDFs are stored exactly as uploaded. Photos saved by 1.0.x can be cleaned once from **More → Photo location data**. That page counts the photos that still carry location data. When you confirm, every original that will change is first copied to `/data/backups/location-originals-<time>/` (with a `manifest.json`) and the copies are checked; only then are the photos replaced. To undo, copy a file from that folder back into `/data/files`. That folder still contains the location data, so delete it once you are happy.
 
+## Features
+
+**More → Features** has one switch for each optional part of the app, so you can keep it as small as you like: Wish list, Ammo tracking, Optic and light batteries, AirTag and tracker tags, Maintenance and wear parts, Cleaning guides, Recall watch, Malfunction logging, Weather on range days, Share card, Range nudge sensor, and Privacy mode controls. All are on by default.
+
+Turning a feature **off** hides it everywhere (menus, Home and Needs attention, forms and fields, Range Mode) and stops any background work it does. It **never deletes data**: turn it back on and everything returns. The switches are saved with your data, so they are in backups and come back on restore; a backup from before 1.8.0 restores with everything on.
+
+- **Recall watch** off: no pages are fetched, the daily check stays quiet, **Check now** is refused and recall items leave Needs attention. The `recall_watch` add-on option still controls whether the daily check runs at all; the switch is the one you change day to day.
+- **Weather** off: no Home Assistant weather lookup, and range days are not auto-filled.
+- **Maintenance and wear parts** off hides wear parts and the cleaning interval with its reminders. The cleaning log and the rounds-since-cleaning count stay.
+- **Privacy mode controls** off hides the switch and stops masking (the saved choice is remembered for when you turn it back on). The PIN is not affected.
+- **MQTT:** a sensor belonging to a feature that is off is removed from Home Assistant and comes back when you turn the feature on (Batteries due, Possible recalls, Ammo on hand and the ammo devices, Range nudge, and each gun's Cleaning due and Malfunctions).
+
 ## Lock boxes, bags and trackers
 
 **Locations** have a kind: safe, lock box, cabinet, vehicle, bag, holster, or other. A **lock box** is a small portable safe, such as a Vaultek or a console vault. Like a bag, it can sit inside another location ("Inside: Truck"). The Firearms list gets an **All lock boxes** chip once you have more than one.

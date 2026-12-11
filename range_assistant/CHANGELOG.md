@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.0
+
+- **Features page** (More → Features). One switch for each optional feature: Wish list, Ammo tracking, Optic and light batteries, AirTag and tracker tags, Maintenance and wear parts, Cleaning guides, Recall watch, Malfunction logging, Weather on range days, Share card, Range nudge sensor, and Privacy mode controls. Each has a one-line description. Everything is **on** by default, so nothing changes until you turn something off.
+- **Off means gone from view, not deleted.** A feature that is off disappears from the menus, Home, forms, fields and Range Mode, and its pages and API calls answer "turned off". Your data stays in the database and in backups, and turning the feature back on restores everything as you left it. Hidden form fields keep their stored values, so saving a form never wipes them.
+- **Background work stops.** With Recall watch off, nothing is fetched (the daily check reads the switch every hour, so it stops and resumes without a restart), "Check now" is refused, and recall items leave Needs attention. With Weather off, no Home Assistant weather lookup happens and range days are not auto-filled.
+- **MQTT follows the switches.** Sensors for a feature that is off are removed from Home Assistant and return when it is turned on: Batteries due, Possible recalls, Ammo on hand and the per-ammo devices, the Range nudge, each gun's Cleaning due and Malfunctions. Counts-only privacy is unchanged.
+- Maintenance and wear parts covers wear parts and the cleaning interval with its due reminders (badges, Needs attention, the `cleaning_due` sensor). Logging a cleaning and the rounds-since-cleaning count stay, since they are plain records.
+- Privacy mode controls off hides the switch and stops masking; your saved choice is remembered. The app PIN is separate and is not affected.
+- Storage: one `feature.<id>` row each in the existing settings table, so no schema change and no migration. The rows are part of export and restore; backups made before 1.8.0 restore with everything on.
+
 ## 1.7.0
 
 - **Lock box** location kind for small portable safes (a car or nightstand safe, a Vaultek, a console vault), with its own icon. Like a bag, it can sit inside another location. The Firearms list shows **All lock boxes** when you have more than one. The location icons are now matched line icons (safe, lock box, cabinet, vehicle, bag, holster, pin) instead of emoji, in chips, lists, pickers and group headings.
