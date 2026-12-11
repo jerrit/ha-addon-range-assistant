@@ -174,6 +174,9 @@ def validate_backup(manifest: dict, data: dict, files: dict[str, bytes]) -> None
         if row["firearm_id"] not in ids["firearms"]:
             raise BadInput("A cleaning points at a missing firearm")
     for row in data["firearms"]:
+        if row.get("is_loaner", 0) not in (0, 1, False, True) or not isinstance(row.get("owner_name", ""), str):
+            raise BadInput("A borrowed-gun flag or owner name is invalid")
+    for row in data["firearms"]:
         if row["status"] not in STATUSES:
             raise BadInput("A firearm status is invalid")
     for row in data["firearm_status_history"]:

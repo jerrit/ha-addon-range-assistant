@@ -54,6 +54,8 @@ TABLES: dict[str, list[str]] = {
         "updated_at",
         "tracker_name",
         "tracker_type",
+        "is_loaner",
+        "owner_name",
     ],
     "firearm_serials": ["id", "firearm_id", "label", "serial", "sort_order"],
     "range_days": [
@@ -165,7 +167,7 @@ TABLES.update(
         "wishlist": [
             "id", "name", "kind", "make", "model", "caliber", "target_price_cents", "seen_price_cents", "priority",
             "sort_order", "notes", "status", "acquired_on", "acquired_as", "acquired_id", "created_at", "updated_at",
-            "tracker_name", "tracker_type",
+            "tracker_name", "tracker_type", "loaner_id",
         ],
         "battery_changes": ["id", "accessory_id", "changed_on", "battery_type", "notes", "created_at"],
         "recall_hits": [
@@ -213,6 +215,8 @@ _TRACKER_DEFAULTS = {"tracker_name": "", "tracker_type": ""}
 ADDED_COLUMNS: dict[str, dict] = {
     "range_day_firearms": {"ammo_id": None},
     "firearms": {
+        "is_loaner": 0,
+        "owner_name": "",
         "status": "owned",
         "quick_buttons": None,
         "prior_rounds": 0,
@@ -223,7 +227,7 @@ ADDED_COLUMNS: dict[str, dict] = {
         **_TRACKER_DEFAULTS,
     },
     "locations": {"kind": "other", "parent_location_id": None, **_TRACKER_DEFAULTS},
-    "wishlist": dict(_TRACKER_DEFAULTS),
+    "wishlist": {**_TRACKER_DEFAULTS, "loaner_id": None},
     "accessories": {"battery_type": "", "battery_changed_on": None, "battery_interval_months": None},
     "magazines": {"style": "auto", "baseplate": "auto"},
 }
@@ -460,6 +464,9 @@ def _firearm_summary(conn: sqlite3.Connection, row: sqlite3.Row, location_name: 
         "serial_photo_id": serial_photo[0] if serial_photo else None,
         "receipt_count": int(receipt_count),
         "status": row["status"] if "status" in row.keys() else "owned",
+        "is_loaner": bool(row["is_loaner"]) if "is_loaner" in row.keys() else False,
+        "owner_name": row["owner_name"] if "owner_name" in row.keys() else "",
+        "loaner_label": loaner_label(row),
         "accessory_value": accessory_value,
         "total_value": (
             round((cents_to_dollars(row["current_value_cents"]) or 0) + accessory_value, 2)
@@ -491,6 +498,29 @@ def _parts_due_names(conn: sqlite3.Connection, firearm_id: int, lifetime: int) -
     return [part["name"] for part in maintenance.list_parts(conn, firearm_id, lifetime) if part["due"]]
 
 
+def loaner_label(row) -> str:
+    """'Loaner (Mike)' or 'Loaner'. Empty for a gun that is not a loaner."""
+    try:
+        if not row["is_loaner"]:
+            return ""
+        owner = (row["owner_name"] or "").strip()
+    except (IndexError, KeyError):
+        return ""
+    return f"Loaner ({owner})" if owner else "Loaner"
+
+
+def list_loaners(conn: sqlite3.Connection) -> list[dict]:
+    rows = conn.execute(
+        """
+        SELECT f.*, l.name AS location_name, l.kind AS location_kind
+        FROM firearms f LEFT JOIN locations l ON l.id = f.location_id
+        WHERE f.is_loaner = 1
+        ORDER BY f.make COLLATE NOCASE, f.model COLLATE NOCASE, f.id
+        """
+    ).fetchall()
+    return [_firearm_summary(conn, row, row["location_name"]) for row in rows]
+
+
 def list_firearms(conn: sqlite3.Connection, status: str = "all") -> list[dict]:
     """status: 'all', 'owned', 'inactive' (anything not owned), or one status."""
     where = ""
@@ -504,6 +534,8 @@ def list_firearms(conn: sqlite3.Connection, status: str = "all") -> list[dict]:
         params = (status,)
     elif status != "all":
         raise BadInput("Unknown status filter")
+    # Loaner guns are never part of the collection lists; they have their own list.
+    where = f"{where} AND f.is_loaner = 0" if where else "WHERE f.is_loaner = 0"
     rows = conn.execute(
         f"""
         SELECT f.*, l.name AS location_name, l.kind AS location_kind
@@ -1052,7 +1084,7 @@ def list_locations(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
         """
         SELECT l.*,
-               (SELECT COUNT(*) FROM firearms f WHERE f.location_id = l.id AND f.status = 'owned') AS gun_count,
+               (SELECT COUNT(*) FROM firearms f WHERE f.location_id = l.id AND f.status = 'owned' AND f.is_loaner = 0) AS gun_count,
                (SELECT COUNT(*) FROM ammo a WHERE a.location_id = l.id) AS ammo_count
         FROM locations l
         ORDER BY l.sort_order, l.name COLLATE NOCASE
@@ -1188,7 +1220,7 @@ def _parse_guns(conn: sqlite3.Connection, raw) -> list[dict]:
 def _range_day_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
     guns = conn.execute(
         """
-        SELECT rdf.firearm_id, rdf.rounds, rdf.ammo_id, f.make, f.model, f.caliber, f.serial,
+        SELECT rdf.firearm_id, rdf.rounds, rdf.ammo_id, f.make, f.model, f.caliber, f.serial, f.is_loaner, f.owner_name,
                a.caliber AS ammo_caliber, a.brand AS ammo_brand, a.load AS ammo_load
         FROM range_day_firearms rdf
         JOIN firearms f ON f.id = rdf.firearm_id
@@ -1201,6 +1233,8 @@ def _range_day_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
     gun_rows = []
     for gun in guns:
         item = dict(gun)
+        item["is_loaner"] = bool(item["is_loaner"])
+        item["loaner_label"] = loaner_label(gun)
         item["ammo_label"] = (
             ammo_label({"caliber": item.pop("ammo_caliber"), "brand": item.pop("ammo_brand"), "load": item.pop("ammo_load")})
             if item["ammo_id"] is not None
@@ -1581,6 +1615,9 @@ def delete_license(conn: sqlite3.Connection, license_id: int) -> list[str]:
 def dashboard(conn: sqlite3.Connection, today: date, window: int) -> dict:
     everything = list_firearms(conn)
     firearms = [gun for gun in everything if gun["status"] == "owned"]
+    # Rounds he fired in loaner guns count toward "rounds you fired", but loaners are not collection guns.
+    loaners = list_loaners(conn) if features.is_on(conn, "loaners") else []
+    loaner_rounds = sum(gun["lifetime_rounds"] for gun in list_loaners(conn))  # counted even when the feature is off: the rounds were fired
     due = [gun for gun in firearms if gun["cleaning_due"]]
     due.sort(key=lambda gun: gun["rounds_since_cleaning"], reverse=True)
     recent = list_range_days(conn)[:6]
@@ -1619,7 +1656,8 @@ def dashboard(conn: sqlite3.Connection, today: date, window: int) -> dict:
         "ammo_lot_count": len(ammo),
         "firearm_count": len(firearms),
         "total_value": total_value,
-        "total_rounds": sum(gun["lifetime_rounds"] for gun in everything),
+        "total_rounds": sum(gun["lifetime_rounds"] for gun in everything) + loaner_rounds,
+        "loaners": loaners,
         "inactive_count": len(everything) - len(firearms),
         "days_since_range": days_since,
         "range_days_this_year": int(this_year),
@@ -1988,7 +2026,7 @@ def set_status(conn: sqlite3.Connection, firearm_id: int, data: dict, today: str
 def collection_value(conn: sqlite3.Connection) -> float:
     """Owned firearms plus accessories that are loose or on an owned firearm."""
     guns = conn.execute(
-        "SELECT COALESCE(SUM(current_value_cents), 0) FROM firearms WHERE status = 'owned'"
+        "SELECT COALESCE(SUM(current_value_cents), 0) FROM firearms WHERE status = 'owned' AND is_loaner = 0"
     ).fetchone()[0]
     extras = conn.execute(
         """

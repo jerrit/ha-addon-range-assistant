@@ -22,7 +22,7 @@ function esc(value) {
 }
 // Features page (1.8.0): every optional feature can be switched off. Off hides it everywhere;
 // data is never deleted. Elements carry class "f-<id>" and the stylesheet hides them.
-const FEATURE_IDS = ["wishlist", "ammo", "batteries", "trackers", "maintenance", "cleaning_guides", "recall_watch", "malfunctions", "weather", "share_card", "range_nudge", "privacy"];
+const FEATURE_IDS = ["wishlist", "ammo", "batteries", "trackers", "maintenance", "cleaning_guides", "recall_watch", "loaners", "malfunctions", "weather", "share_card", "range_nudge", "privacy"];
 let features = {};
 function feat(id) { return features[id] !== false; }
 function applyFeatures(map) {
@@ -33,7 +33,7 @@ function applyFeatures(map) {
 const ROUTE_FEATURES = {
   wishlist: "wishlist", wish: "wishlist", "wish-form": "wishlist",
   ammo: "ammo", "ammo-detail": "ammo", "ammo-form": "ammo",
-  recalls: "recall_watch", share: "share_card",
+  recalls: "recall_watch", share: "share_card", loaner: "loaners",
 };
 let privacyOn = false;
 // Privacy mode: on-screen masking only. Reports, backups, and forms keep real values.
@@ -731,6 +731,7 @@ async function renderWishForm(id, alive) {
 function route() {
   const hash = (location.hash || "#/").split("?")[0];
   const matchers = [
+    [/^#\/loaners\/(\d+)$/, "loaner", "firearms"],
     [/^#\/firearms\/new$/, "firearm-form", null],
     [/^#\/firearms\/(\d+)\/edit$/, "firearm-form", "firearms"],
     [/^#\/firearms\/(\d+)$/, "firearm", "firearms"],
@@ -792,6 +793,7 @@ async function render() {
     if (ROUTE_FEATURES[current.name] && !feat(ROUTE_FEATURES[current.name])) renderFeatureOff(ROUTE_FEATURES[current.name], current.tab);
     else if (current.name === "home") await renderHome(alive);
     else if (current.name === "firearms") await renderFirearms(alive);
+    else if (current.name === "loaner") await renderLoaner(current.id, alive);
     else if (current.name === "firearm") await renderFirearm(current.id, alive);
     else if (current.name === "firearm-form") await renderFirearmForm(current.id, alive);
     else if (current.name === "range") await renderRange(alive);
@@ -1035,6 +1037,10 @@ async function renderFirearms(alive) {
     render();
   };
   paintGuns();
+  loanerSection().then((html) => {
+    const host = document.getElementById("gun-list");
+    if (html && host && alive() && !document.getElementById("loaner-section-host")) host.insertAdjacentHTML("afterend", `<div id="loaner-section-host">${html}</div>`);
+  });
 }
 function paintGuns() {
   const state = pageData.filter;
@@ -1649,7 +1655,7 @@ function summaryView(day, malfTotal) {
     const m = gun.malfunctions || [];
     return `<div class="sum-gun">
       <div class="sum-gun-head">
-        <div class="grow"><p class="sum-gun-name">${esc(gun.make)} ${esc(gun.model)}</p>
+        <div class="grow"><p class="sum-gun-name">${esc(gun.make)} ${esc(gun.model)}${gun.is_loaner ? ` <span class="loaner-chip">${esc(gun.loaner_label)}</span> ${notOwnedTag()}` : ""}</p>
           <p class="sum-gun-line f-ammo">${gun.ammo_label ? esc(gun.ammo_label) : "Ammo not tracked"}</p></div>
         <div class="sum-gun-count"><b>${num(gun.rounds)}</b><span>Rounds</span></div>
       </div>
@@ -1697,8 +1703,8 @@ function paintDetailGuns() {
   if (!host) return;
   host.innerHTML = pageData.guns.map((gun, index) => `
     <div class="card">
-      <p class="title">${esc(gun.make)} ${esc(gun.model)}</p>
-      <p class="small mono">${esc(sv(gun.serial) || "")}</p>
+      <p class="title">${esc(gun.make)} ${esc(gun.model)}${gun.is_loaner ? ` <span class="loaner-chip">${esc(gun.loaner_label)}</span> ${notOwnedTag()}` : ""}</p>
+      <p class="small mono">${gun.is_loaner ? "" : esc(sv(gun.serial) || "")}</p>
       ${gun.ammo_label ? `<p class="small f-ammo"><span class="badge info">Ammo</span> ${esc(gun.ammo_label)}</p>` : ""}
       ${(gun.malfunctions || []).length ? `<p class="small f-malfunctions"><span class="badge">${gun.malfunctions.length} malfunction${gun.malfunctions.length === 1 ? "" : "s"}</span> ${gun.malfunctions.map((m) => esc(MALF_ICONS[m.type] || m.type) + (m.notes ? ` (${esc(m.notes)})` : "")).join(", ")}</p>` : ""}
       <div class="stepper">
@@ -1865,8 +1871,8 @@ function paintFormGuns() {
   if (!host) return;
   host.innerHTML = pageData.guns.map((gun, index) => `
     <div class="card">
-      <p class="title">${esc(gun.make)} ${esc(gun.model)}</p>
-      <p class="small mono">${esc(sv(gun.serial) || "")}</p>
+      <p class="title">${esc(gun.make)} ${esc(gun.model)}${gun.is_loaner ? ` <span class="loaner-chip">${esc(gun.loaner_label)}</span> ${notOwnedTag()}` : ""}</p>
+      <p class="small mono">${gun.is_loaner ? "" : esc(sv(gun.serial) || "")}</p>
       ${ammoPicker(gun, index)}
       <div class="stepper">
         <button type="button" data-step="-1" data-index="${index}" aria-label="Fewer rounds">−</button>
@@ -3136,7 +3142,7 @@ function elapsedLabel(startedAt) {
 
 async function renderSessionStart(alive) {
   bar({ title: "Range Mode", tab: "range", back: "#/range" });
-  const [active, guns, ammo, places, locations] = await Promise.all([api("api/sessions/active"), api("api/firearms"), api("api/ammo"), suggest("range_location"), api("api/locations")]);
+  const [active, guns, ammo, places, locations, loaners] = await Promise.all([api("api/sessions/active"), api("api/firearms"), api("api/ammo"), suggest("range_location"), api("api/locations"), feat("loaners") ? api("api/loaners").catch(() => []) : Promise.resolve([])]);
   if (!alive()) return;
   if (active.session) { location.hash = "#/session"; return; }
   pageData.pick = pageData.pick || { chosen: {}, location: places[0] || "" };
@@ -3174,6 +3180,7 @@ async function renderSessionStart(alive) {
           </label>` : ""}
         </div>`;
       }).join("") : `<p class="empty">Add a firearm first.</p>`}
+      ${loanerPickerBlock(loaners, (loaner) => pick.chosen[loaner.id] !== undefined, "session-toggle")}
       <div class="savebar"><p class="form-error" hidden></p><button class="primary hot-btn" type="button" data-action="session-go"${count ? "" : " disabled"}>Hot range! 🔥</button></div>
     `;
     markSave();
@@ -3209,7 +3216,7 @@ async function renderSessionStart(alive) {
     try {
       await send("api/sessions", "POST", {
         location: pick.location,
-        guns: guns.filter((gun) => pick.chosen[gun.id] !== undefined).map((gun) => ({ firearm_id: gun.id, ammo_id: pick.chosen[gun.id] })),
+        guns: guns.concat(loaners).filter((gun) => pick.chosen[gun.id] !== undefined).map((gun) => ({ firearm_id: gun.id, ammo_id: pick.chosen[gun.id] })),
       });
       pageData.pick = null;
       buzz(30);
@@ -3425,12 +3432,17 @@ async function renderSession(alive) {
     });
   };
   actions["session-add-gun"] = async () => {
-    let guns;
-    try { guns = await api("api/firearms"); } catch (error) { toast(error.network ? "Needs a connection. Try again when you're back online." : error.message); return; }
+    let guns, loaners = [];
+    try {
+      guns = await api("api/firearms");
+      if (feat("loaners")) loaners = await api("api/loaners").catch(() => []);
+    } catch (error) { toast(error.network ? "Needs a connection. Try again when you're back online." : error.message); return; }
     const taken = new Set(pageData.session.guns.map((gun) => gun.firearm_id));
     const choices = guns.filter((gun) => !taken.has(gun.id));
-    if (!choices.length) { toast("Every gun is already on the line"); return; }
-    openSheet(`<h2>Add a gun</h2>${choices.map((gun) => `<button class="sheet-action" type="button" data-action="session-add-pick" data-id="${gun.id}">${esc(gun.make)} ${esc(gun.model)}<br><span class="small muted">${esc(gun.caliber || "")}</span></button>`).join("")}`);
+    const spare = loaners.filter((gun) => !taken.has(gun.id));
+    if (!choices.length && !feat("loaners")) { toast("Every gun is already on the line"); return; }
+    openSheet(`<h2>Add a gun</h2>${choices.map((gun) => `<button class="sheet-action" type="button" data-action="session-add-pick" data-id="${gun.id}">${esc(gun.make)} ${esc(gun.model)}<br><span class="small muted">${esc(gun.caliber || "")}</span></button>`).join("") || `<p class="muted">Every gun is already on the line.</p>`}${
+      feat("loaners") ? `${spare.length ? `<h2 class="section-title loaner-title">Loaners</h2>${spare.map((gun) => `<button class="sheet-action" type="button" data-action="session-add-pick" data-id="${gun.id}">${esc(loanerName(gun))} ${notOwnedTag()}<br><span class="small muted">${esc(loanerOwnerLabel(gun))}${gun.caliber ? " · " + esc(gun.caliber) : ""}</span></button>`).join("")}` : ""}<button class="sheet-action loaner-add" type="button" data-action="loaner-quick" data-where="session">+ Loaner <span class="muted">· a buddy's gun</span></button>` : ""}`);
   };
   actions["session-add-pick"] = (button) => {
     closeSheet();
@@ -3511,7 +3523,7 @@ function paintSession(session, prev) {
     <section class="gun-live">
       <header class="gun-live-head">
         <div class="grow">
-          <p class="title">${esc(gun.label)} <button type="button" class="note-mini" data-action="session-note" data-gun="${gun.firearm_id}" aria-label="Add a note to ${esc(gun.label)}">✎ note</button></p>
+          <p class="title">${esc(gun.label)}${gun.is_loaner ? ` <span class="loaner-chip">${esc(gun.loaner_label)}</span> ${notOwnedTag()}` : ""} <button type="button" class="note-mini" data-action="session-note" data-gun="${gun.firearm_id}" aria-label="Add a note to ${esc(gun.label)}">✎ note</button></p>
           <button type="button" class="ammo-line f-ammo" data-action="session-ammo" data-gun="${gun.firearm_id}">${gun.ammo_id ? `${esc(gun.ammo_label)} · <span data-ammo-left="${gun.firearm_id}">${ammoLeft(gun)}</span>` : `${esc(gun.caliber || "")}${gun.caliber ? " · " : ""}ammo not tracked`}</button>
         </div>
         <div class="live-count"><b data-counter="${gun.firearm_id}" data-value="${gun.rounds}">${num(gun.rounds)}</b><span>rounds</span></div>
@@ -4074,7 +4086,7 @@ function drawLogo(ctx, x, y, size, align) {
 }
 
 function gunLines(day) {
-  return day.guns.filter((g) => g.rounds > 0).map((g) => [`${g.make} ${g.model}`.trim(), g.rounds]);
+  return day.guns.filter((g) => g.rounds > 0).map((g) => [`${g.make} ${g.model}`.trim() + (g.is_loaner ? ` · ${g.loaner_label}` : ""), g.rounds]);
 }
 
 function drawBar(ctx, W, H, day, t) {
@@ -4689,5 +4701,198 @@ async function renderReportBuilder(alive) {
     } catch (err) { error.textContent = err.message; error.hidden = false; }
     button.disabled = false;
     button.textContent = "Download PDF";
+  };
+}
+
+/* ===== 1.11.0: Loaner guns ===== */
+const notOwnedTag = () => `<span class="not-owned f-loaners">Not owned</span>`;
+function loanerName(loaner) {
+  return `${loaner.make || ""} ${loaner.model || ""}`.trim() || "Loaner";
+}
+function loanerOwnerLabel(loaner) {
+  const owner = (loaner.owner_name || "").trim();
+  return owner ? `Loaner (${owner})` : "Loaner";
+}
+
+/** The "Loaners" group under the gun picker, plus the small quick-add link. */
+function loanerPickerBlock(loaners, isOn, toggleAction, extra = "") {
+  if (!feat("loaners")) return "";
+  return `
+    <div class="loaner-pick f-loaners">
+      ${loaners.length ? `<h2 class="section-title loaner-title">Loaners</h2>` : ""}
+      ${loaners.map((loaner) => {
+        const on = isOn(loaner);
+        return `<div class="pick-card loaner-card${on ? " on" : ""}">
+          <button type="button" class="pick-toggle" data-action="${toggleAction}" data-id="${loaner.id}" aria-pressed="${on}">
+            <span class="pick-check">${on ? "✓" : ""}</span>
+            ${gunPlaceholder(loaner, "thumb-sm pick-thumb")}
+            <span class="grow"><span class="title">${esc(loanerName(loaner))} ${notOwnedTag()}</span><span class="small muted">${esc(loanerOwnerLabel(loaner))}${loaner.caliber ? " · " + esc(loaner.caliber) : ""}</span></span>
+          </button>
+        </div>`;
+      }).join("")}
+      <button type="button" class="loaner-add" data-action="loaner-quick" data-where="${extra}">+ Loaner <span class="muted">· a buddy's gun</span></button>
+    </div>`;
+}
+
+function loanerSheet(where) {
+  pageData.loanerWhere = where;
+  openSheet(`
+    <h2>Loaner</h2>
+    <p class="small muted">A buddy's gun. No serial or other details needed. It is saved under Loaners so next time it is one tap.</p>
+    <form id="loaner-form">
+      <div class="seg loaner-types" role="radiogroup" aria-label="Type">
+        ${["Pistol", "Rifle", "Shotgun"].map((kind, index) => `<button type="button" class="seg-btn${index === 0 ? " active" : ""}" data-action="loaner-type" data-value="${kind}" aria-pressed="${index === 0}">${kind}</button>`).join("")}
+      </div>
+      <input type="hidden" name="firearm_type" value="Pistol">
+      <label>Make and model <input name="name" maxlength="120" required placeholder="Glock 17" autocomplete="off"></label>
+      <label>Caliber <input name="caliber" maxlength="80" list="loaner-calibers" placeholder="9mm" autocomplete="off"></label>
+      <datalist id="loaner-calibers"></datalist>
+      <label>Owner <span class="muted">(optional)</span> <input name="owner_name" maxlength="80" placeholder="Mike" autocomplete="off"></label>
+      <p class="form-error" hidden></p>
+      <button class="primary" type="submit">Add to session</button>
+    </form>`);
+  suggest("caliber").then((list) => {
+    const dl = document.getElementById("loaner-calibers");
+    if (dl) dl.innerHTML = list.map((item) => `<option value="${esc(item)}"></option>`).join("");
+  }).catch(() => {});
+  const form = document.getElementById("loaner-form");
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = form.querySelector("button[type=submit]");
+    button.disabled = true;
+    try {
+      const loaner = await send("api/loaners", "POST", {
+        name: form.name.value, caliber: form.caliber.value, owner_name: form.owner_name.value, firearm_type: form.firearm_type.value,
+      });
+      if (pageData.loanerWhere === "session") {
+        const sid = pageData.session.id;
+        await Live.serial(async () => { Live.adopt(await send(`api/sessions/${sid}/guns`, "POST", { firearm_id: loaner.id })); });
+        closeSheet();
+        toast("Loaner added");
+      } else {
+        pageData.pick = pageData.pick || { chosen: {}, location: "" };
+        pageData.pick.chosen[loaner.id] = null;
+        closeSheet();
+        toast("Loaner added");
+        render();
+      }
+    } catch (error) {
+      fail(form, error.network ? { message: "Adding a loaner needs a connection." } : error);
+      button.disabled = false;
+    }
+  });
+}
+actions["loaner-quick"] = (button) => loanerSheet(button.dataset.where === "session" ? "session" : "start");
+actions["loaner-type"] = (button) => {
+  const form = button.closest("form");
+  form.firearm_type.value = button.dataset.value;
+  form.querySelectorAll(".loaner-types .seg-btn").forEach((item) => {
+    item.classList.toggle("active", item === button);
+    item.setAttribute("aria-pressed", String(item === button));
+  });
+};
+
+/* Loaners section in the Firearms list */
+async function loanerSection() {
+  if (!feat("loaners")) return "";
+  let loaners = [];
+  try { loaners = await api("api/loaners"); } catch (err) { return ""; }
+  if (!loaners.length) return "";
+  return `
+    <section class="loaner-section f-loaners">
+      <h2 class="section-title loaner-title">Loaners <span class="count-pill">${loaners.length}</span></h2>
+      ${loaners.map((loaner) => `
+        <button class="row list-button loaner-row" type="button" data-href="#/loaners/${loaner.id}">
+          ${gunPlaceholder(loaner, "thumb-sm")}
+          <span class="grow">
+            <span class="title">${esc(loanerName(loaner))} ${notOwnedTag()}</span>
+            <span class="small muted">${esc(loanerOwnerLabel(loaner))}${loaner.caliber ? " · " + esc(loaner.caliber) : ""} · ${num(loaner.rounds_fired)} rounds${loaner.last_shot ? " · last " + esc(prettyDate(loaner.last_shot)) : ""}</span>
+          </span>
+        </button>`).join("")}
+    </section>`;
+}
+
+async function renderLoaner(id, alive) {
+  const loaner = await api("api/loaners/" + id);
+  if (!alive()) return;
+  const name = loanerName(loaner);
+  bar({ title: "Loaner", tab: "firearms", back: "#/firearms" });
+  const wish = !feat("wishlist") ? "" : loaner.wish_id
+    ? `<button class="ghost" type="button" data-href="#/wishlist/${loaner.wish_id}">✓ On wish list</button>`
+    : `<button class="ghost" type="button" data-action="loaner-wish" data-id="${loaner.id}">Add to wish list</button>`;
+  main.innerHTML = `
+    <section class="card loaner-detail">
+      <div class="loaner-detail-head">
+        ${gunPlaceholder(loaner, "thumb-sm")}
+        <div class="grow">
+          <p class="title">${esc(name)} ${notOwnedTag()}</p>
+          <p class="small muted">${esc(loanerOwnerLabel(loaner))}${loaner.caliber ? " · " + esc(loaner.caliber) : ""}${loaner.firearm_type ? " · " + esc(loaner.firearm_type) : ""}</p>
+        </div>
+      </div>
+      <div class="loaner-stats">
+        <div><b>${num(loaner.rounds_fired)}</b><span>rounds you fired</span></div>
+        <div><b>${num(loaner.range_day_count)}</b><span>range day${loaner.range_day_count === 1 ? "" : "s"}</span></div>
+      </div>
+      ${loaner.live_rounds ? `<p class="small muted">${num(loaner.live_rounds)} rounds so far in the running session.</p>` : ""}
+    </section>
+    <div class="pair loaner-actions">
+      <button class="ghost" type="button" data-action="loaner-edit" data-id="${loaner.id}">Edit</button>
+      <button class="ghost" type="button" data-action="loaner-convert" data-id="${loaner.id}">I bought it</button>
+    </div>
+    ${wish ? `<div class="pair loaner-actions">${wish}</div>` : ""}
+    <h2 class="section-title">Range history</h2>
+    ${loaner.history.length ? loaner.history.map((item) => `
+      <button class="row list-button" type="button" data-href="#/range/${item.range_day_id}">
+        <span class="grow"><span class="title">${esc(prettyDate(item.shot_date))}</span><span class="small muted">${esc(item.location || "Location not set")}</span></span>
+        <span class="small muted">${num(item.rounds)} rounds</span>
+      </button>`).join("") : `<p class="empty">No range days yet.</p>`}
+    <button class="danger" type="button" data-action="loaner-remove" data-id="${loaner.id}"${loaner.range_day_count || loaner.live_rounds ? " disabled" : ""}>Remove loaner</button>
+    ${loaner.range_day_count ? `<p class="small muted">A loaner with range history stays, so no logged rounds are lost.</p>` : ""}
+  `;
+  actions["loaner-wish"] = async (button) => {
+    button.disabled = true;
+    try {
+      const result = await send(`api/loaners/${loaner.id}/wishlist`, "POST", {});
+      toast(result.created ? "Added to wish list" : "Already on wish list");
+      render();
+    } catch (error) { toast(error.message); button.disabled = false; }
+  };
+  actions["loaner-edit"] = () => {
+    openSheet(`
+      <h2>Edit loaner</h2>
+      <form id="loaner-edit-form">
+        <label>Make and model <input name="name" maxlength="120" required value="${esc(name)}"></label>
+        <label>Caliber <input name="caliber" maxlength="80" value="${esc(loaner.caliber || "")}"></label>
+        <label>Owner <span class="muted">(optional)</span> <input name="owner_name" maxlength="80" value="${esc(loaner.owner_name || "")}"></label>
+        <label>Type <select name="firearm_type">${["Pistol", "Rifle", "Shotgun"].map((kind) => `<option${kind === loaner.firearm_type ? " selected" : ""}>${kind}</option>`).join("")}</select></label>
+        <p class="form-error" hidden></p>
+        <button class="primary" type="submit">Save</button>
+      </form>`);
+    document.getElementById("loaner-edit-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.target;
+      try {
+        await send(`api/loaners/${loaner.id}`, "PATCH", { name: form.name.value, caliber: form.caliber.value, owner_name: form.owner_name.value, firearm_type: form.firearm_type.value });
+        closeSheet();
+        toast("Saved");
+        render();
+      } catch (error) { fail(form, error); }
+    });
+  };
+  actions["loaner-convert"] = async () => {
+    if (!confirm(`Bought ${name}? It becomes one of your firearms, and its range history stays.`)) return;
+    try {
+      await send(`api/loaners/${loaner.id}/convert`, "POST", {});
+      toast("Now one of your firearms. Add the serial and other details.");
+      location.hash = `#/firearms/${loaner.id}/edit`;
+    } catch (error) { toast(error.message); }
+  };
+  actions["loaner-remove"] = async () => {
+    if (!confirm(`Remove ${name} from your loaners?`)) return;
+    try {
+      await api(`api/loaners/${loaner.id}`, { method: "DELETE" });
+      toast("Loaner removed");
+      location.hash = "#/firearms";
+    } catch (error) { toast(error.message); }
   };
 }

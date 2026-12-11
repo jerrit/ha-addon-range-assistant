@@ -17,6 +17,7 @@ from app import (
     features,
     guides,
     ha_backup,
+    loaners,
     maintenance,
     recalls,
     sessions,
@@ -764,6 +765,39 @@ def create_app() -> FastAPI:
     @app.put("/api/settings/quick-buttons")
     def put_quick_buttons(request: Request, payload: dict = Body(...)):
         return {"buttons": _db_touch(request, lambda conn: sessions.set_global_quick_buttons(conn, payload.get("buttons")))}
+
+    # --- Loaner guns (1.11.0) ------------------------------------------------
+    @app.get("/api/loaners")
+    def loaners_list(request: Request):
+        return with_db(request.app.state.settings, loaners.list_all)
+
+    @app.post("/api/loaners", status_code=201)
+    def loaners_create(request: Request, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: loaners.create_loaner(conn, payload))
+
+    @app.get("/api/loaners/{loaner_id}")
+    def loaners_get(request: Request, loaner_id: int):
+        return with_db(request.app.state.settings, lambda conn: loaners.get_loaner(conn, loaner_id))
+
+    @app.patch("/api/loaners/{loaner_id}")
+    def loaners_update(request: Request, loaner_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: loaners.update_loaner(conn, loaner_id, payload))
+
+    @app.delete("/api/loaners/{loaner_id}", status_code=204)
+    def loaners_delete(request: Request, loaner_id: int):
+        _db_touch(request, lambda conn: loaners.delete_loaner(conn, loaner_id))
+
+    @app.post("/api/loaners/{loaner_id}/convert")
+    def loaners_convert(request: Request, loaner_id: int):
+        return _db_touch(request, lambda conn: loaners.convert_loaner(conn, loaner_id))
+
+    @app.post("/api/loaners/{loaner_id}/wishlist")
+    def loaners_wishlist(request: Request, loaner_id: int):
+        def run(conn):
+            features.require(conn, "wishlist")
+            return loaners.wish_from_loaner(conn, loaner_id)
+
+        return _db_touch(request, run)
 
     @app.get("/api/sessions/active")
     def active_session(request: Request):

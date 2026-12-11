@@ -1125,3 +1125,21 @@ body.off-privacy .f-privacy { display: none !important; }
 .sync-hint { margin: -4px 2px 10px; line-height: 1.4; }
 body.session-ending .gun-live { opacity: 0.55; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .sync-pill[data-state="saving"] i { animation: none; } }
+body.off-loaners .f-loaners { display: none !important; }
+
+/* Loaner guns (1.11.0): subtle, graphite. */
+.not-owned { display: inline-block; vertical-align: middle; margin-left: 4px; padding: 1px 6px; border: 1px solid #3a424d; border-radius: 999px; font-size: 10px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--steel, #8a94a3); background: transparent; }
+.loaner-chip { display: inline-block; vertical-align: middle; margin-left: 4px; font-size: 11px; font-weight: 600; color: var(--steel, #8a94a3); letter-spacing: 0.02em; }
+.loaner-title { opacity: 0.8; font-size: 12px; }
+.loaner-section { margin-top: 18px; opacity: 0.92; }
+.loaner-row { padding-top: 8px; padding-bottom: 8px; }
+.loaner-row .title { font-size: 14px; }
+.loaner-card { opacity: 0.95; }
+.loaner-add { display: block; width: 100%; margin: 6px 0 4px; padding: 10px 12px; border: 1px dashed #3a424d; border-radius: var(--r, 7px); background: transparent; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.loaner-types { display: flex; gap: 6px; margin-bottom: 10px; }
+.loaner-types .seg-btn { flex: 1; }
+.loaner-detail-head { display: flex; gap: 12px; align-items: center; }
+.loaner-stats { display: flex; gap: 22px; margin-top: 12px; }
+.loaner-stats b { display: block; font-size: 26px; font-variant-numeric: tabular-nums; }
+.loaner-stats span { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--steel, #8a94a3); }
+.loaner-actions { margin: 8px 0; }

@@ -84,6 +84,20 @@ Limits:
 
 **Why no service worker?** A service worker could keep the app itself loadable with no signal, but it is not practical here. The Home Assistant iOS app shows add-ons in a WKWebView, which has no service workers (Apple supports them only for registered "app-bound domains", which the Home Assistant app does not use), and the add-on is served under an ingress address that carries a session token, which makes a cached copy of the app awkward to keep valid. Local storage plus a queue works in that webview and in any other browser, so that is what Range Mode uses.
 
+## Loaner guns
+
+A loaner is a buddy's gun you shoot at the range. In the Range Mode gun picker, at the start or under **Add a gun** during a session, tap **+ Loaner · a buddy's gun**. Pick the type (pistol, rifle or shotgun), type the make and model, optionally the caliber and the owner's name, then **Add to session**. No serial or other details are asked for.
+
+Loaners are remembered. They show under a small **Loaners** group in the picker, so next time it is one tap, and in a quieter **Loaners** section at the bottom of the Firearms list. Tap one there to open its page: rounds you fired, range history, owner, **Edit**, **Remove**, **I bought it** and **Add to wish list**. A loaner with range history cannot be removed, so no logged rounds are lost.
+
+- A small **Not owned** tag marks loaners in the Firearms list, the loaner page, the picker, Range Mode and range-day details. Range-day details and share cards label them "Glock 17 · Loaner (Mike)", or "Loaner" with no owner.
+- Their rounds count toward range-day totals, history, share cards, "Rounds in 2026" and lifetime rounds.
+- They are not part of your collection: not in the Firearms count, the insurance report, recall watch, cleaning-due reminders, location counts, or the per-gun MQTT sensors. If you use your own ammo in a loaner, it is deducted from your inventory as usual.
+- **I bought it** makes the loaner one of your firearms and opens the normal edit form. Its range history stays.
+- **Add to wish list** creates a wish list item with the make/model and caliber and a note like "Shot it as a loaner (Mike's) on 2026-12-11." It changes to "On wish list" afterwards, and is hidden when the Wish list feature is off.
+- The **Loaner guns** switch on the Features page is on by default. Off hides all of this without deleting anything.
+- Adding a loaner needs a connection, like adding a gun. Taps for a loaner are saved on the phone first and synced like any other gun.
+
 ## Features
 
 **More → Features** has one switch for each optional part of the app, so you can keep it as small as you like: Wish list, Ammo tracking, Optic and light batteries, AirTag and tracker tags, Maintenance and wear parts, Cleaning guides, Recall watch, Malfunction logging, Weather on range days, Share card, Range nudge sensor, and Privacy mode controls. All are on by default.

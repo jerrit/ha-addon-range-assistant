@@ -55,7 +55,7 @@ def test_every_feature_defaults_to_on_with_a_description(client):
     http, _ = client
     data = http.get("/api/features").json()
     assert [item["id"] for item in data["features"]] == list(features.IDS)
-    assert len(data["features"]) == 12 and all(item["enabled"] for item in data["features"])
+    assert len(data["features"]) == 13 and all(item["enabled"] for item in data["features"])
     assert all(item["name"] and item["description"] and "\n" not in item["description"] for item in data["features"])
     assert {item["group"] for item in data["features"]} == set(data["groups"])
     assert http.get("/api/prefs").json()["features"] == {key: True for key in features.IDS}

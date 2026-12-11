@@ -51,6 +51,7 @@ def _wish(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
         "acquired_id": row["acquired_id"],
         "tracker_name": row["tracker_name"],
         "tracker_type": row["tracker_type"],
+        "loaner_id": row["loaner_id"] if "loaner_id" in row.keys() else None,
         "links": [_link(item) for item in links],
         "photo": photos[0] if photos else None,
         "created_at": row["created_at"],

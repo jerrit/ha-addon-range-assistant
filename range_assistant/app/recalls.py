@@ -415,7 +415,7 @@ def fetch_url(url: str, timeout: float = FETCH_TIMEOUT) -> str:
 def owned_firearms(conn: sqlite3.Connection) -> list[dict]:
     return [
         {"id": row["id"], "make": row["make"], "model": row["model"]}
-        for row in conn.execute("SELECT id, make, model FROM firearms WHERE status = 'owned' ORDER BY id")
+        for row in conn.execute("SELECT id, make, model FROM firearms WHERE status = 'owned' AND is_loaner = 0 ORDER BY id")
     ]
 
 

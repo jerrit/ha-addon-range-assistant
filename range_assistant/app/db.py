@@ -524,6 +524,14 @@ def _add_column(conn: sqlite3.Connection, table: str, column: str, ddl: str) -> 
         conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
 
 
+def _apply_v11(conn: sqlite3.Connection) -> None:
+    """Buddy's gun: a borrowed gun is a firearm row flagged as borrowed, so it reuses all range logic. Additive only."""
+    _add_column(conn, "firearms", "is_loaner", "INTEGER NOT NULL DEFAULT 0")
+    _add_column(conn, "firearms", "owner_name", "TEXT NOT NULL DEFAULT ''")
+    # A wish list item made from a loaner remembers which loaner it came from.
+    _add_column(conn, "wishlist", "loaner_id", "INTEGER")
+
+
 def _apply_v10(conn: sqlite3.Connection) -> None:
     """Offline-safe Range Mode: remember each client event id so a retried tap, undo, or end is never applied twice. Additive only."""
     conn.execute(
@@ -597,6 +605,7 @@ MIGRATIONS: list[Migration] = [
     Migration(8, _apply_v8),
     Migration(9, _apply_v9),
     Migration(10, _apply_v10),
+    Migration(11, _apply_v11),
 ]
 
 

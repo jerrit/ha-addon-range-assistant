@@ -283,7 +283,7 @@ def get_session(conn: sqlite3.Connection, session_id: int) -> dict:
     guns = []
     for gun in conn.execute(
         """
-        SELECT sg.firearm_id, sg.ammo_id, f.make, f.model, f.caliber, a.caliber AS ammo_caliber, a.brand AS ammo_brand, a.load AS ammo_load
+        SELECT sg.firearm_id, sg.ammo_id, f.make, f.model, f.caliber, f.is_loaner, f.owner_name, a.caliber AS ammo_caliber, a.brand AS ammo_brand, a.load AS ammo_load
         FROM range_session_guns sg
         JOIN firearms f ON f.id = sg.firearm_id
         LEFT JOIN ammo a ON a.id = sg.ammo_id
@@ -309,6 +309,9 @@ def get_session(conn: sqlite3.Connection, session_id: int) -> dict:
             {
                 "firearm_id": gun["firearm_id"],
                 "label": " ".join(part for part in (gun["make"], gun["model"]) if part) or "Firearm",
+                "is_loaner": bool(gun["is_loaner"]),
+                "owner_name": gun["owner_name"] or "",
+                "loaner_label": (("Loaner (" + gun["owner_name"].strip() + ")") if (gun["owner_name"] or "").strip() else "Loaner") if gun["is_loaner"] else "",
                 "caliber": gun["caliber"],
                 "ammo_id": gun["ammo_id"],
                 "ammo_label": ammo_label({"caliber": gun["ammo_caliber"], "brand": gun["ammo_brand"], "load": gun["ammo_load"]}) if gun["ammo_id"] else None,

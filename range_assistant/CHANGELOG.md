@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.11.0
+
+- **Loaner guns.** When picking guns for Range Mode, at the start or with "Add a gun" during a session, a small "+ Loaner · a buddy's gun" opens a tiny sheet: type (pistol, rifle, shotgun), make and model, caliber (with suggestions) and an optional owner. No serial, value, photos or purchase details. One tap adds it to the session.
+- Loaners are remembered and listed under a small **Loaners** group in the picker, so next time it is one tap. They also get a quieter **Loaners** section at the bottom of the Firearms list, below your own guns. Tapping one opens a slim page with the rounds you fired, its range history, the owner, Edit, Remove, **I bought it** and **Add to wish list**.
+- Loaners carry a small "Not owned" tag in the Firearms list, the loaner page, the Range Mode picker and cards, and range-day details. Range-day details, the summary and share cards label them like "Glock 17 · Loaner (Mike)", or "Loaner" when no owner is given.
+- Their rounds count toward range-day totals, range-day history, share cards, "Rounds in 2026" and lifetime rounds. They never appear in the collection list or the Firearms count, the insurance report, recall watch, cleaning-due reminders, location gun counts, or the per-gun MQTT sensors and devices. Ammo you use in a loaner is deducted from your inventory as usual.
+- **I bought it** turns a loaner into one of your firearms and opens the normal edit form, keeping its range history. **Remove** is only offered while a loaner has no range history, so logged rounds are never lost.
+- **Add to wish list** on the loaner page creates a wish list item prefilled with make/model and caliber, with a note like "Shot it as a loaner (Mike's) on 2026-12-11." It shows "On wish list" once it is there, and is hidden when the Wish list feature is off.
+- New **Loaner guns** switch on the Features page, on by default. Off hides the quick add, the Loaners group and section, and the loaner pages. Nothing is deleted, and rounds already logged still count.
+- Adding a loaner needs a connection, like adding a gun. Taps for it use the offline queue from 1.10.0 like any other gun.
+- Data: migration v11 adds `is_loaner` and `owner_name` to firearms and `loaner_id` to the wish list (a copy is saved first as `pre-migrate-v10-*.db`). All three are in export and restore, and older backups restore with no loaners.
+
 ## 1.10.0
 
 - **Range Mode works through bad signal.** Every tap is now saved on your phone first (local storage, one record per tap with its own random id) and the screen updates from that copy, so a mag tap is counted the instant you press it, online or not. A background queue then sends the taps to the add-on in order and retries with backoff (about 1, 2, 4, 8, 15, then every 30 seconds), and again as soon as the phone reports it is online, the app comes back to the foreground, or you unlock the app.
