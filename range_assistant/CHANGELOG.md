@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- Fix install failing on Home Assistant with "apt-get: not found" by pinning the Debian Python base image.
+
 ## 1.0.0
 
 - Firearms with make, model, caliber, type, purchase details, value, and notes
