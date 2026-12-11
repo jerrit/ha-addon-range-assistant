@@ -2,7 +2,7 @@
 FROM python:3.12-slim-bookworm
 
 ARG BUILD_ARCH=amd64
-ARG BUILD_VERSION=1.0.1
+ARG BUILD_VERSION=1.0.2
 
 LABEL io.hass.name="Range Assistant" \
       io.hass.description="Document firearms and log range days" \

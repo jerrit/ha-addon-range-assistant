@@ -7,11 +7,14 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="ingress-base" content="__INGRESS_BASE__">
   <meta name="theme-color" content="#0057c2" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#101418" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#0d1420" media="(prefers-color-scheme: dark)">
   <title>Range Assistant</title>
   <base href="__BASE_HREF__">
-  <link rel="icon" href="static/favicon.png">
-  <link rel="stylesheet" href="static/css/app.css?v=4">
+  <link rel="icon" type="image/png" sizes="32x32" href="static/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="static/icon-192.png">
+  <link rel="icon" type="image/png" sizes="128x128" href="static/favicon.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="static/apple-touch-icon.png">
+  <link rel="stylesheet" href="static/css/app.css?v=5">
 </head>
 <body>
   <div class="app">
@@ -19,6 +22,7 @@
       <button id="back" class="icon-btn" type="button" hidden aria-label="Back">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
+      <img class="brand-logo" id="brand-logo" src="static/logo-mark.png" alt="" width="32" height="32" decoding="async">
       <h1 id="title">Range Assistant</h1>
       <div id="top-actions"></div>
     </header>
@@ -47,6 +51,6 @@
   </nav>
   <div id="toast" role="status" hidden></div>
   <div id="sheet-root" hidden></div>
-  <script src="static/js/app.js?v=4" defer></script>
+  <script src="static/js/app.js?v=5" defer></script>
 </body>
 </html>

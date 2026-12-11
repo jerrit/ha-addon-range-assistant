@@ -147,6 +147,8 @@ function fail(form, error) {
 function bar(opts) {
   titleEl.textContent = opts.title;
   backBtn.hidden = !opts.back;
+  const brand = document.getElementById("brand-logo");
+  if (brand) brand.hidden = !!opts.back;
   backBtn.onclick = () => { location.hash = opts.back; };
   topActions.innerHTML = opts.action || "";
   document.querySelectorAll(".tab").forEach((button) => {
