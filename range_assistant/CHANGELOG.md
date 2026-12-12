@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.11.3
+
+- **Bullet counter on the Edit range day form.** The full "Edit range day" form (and "Log range day") now uses the same brass cartridge counter as the past-day edit mode: the count sits on the cartridge, with a large − on the left and + on the right. Counts can't go below 0, and you can still type a count. It shares one component and the same styles.
+- **Gun photos on range days.** Each gun on a saved range day (read-only and edit mode) and in the range day form shows a small rounded photo next to its name. It uses the firearm's primary photo. Guns without a photo, including loaners, show a graphite silhouette placeholder instead.
+
 ## 1.11.2
 
 - **Bullet stepper for past range-day counts.** In edit mode each gun's count sits on a cartridge graphic, with a large − button on the left and a + button on the right. The buttons are sized for thumbs, and counts can't go below 0. The read-only view shows the same cartridge with the count, without the buttons. Save and Cancel work as in 1.11.1.

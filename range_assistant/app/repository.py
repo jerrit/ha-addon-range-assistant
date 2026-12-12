@@ -1221,6 +1221,9 @@ def _range_day_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
     guns = conn.execute(
         """
         SELECT rdf.firearm_id, rdf.rounds, rdf.ammo_id, f.make, f.model, f.caliber, f.serial, f.is_loaner, f.owner_name,
+               f.firearm_type,
+               (SELECT id FROM photos WHERE owner_type = 'firearm' AND owner_id = f.id AND kind = 'gallery'
+                ORDER BY id LIMIT 1) AS cover_photo_id,
                a.caliber AS ammo_caliber, a.brand AS ammo_brand, a.load AS ammo_load
         FROM range_day_firearms rdf
         JOIN firearms f ON f.id = rdf.firearm_id

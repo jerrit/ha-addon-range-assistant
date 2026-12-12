@@ -1166,3 +1166,11 @@ body.off-loaners .f-loaners { display: none !important; }
 .bullet-stepper.ro .bs-bullet .cart { width: 40px; height: 76px; }
 .bullet-stepper.ro .bs-count { font-size: 17px; width: 46px; }
 .bs-unit { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); align-self: flex-end; padding-bottom: 8px; }
+
+/* Gun photo next to the name on past range days and the range day form (1.11.3) */
+.gun-head { display: flex; align-items: center; gap: 12px; }
+.gun-head-text { min-width: 0; flex: 1; }
+.gun-head-text .title, .gun-head-text .small { margin-top: 0; margin-bottom: 0; }
+.gun-thumb { width: 52px; height: 52px; flex: none; border-radius: 12px; object-fit: cover; background: #22272f; border: 1px solid #3a424d; }
+.gun-thumb.gun-ph { display: flex; align-items: center; justify-content: center; color: #7d8794; padding: 6px; box-sizing: border-box; }
+.gun-thumb.gun-ph svg { width: 100%; height: auto; }

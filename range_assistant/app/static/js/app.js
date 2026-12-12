@@ -1726,21 +1726,33 @@ function summaryView(day, malfTotal) {
     </div>
   `;
 }
+function bulletStepper(gun, index) {
+  // Shared brass cartridge counter (1.11.2 past-day edit mode, 1.11.3 range day form).
+  return `<div class="bullet-stepper">
+        <button type="button" class="bs-btn" data-step="-1" data-index="${index}" aria-label="Fewer rounds">−</button>
+        <span class="bs-bullet">${roundSvg(1)}<input class="bs-count" data-rounds="${index}" data-count-label="${index}" inputmode="numeric" value="${gun.rounds}" aria-label="Rounds for ${esc(gun.make)} ${esc(gun.model)}"></span>
+        <button type="button" class="bs-btn" data-step="1" data-index="${index}" aria-label="More rounds">+</button>
+      </div>`;
+}
+function gunThumb(gun) {
+  if (gun.cover_photo_id) {
+    return `<img class="gun-thumb" alt="" loading="lazy" src="${esc(u("api/photos/" + gun.cover_photo_id + "/thumb"))}">`;
+  }
+  return gunPlaceholder(gun, "gun-thumb");
+}
 function paintDetailGuns() {
   const host = document.getElementById("detail-guns");
   if (!host) return;
   const editing = !!pageData.detailEditing;
   host.innerHTML = pageData.guns.map((gun, index) => `
     <div class="card">
-      <p class="title">${esc(gun.make)} ${esc(gun.model)}${gun.is_loaner ? ` <span class="loaner-chip">${esc(gun.loaner_label)}</span> ${notOwnedTag()}` : ""}</p>
-      <p class="small mono">${gun.is_loaner ? "" : esc(sv(gun.serial) || "")}</p>
+      <div class="gun-head">${gunThumb(gun)}<div class="gun-head-text">
+        <p class="title">${esc(gun.make)} ${esc(gun.model)}${gun.is_loaner ? ` <span class="loaner-chip">${esc(gun.loaner_label)}</span> ${notOwnedTag()}` : ""}</p>
+        <p class="small mono">${gun.is_loaner ? "" : esc(sv(gun.serial) || "")}</p>
+      </div></div>
       ${gun.ammo_label ? `<p class="small f-ammo"><span class="badge info">Ammo</span> ${esc(gun.ammo_label)}</p>` : ""}
       ${(gun.malfunctions || []).length ? `<p class="small f-malfunctions"><span class="badge">${gun.malfunctions.length} malfunction${gun.malfunctions.length === 1 ? "" : "s"}</span> ${gun.malfunctions.map((m) => esc(MALF_ICONS[m.type] || m.type) + (m.notes ? ` (${esc(m.notes)})` : "")).join(", ")}</p>` : ""}
-      ${editing ? `<div class="bullet-stepper">
-        <button type="button" class="bs-btn" data-step="-1" data-index="${index}" aria-label="Fewer rounds">−</button>
-        <span class="bs-bullet">${roundSvg(1)}<input class="bs-count" data-rounds="${index}" data-count-label="${index}" inputmode="numeric" value="${gun.rounds}" aria-label="Rounds"></span>
-        <button type="button" class="bs-btn" data-step="1" data-index="${index}" aria-label="More rounds">+</button>
-      </div>` : `<div class="bullet-stepper ro"><span class="bs-bullet">${roundSvg(1)}<b class="bs-count">${num(gun.rounds)}</b></span><span class="bs-unit">rounds</span></div>`}
+      ${editing ? bulletStepper(gun, index) : `<div class="bullet-stepper ro"><span class="bs-bullet">${roundSvg(1)}<b class="bs-count">${num(gun.rounds)}</b></span><span class="bs-unit">rounds</span></div>`}
     </div>
   `).join("") || `<p class="muted">No firearms on this day.</p>`;
   const tools = document.getElementById("rounds-tools");
@@ -1850,7 +1862,7 @@ async function renderRangeForm(id, alive) {
     const gun = guns.find((item) => String(item.id) === button.dataset.id);
     if (!gun) return;
     const match = (pageData.ammo || []).filter((line) => line.caliber && gun.caliber && line.caliber.toLowerCase() === gun.caliber.toLowerCase());
-    pageData.guns.push({ firearm_id: gun.id, rounds: 0, make: gun.make, model: gun.model, serial: gun.serial, caliber: gun.caliber, ammo_id: match.length === 1 ? match[0].id : null });
+    pageData.guns.push({ firearm_id: gun.id, rounds: 0, make: gun.make, model: gun.model, serial: gun.serial, caliber: gun.caliber, cover_photo_id: gun.cover_photo_id ?? null, firearm_type: gun.firearm_type || "", ammo_id: match.length === 1 ? match[0].id : null });
     closeSheet();
     paintFormGuns();
     flushDraft();
@@ -1900,14 +1912,12 @@ function paintFormGuns() {
   if (!host) return;
   host.innerHTML = pageData.guns.map((gun, index) => `
     <div class="card">
-      <p class="title">${esc(gun.make)} ${esc(gun.model)}${gun.is_loaner ? ` <span class="loaner-chip">${esc(gun.loaner_label)}</span> ${notOwnedTag()}` : ""}</p>
-      <p class="small mono">${gun.is_loaner ? "" : esc(sv(gun.serial) || "")}</p>
+      <div class="gun-head">${gunThumb(gun)}<div class="gun-head-text">
+        <p class="title">${esc(gun.make)} ${esc(gun.model)}${gun.is_loaner ? ` <span class="loaner-chip">${esc(gun.loaner_label)}</span> ${notOwnedTag()}` : ""}</p>
+        <p class="small mono">${gun.is_loaner ? "" : esc(sv(gun.serial) || "")}</p>
+      </div></div>
       ${ammoPicker(gun, index)}
-      <div class="stepper">
-        <button type="button" data-step="-1" data-index="${index}" aria-label="Fewer rounds">−</button>
-        <input data-rounds="${index}" inputmode="numeric" value="${gun.rounds}" aria-label="Rounds for ${esc(gun.make)} ${esc(gun.model)}">
-        <button type="button" data-step="1" data-index="${index}" aria-label="More rounds">+</button>
-      </div>
+      ${bulletStepper(gun, index)}
       <button class="danger" type="button" data-action="remove-gun" data-index="${index}">Remove</button>
     </div>
   `).join("") || `<p class="muted">Add each firearm you shot and tap + for rounds.</p>`;

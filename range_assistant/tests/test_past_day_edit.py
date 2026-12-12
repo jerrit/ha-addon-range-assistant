@@ -14,7 +14,7 @@ def test_past_day_counts_are_read_only_by_default():
     body = _detail_painter()
     assert "const editing = !!pageData.detailEditing;" in body
     # the inputs and +/- buttons only exist in the editing branch
-    assert body.index("${editing ? `<div class=\"bullet-stepper\">") < body.index("data-rounds=")
+    assert "${editing ? bulletStepper(gun, index)" in body and "data-rounds=" not in body.split("${editing ? bulletStepper")[0]
     assert "bullet-stepper ro" in body
     assert "pageData.detailEditing = false;" in JS  # every visit starts read-only
 
@@ -36,8 +36,11 @@ def test_live_range_mode_is_untouched():
 
 def test_bullet_stepper_in_edit_mode_and_bullet_in_read_only_view():
     body = _detail_painter()
-    assert body.count("bullet-stepper") == 2
-    assert 'class="bs-btn" data-step="-1"' in body and 'class="bs-btn" data-step="1"' in body
-    assert body.index('data-step="-1"') < body.index("data-rounds=") < body.index('data-step="1"')
-    assert "roundSvg(1)" in body
+    assert body.count("bullet-stepper") == 1  # the read-only bullet; edit mode uses the shared helper
+    assert "${editing ? bulletStepper(gun, index)" in body
+    helper = JS[JS.index("function bulletStepper("):]
+    helper = helper[:helper.index("\n}\n")]
+    assert 'class="bs-btn" data-step="-1"' in helper and 'class="bs-btn" data-step="1"' in helper
+    assert helper.index('data-step="-1"') < helper.index("data-rounds=") < helper.index('data-step="1"')
+    assert "roundSvg(1)" in helper and "roundSvg(1)" in body
     assert "rounds-ro" not in body
