@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.11.4
+
+- **Only Home Assistant can reach the app.** Other add-ons on the internal network could open the app directly on port 8099 and skip Home Assistant's login (a PIN was the only thing in the way). The app now answers only Home Assistant's ingress proxy, and no longer trusts forwarded-address headers from anyone else.
+- **MQTT finds Mosquitto again.** With the MQTT host left empty, the add-on now asks Supervisor for the Mosquitto login (it was missing the `mqtt` service permission, so no sensors appeared). If Mosquitto isn't running yet, it keeps checking every minute instead of giving up until a restart.
+- **Deleting a gun no longer refunds its ammo.** A firearm (or loaner) that is on a range day or in the running session can't be deleted, since that would empty those range days and put the rounds it fired back into ammo on hand. Mark it sold or transferred instead.
+- **Privacy mode covers the full-size serial photo.** Tapping a blurred serial close-up opens it blurred, and "Copy serial" no longer shows the serial on screen when the clipboard isn't available.
+
 ## 1.11.3
 
 - **Bullet counter on the Edit range day form.** The full "Edit range day" form (and "Log range day") now uses the same brass cartridge counter as the past-day edit mode: the count sits on the cartridge, with a large − on the left and + on the right. Counts can't go below 0, and you can still type a count. It shares one component and the same styles.

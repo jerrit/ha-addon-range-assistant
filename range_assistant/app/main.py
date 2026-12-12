@@ -17,6 +17,7 @@ from app import (
     features,
     guides,
     ha_backup,
+    ingress_guard,
     loaners,
     maintenance,
     recalls,
@@ -1235,3 +1236,5 @@ def create_app() -> FastAPI:
 
 
 app = create_app()
+if ingress_guard.enabled():
+    app = ingress_guard.wrap(app)

@@ -816,6 +816,19 @@ def update_firearm(conn: sqlite3.Connection, firearm_id: int, data: dict, today:
 
 def delete_firearm(conn: sqlite3.Connection, firearm_id: int) -> list[str]:
     _require_firearm(conn, firearm_id)
+    # Ammo on hand is worked out from range_day_firearms, which cascades with the gun, so deleting
+    # a gun with range history would put its fired rounds back in stock and empty its range days.
+    used = conn.execute("SELECT COUNT(*) FROM range_day_firearms WHERE firearm_id = ?", (firearm_id,)).fetchone()[0]
+    live = conn.execute(
+        "SELECT COUNT(*) FROM range_session_guns sg JOIN range_sessions s ON s.id = sg.session_id WHERE sg.firearm_id = ? AND s.status = 'active'",
+        (firearm_id,),
+    ).fetchone()[0]
+    if used or live:
+        raise Conflict(
+            "This firearm is on a range day or in the running session, so deleting it would lose that history "
+            "and put its fired rounds back in your ammo count. Mark it sold or transferred instead, "
+            "or remove it from those range days first."
+        )
     serial_ids = [
         row[0]
         for row in conn.execute("SELECT id FROM firearm_serials WHERE firearm_id = ?", (firearm_id,))

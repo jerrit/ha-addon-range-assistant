@@ -220,9 +220,10 @@ function openSheet(html) {
   sheetRoot.hidden = false;
   sheetRoot.innerHTML = `<div class="backdrop" data-action="close-sheet"></div><div class="sheet" role="dialog"><div class="grab"></div>${html}</div>`;
 }
-function openLightbox(url) {
+function openLightbox(url, sensitive = false) {
+  // Serial close-ups stay blurred full screen too while privacy mode is on.
   sheetRoot.hidden = false;
-  sheetRoot.innerHTML = `<div class="lightbox" data-action="close-sheet"><img alt="" src="${esc(url)}"><button class="lightbox-close" type="button" data-action="close-sheet">Close</button></div>`;
+  sheetRoot.innerHTML = `<div class="lightbox" data-action="close-sheet"><img alt=""${sensitive ? ' class="lightbox-sensitive"' : ""} src="${esc(url)}"><button class="lightbox-close" type="button" data-action="close-sheet">Close</button></div>`;
 }
 function chipButtons(field, all, current) {
   const query = String(current || "").trim().toLowerCase();
@@ -1220,7 +1221,8 @@ async function renderFirearm(id, alive) {
       await navigator.clipboard.writeText(gun.serial);
       toast("Serial copied");
     } catch (err) {
-      toast(gun.serial);
+      // No clipboard (common in the Home Assistant app): show it, unless privacy mode hides serials.
+      toast(privacyOn ? "Couldn't copy. Use \u201cShow for 10 seconds\u201d to read the serial." : gun.serial);
     }
   };
   actions["add-kind"] = (button) => openPhotoSheet({ gun: gun.id, kind: button.dataset.kind });
@@ -1367,8 +1369,13 @@ async function renderFirearm(id, alive) {
     };
   };
   actions["delete-gun"] = async () => {
-    if (!confirm("Delete this firearm, its photos, and its serials? Range-day totals will drop. If you sold or transferred it, change its status instead to keep the record.")) return;
-    await api("api/firearms/" + gun.id, { method: "DELETE" });
+    if (!confirm("Delete this firearm, its photos, and its serials? If you sold or transferred it, change its status instead to keep the record.")) return;
+    try {
+      await api("api/firearms/" + gun.id, { method: "DELETE" });
+    } catch (error) {
+      if (error.status === 409) alert(error.message); else toast(error.message);
+      return;
+    }
     toast("Deleted");
     location.hash = "#/firearms";
   };
@@ -3912,7 +3919,7 @@ document.body.addEventListener("click", (event) => {
   if (name === "open-create") { openCreateSheet(); return; }
   if (name === "start-photo") { openPhotoSheet(); return; }
   if (name === "start-cleaning") { openCleaningSheet(); return; }
-  if (name === "zoom") { openLightbox(button.dataset.url); return; }
+  if (name === "zoom") { openLightbox(button.dataset.url, !!button.querySelector(".serial-shot")); return; }
   if (name === "fill") {
     const form = button.closest("form") || document.getElementById("editor");
     const field = form && form.elements[button.dataset.field];
