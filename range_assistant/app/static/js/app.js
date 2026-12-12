@@ -848,10 +848,31 @@ async function renderHome(alive) {
     <p class="muted small">${data.inactive_count ? `<button class="linkish" type="button" data-action="show-inactive">${num(data.inactive_count)} sold/lost/stolen</button> · ` : ""}${num(data.range_days_this_year)} range days this year${data.ammo_lot_count ? ` · <button class="linkish" type="button" data-href="#/more/ammo">${num(data.ammo_on_hand)} rounds of ammo on hand</button>` : ""}</p>
     <h2 class="section-title">Needs attention${data.needs_attention.length ? ` <span class="count-pill">${data.needs_attention.length}</span>` : ""}</h2>
     ${data.needs_attention.length ? data.needs_attention.map(attentionRow).join("") : `<p class="empty">All caught up. Nothing needs attention.</p>`}
+    ${data.attention_hidden ? `<p class="muted small">${num(data.attention_hidden)} cleared or snoozed · <button class="linkish" type="button" data-action="attn-restore">Show again</button></p>` : ""}
     <h2 class="section-title">Recent range days</h2>
     ${data.recent_range_days.length ? data.recent_range_days.map(rangeRow).join("") : `<p class="empty">No range days yet.</p>`}
   `;
   bindRecallActions();
+  actions["attn-dismiss"] = async (button) => {
+    const id = button.dataset.id;
+    const snooze = button.dataset.kind === "snooze";
+    button.disabled = true;
+    try {
+      await send("api/attention/firearms/" + id, "POST", { action: button.dataset.kind });
+      render();
+      undoToast(snooze ? "Snoozed for 30 days" : "Cleared", async () => {
+        await api("api/attention/firearms/" + id, { method: "DELETE" });
+        render();
+      });
+    } catch (error) { toast(error.message); button.disabled = false; }
+  };
+  actions["attn-restore"] = async () => {
+    try {
+      await api("api/attention", { method: "DELETE" });
+      toast("Back on the list");
+      render();
+    } catch (error) { toast(error.message); }
+  };
   actions["show-inactive"] = () => {
     saveFilters(Object.assign({ q: "", location: "all", group: false }, filters(), { status: "inactive" }));
     location.hash = "#/firearms";
@@ -957,7 +978,7 @@ function attentionRow(item) {
     : `<div class="ph thumb-sm ${item.type === "license" ? "ph-license" : "ph-ammo"}">${item.type === "license" ? "ID" : "AM"}</div>`;
   const badges = item.urgent.map((text) => `<span class="badge">${esc(text)}</span>`)
     .concat(item.missing.map((text) => `<span class="badge info">${esc(text)}</span>`)).join("");
-  return `<button class="row list-button attn" type="button" data-href="${href}">
+  const row = `<button class="row list-button attn" type="button" data-href="${href}">
     ${icon}
     <span class="grow">
       <span class="title">${esc(item.title)}</span>
@@ -965,6 +986,83 @@ function attentionRow(item) {
       <span class="badges">${badges}</span>
     </span>
   </button>`;
+  if (item.type !== "firearm") return row;
+  // Swipe left on a gun to clear it (until something new comes up) or snooze it for 30 days.
+  return `<div class="swipe" data-swipe="${item.id}">
+    <div class="swipe-actions">
+      <button type="button" class="swipe-snooze" data-action="attn-dismiss" data-kind="snooze" data-id="${item.id}">Snooze<small>30 days</small></button>
+      <button type="button" class="swipe-clear" data-action="attn-dismiss" data-kind="clear" data-id="${item.id}">Clear</button>
+    </div>
+    <div class="swipe-front">${row}</div>
+  </div>`;
+}
+const SWIPE_OPEN = 168;
+let swipeDrag = null;
+let swipeSuppressClick = false;
+function closeSwipes(except) {
+  document.querySelectorAll(".swipe.open").forEach((el) => {
+    if (el === except) return;
+    el.classList.remove("open");
+    el.querySelector(".swipe-front").style.transform = "";
+  });
+}
+document.addEventListener("pointerdown", (event) => {
+  const swipe = event.target.closest(".swipe");
+  if (!swipe) { closeSwipes(); return; }
+  if (event.target.closest(".swipe-actions")) return;
+  closeSwipes(swipe);
+  swipeDrag = { swipe, x: event.clientX, y: event.clientY, start: swipe.classList.contains("open") ? -SWIPE_OPEN : 0, dx: 0, moving: false };
+});
+document.addEventListener("pointermove", (event) => {
+  if (!swipeDrag) return;
+  const dx = event.clientX - swipeDrag.x;
+  const dy = event.clientY - swipeDrag.y;
+  if (!swipeDrag.moving) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { swipeDrag = null; return; } // scrolling
+    if (Math.abs(dx) < 8) return;
+    swipeDrag.moving = true;
+    closeSwipes(swipeDrag.swipe);
+    swipeDrag.swipe.classList.add("dragging");
+  }
+  swipeDrag.dx = dx;
+  const offset = Math.max(-SWIPE_OPEN - 24, Math.min(0, swipeDrag.start + dx));
+  swipeDrag.swipe.querySelector(".swipe-front").style.transform = `translateX(${offset}px)`;
+});
+function endSwipe() {
+  if (!swipeDrag) return;
+  const { swipe, moving, start, dx } = swipeDrag;
+  swipeDrag = null;
+  if (!moving) return;
+  swipe.classList.remove("dragging");
+  swipeSuppressClick = true;
+  setTimeout(() => { swipeSuppressClick = false; }, 0);
+  const open = start + dx < -SWIPE_OPEN / 2;
+  swipe.classList.toggle("open", open);
+  swipe.querySelector(".swipe-front").style.transform = open ? `translateX(${-SWIPE_OPEN}px)` : "";
+}
+document.addEventListener("pointerup", endSwipe);
+document.addEventListener("pointercancel", endSwipe);
+// A drag ends with a click on the row underneath; don't let it open the gun.
+// A tap on an open row closes it instead of opening the gun.
+document.addEventListener("click", (event) => {
+  const swipe = event.target.closest(".swipe");
+  if (!swipe || event.target.closest(".swipe-actions")) return;
+  if (swipeSuppressClick || swipe.classList.contains("open")) {
+    event.stopPropagation();
+    event.preventDefault();
+    if (!swipeSuppressClick) closeSwipes();
+  }
+}, true);
+function undoToast(message, onUndo) {
+  const el = document.getElementById("toast");
+  el.innerHTML = `<span>${esc(message)}</span> <button type="button" class="toast-undo">Undo</button>`;
+  el.hidden = false;
+  el.querySelector(".toast-undo").onclick = async () => {
+    el.hidden = true;
+    try { await onUndo(); } catch (error) { toast(error.message); }
+  };
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { el.hidden = true; }, 5000);
 }
 function ammoRow(line) {
   return `<button class="row list-button" type="button" data-href="#/more/ammo/${line.id}">

@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
 from app import (
+    attention,
     batteries,
     csv_import,
     features,
@@ -415,6 +416,29 @@ def create_app() -> FastAPI:
         settings: Settings = request.app.state.settings
         today = _today(settings)
         return with_db(settings, lambda conn: dashboard(conn, today, settings.expiration_warning_days))
+
+    @app.post("/api/attention/firearms/{firearm_id}")
+    def attention_dismiss(request: Request, firearm_id: int, payload: dict = Body(...)):
+        """Swipe on Home: clear a gun from Needs attention, or snooze it for 30 days."""
+        settings: Settings = request.app.state.settings
+        today = _today(settings)
+
+        def run(conn):
+            raw = dashboard(conn, today, settings.expiration_warning_days, apply_dismissals=False)["needs_attention"]
+            return attention.dismiss(conn, firearm_id, str(payload.get("action") or ""), raw, today)
+
+        return _db_touch(request, run)
+
+    @app.delete("/api/attention/firearms/{firearm_id}", status_code=204)
+    def attention_undo(request: Request, firearm_id: int):
+        with_db(request.app.state.settings, lambda conn: attention.undo(conn, firearm_id))
+        _touch(request)
+
+    @app.delete("/api/attention")
+    def attention_restore(request: Request):
+        restored = with_db(request.app.state.settings, attention.restore_all)
+        _touch(request)
+        return {"restored": restored}
 
     @app.get("/api/suggestions")
     def suggestion_list(request: Request, field: str):

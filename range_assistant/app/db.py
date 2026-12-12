@@ -594,6 +594,22 @@ def _apply_v9(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_recall_hits_status ON recall_hits(status, firearm_id)")
 
 
+def _apply_v12(conn: sqlite3.Connection) -> None:
+    """Needs attention: a gun row can be cleared (until something new comes up) or snoozed. Additive only."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS attention_dismissals (
+          id INTEGER PRIMARY KEY,
+          firearm_id INTEGER NOT NULL UNIQUE REFERENCES firearms(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL CHECK (kind IN ('clear','snooze')),
+          reasons TEXT NOT NULL DEFAULT '[]',
+          until TEXT,
+          created_at TEXT NOT NULL
+        )
+        """
+    )
+
+
 MIGRATIONS: list[Migration] = [
     Migration(1, _apply_v1),
     Migration(2, _apply_v2),
@@ -606,6 +622,7 @@ MIGRATIONS: list[Migration] = [
     Migration(9, _apply_v9),
     Migration(10, _apply_v10),
     Migration(11, _apply_v11),
+    Migration(12, _apply_v12),
 ]
 
 

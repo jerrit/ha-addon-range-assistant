@@ -26,7 +26,7 @@ Records that only have a date — including ones saved before times existed — 
 
 **Ammo** (More → Ammo, or the shortcut at the top of the Range tab) is one line per caliber and load: caliber, brand, load, cost per round, where it is stored, and an optional **low-stock alert** level. **Add rounds** when you buy more; **Record a count** when you count what is on the shelf (the app stores the difference, so history adds up). On a range day, each firearm has an optional **Ammo used** picker. Those rounds come off that ammo line. Editing the rounds, switching the ammo, or deleting the range day puts them back automatically, because on-hand is always worked out from the history rather than stored as one number.
 
-**Needs attention** on Home lists what needs action first (cleaning due, licenses expiring or expired, ammo at or under its alert level, optic and light batteries due, and possible recalls), then firearms missing a serial number, a photo, or a receipt (a value is optional and is not flagged). Tap a row to fix it.
+**Needs attention** on Home lists what needs action first (cleaning due, licenses expiring or expired, ammo at or under its alert level, optic and light batteries due, and possible recalls), then firearms missing a serial number, a photo, or a receipt (a value is optional and is not flagged). Tap a row to fix it. Swipe a gun row left for **Snooze** (hidden for 30 days, whatever comes up) or **Clear** (hidden until it has a new reason; if something it was cleared for is fixed and later comes back, such as cleaning due, it shows again). **Undo** appears for a few seconds, and **Show again** under the list brings back every cleared or snoozed gun.
 
 ## Range Mode
 

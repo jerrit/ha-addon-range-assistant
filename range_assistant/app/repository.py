@@ -183,6 +183,7 @@ TABLES.update(
         "malfunctions": ["id", "range_day_id", "firearm_id", "malfunction_type", "notes", "created_at"],
         "firearm_notes": ["id", "firearm_id", "noted_on", "body", "created_at", "updated_at"],
         "round_adjustments": ["id", "firearm_id", "rounds", "happened_on", "happened_at", "time_explicit", "reason", "created_at", "updated_at"],
+        "attention_dismissals": ["id", "firearm_id", "kind", "reasons", "until", "created_at"],
     }
 )
 
@@ -210,6 +211,7 @@ ADDED_TABLES = {
     "firearm_guides",
     "battery_changes",
     "recall_hits",
+    "attention_dismissals",
 }
 _TRACKER_DEFAULTS = {"tracker_name": "", "tracker_type": ""}
 ADDED_COLUMNS: dict[str, dict] = {
@@ -266,6 +268,7 @@ IMPORT_ORDER = [
     "firearm_guides",
     "battery_changes",
     "recall_hits",
+    "attention_dismissals",
 ]
 
 
@@ -1628,7 +1631,7 @@ def delete_license(conn: sqlite3.Connection, license_id: int) -> list[str]:
     return names
 
 
-def dashboard(conn: sqlite3.Connection, today: date, window: int) -> dict:
+def dashboard(conn: sqlite3.Connection, today: date, window: int, apply_dismissals: bool = True) -> dict:
     everything = list_firearms(conn)
     firearms = [gun for gun in everything if gun["status"] == "owned"]
     # Rounds he fired in loaner guns count toward "rounds you fired", but loaners are not collection guns.
@@ -1661,9 +1664,15 @@ def dashboard(conn: sqlite3.Connection, today: date, window: int) -> dict:
     due_batteries = batteries.due_items(conn, today) if on["batteries"] else []
     recall_hits = recalls.new_hits(conn) if on["recall_watch"] else []
     attention = needs_attention(firearms, all_licenses, ammo, due_batteries, recall_hits)
+    attention_hidden = 0
+    if apply_dismissals:
+        from app import attention as attention_marks
+
+        attention, attention_hidden = attention_marks.apply(conn, attention, today)
 
     return {
         "needs_attention": attention,
+        "attention_hidden": attention_hidden,
         "wishlist_count": wishlist.open_count(conn) if on["wishlist"] else 0,
         "batteries_due": len(due_batteries),
         "recalls_new": len([item for item in attention if item["type"] == "recall"]),
