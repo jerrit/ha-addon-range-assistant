@@ -753,7 +753,6 @@ function route() {
     [/^#\/more\/ammo\/(\d+)\/edit$/, "ammo-form", "more"],
     [/^#\/more\/ammo\/(\d+)$/, "ammo-detail", "more"],
     [/^#\/more\/ammo$/, "ammo", "more"],
-    [/^#\/more\/photos$/, "photo-cleanup", "more"],
     [/^#\/more\/recalls$/, "recalls", "more"],
     [/^#\/more\/features$/, "features", "more"],
     [/^#\/more\/accessories\/new$/, "accessory-form", "more"],
@@ -816,7 +815,6 @@ async function render() {
     else if (current.name === "ammo") await renderAmmo(alive);
     else if (current.name === "ammo-detail") await renderAmmoDetail(current.id, alive);
     else if (current.name === "ammo-form") await renderAmmoForm(current.id, alive);
-    else if (current.name === "photo-cleanup") await renderPhotoCleanup(alive);
     else if (current.name === "recalls") await renderRecalls(alive);
     else if (current.name === "features") await renderFeatures(alive);
     else if (current.name === "accessories") await renderAccessories(alive);
@@ -1946,7 +1944,6 @@ async function renderMore(alive) {
     <button class="row list-button" type="button" data-href="#/more/licenses"><span class="grow"><span class="title">Licenses & documents</span><span class="small muted">Carry licenses, stamps, expiration</span></span></button>
     <button class="row list-button f-recall_watch" type="button" data-href="#/more/recalls"><span class="grow"><span class="title">Recall watch${home.recalls_new ? ` <span class="count-pill">${num(home.recalls_new)}</span>` : ""}</span><span class="small muted">Daily check of maker recall pages against the guns you own</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/features"><span class="grow"><span class="title">Features</span><span class="small muted">Switch off what you do not use. Your data stays.</span></span></button>
-    <button class="row list-button" type="button" data-href="#/more/photos"><span class="grow"><span class="title">Photo location data</span><span class="small muted">Remove GPS from photos saved before 1.1.0</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/security"><span class="grow"><span class="title">Privacy & PIN ${privacyOn ? `<span class="badge info">Privacy on</span>` : ""}</span><span class="small muted">Hide serials and values on screen, lock the app with a PIN</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/report"><span class="grow"><span class="title">Insurance report</span><span class="small muted">Pick the guns and what to include, then download a PDF</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/import"><span class="grow"><span class="title">Import from a spreadsheet</span><span class="small muted">CSV of firearms, with a preview before anything is saved</span></span></button>
@@ -2503,42 +2500,6 @@ async function renderFeatures(alive) {
       toast(`${result.features.find((item) => item.id === id).name} ${next ? "on" : "off"}`);
     } catch (error) { toast(error.message); }
     button.disabled = false;
-  };
-}
-
-async function renderPhotoCleanup(alive) {
-  bar({ title: "Photo location data", tab: "more", back: "#/more" });
-  const status = await api("api/photo-cleanup");
-  if (!alive()) return;
-  const last = status.last_run && status.last_run.ran_at;
-  main.innerHTML = `
-    <section class="card">
-      <p>Since 1.1.0, new photos have their GPS location and camera details removed when they are saved. The picture itself is not changed.</p>
-      <p>Photos saved before that may still carry location data.</p>
-    </section>
-    <section class="stats">
-      <article class="stat"><b>${num(status.photos_with_location)}</b><span>With GPS location</span></article>
-      <article class="stat"><b>${num(status.photos_with_metadata)}</b><span>With any camera data</span></article>
-    </section>
-    ${last ? `<p class="muted small">Last run ${esc(prettyDate(last))}: ${num(status.last_run.changed)} photos cleaned. Originals are in <span class="mono">${esc(status.last_run.backup_folder || "")}</span>.</p>` : ""}
-    ${status.photos_with_metadata ? `
-      <form id="cleanup-form">
-        <p class="muted">Before anything changes, each original is copied to <span class="mono">/data/backups/location-originals-…</span>, and the copies are checked. Home Assistant backups include that folder, so you can undo it.</p>
-        <label class="small"><input type="checkbox" name="sure" style="width:auto"> Copy the originals to the backup folder, then remove location data</label>
-        <p class="form-error" hidden></p>
-        <button class="primary" type="submit">Remove location from ${num(status.photos_with_metadata)} photos</button>
-      </form>` : `<p class="empty">No photos carry location or camera data.</p>`}
-  `;
-  actions.submit = async (form) => {
-    if (!form.sure.checked) return fail(form, new Error("Tick the box to confirm"));
-    const button = form.querySelector("[type=submit]");
-    button.disabled = true;
-    button.textContent = "Working…";
-    try {
-      const result = await send("api/photo-cleanup", "POST", { confirm: true });
-      toast(`Cleaned ${result.changed} photos`);
-      render();
-    } catch (error) { fail(form, error); button.disabled = false; }
   };
 }
 

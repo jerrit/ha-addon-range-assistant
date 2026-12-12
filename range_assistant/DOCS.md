@@ -56,7 +56,7 @@ Every tap is saved on your phone first and then sent to the add-on right away (s
 
 On a phone, **Take photo** uses the camera (`capture`). **Choose from library** picks an existing picture. Receipts and documents can be a photo or a PDF.
 
-**Photo location data.** From 1.1.0, photos have their GPS location and camera details (EXIF, XMP, IPTC) removed when they are saved. JPEG, PNG, and WebP pictures are not re-encoded, so the picture is unchanged; JPEG keeps only its rotation tag. iPhone HEIC photos are re-saved at high quality without metadata. PDFs are stored exactly as uploaded. Photos saved by 1.0.x can be cleaned once from **More → Photo location data**. That page counts the photos that still carry location data. When you confirm, every original that will change is first copied to `/data/backups/location-originals-<time>/` (with a `manifest.json`) and the copies are checked; only then are the photos replaced. To undo, copy a file from that folder back into `/data/files`. That folder still contains the location data, so delete it once you are happy.
+**Photo location data.** From 1.1.0, photos have their GPS location and camera details (EXIF, XMP, IPTC) removed when they are saved. JPEG, PNG, and WebP pictures are not re-encoded, so the picture is unchanged; JPEG keeps only its rotation tag. iPhone HEIC photos are re-saved at high quality without metadata. PDFs are stored exactly as uploaded.
 
 ### Range Mode and bad signal
 
@@ -198,7 +198,7 @@ Home Assistant backups include this add-on's `/data` directory:
 
 - `ha-backup/snapshot.sqlite3` — a consistent copy of the database, refreshed at startup, shutdown, every few hours and just before the backup (the live `range_assistant.db`, `-wal` and `-shm` are left out)
 - `files/` — original photos and PDFs
-- `backups/` — safety copies (and `location-originals-…` if you ran the photo location cleanup)
+- `backups/` — safety copies (and `location-originals-…` if you ran the photo location cleanup before 1.11.4; delete that folder once you no longer need it, since it still holds location data)
 - `options.json` — these add-on options
 
 Do not exclude `/data` from backups. That folder is the collection.

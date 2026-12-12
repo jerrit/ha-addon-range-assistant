@@ -30,7 +30,6 @@ from app.errors import AppError, BadInput, Conflict, NotFound
 from app.exporting import export_zip, import_zip
 from app.lock import data_lock
 from app.mqtt_pub import MqttPublisher
-from app.photo_cleanup import cleanup_status, strip_existing
 from app.photos import resolve_stored, store_upload, thumb_or_original, unlink_stored
 from app.pin import COOKIE as PIN_COOKIE
 from app.pin import HEADER as PIN_HEADER
@@ -991,15 +990,6 @@ def create_app() -> FastAPI:
     def delete_ammo_route(request: Request, ammo_id: int):
         with_db(request.app.state.settings, lambda conn: delete_ammo(conn, ammo_id))
         _touch(request)
-
-    @app.get("/api/photo-cleanup")
-    def photo_cleanup_status(request: Request):
-        return cleanup_status(request.app.state.settings)
-
-    @app.post("/api/photo-cleanup")
-    def photo_cleanup_run(request: Request, payload: dict = Body(...)):
-        result = strip_existing(request.app.state.settings, bool(payload.get("confirm")))
-        return result
 
     @app.get("/api/licenses")
     def licenses(request: Request):

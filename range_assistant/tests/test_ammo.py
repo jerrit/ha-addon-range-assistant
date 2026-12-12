@@ -1,6 +1,5 @@
 import io
 import json
-import sqlite3
 import zipfile
 
 from PIL import Image
@@ -188,40 +187,3 @@ def test_uploads_lose_location_but_keep_orientation(client):
     assert 0x8825 not in exif
     assert exif.get(0x0112) == 6
     assert Image.open(io.BytesIO(stored)).tobytes() == Image.open(io.BytesIO(raw)).tobytes()
-
-
-def test_strip_existing_photos_backs_up_originals_first(client):
-    http, data = client
-    gun = _gun(http)
-    png = io.BytesIO()
-    Image.new("RGB", (8, 8)).save(png, "PNG")
-    photo = http.post(
-        f"/api/firearms/{gun['id']}/photos",
-        files={"file": ("a.png", png.getvalue(), "image/png")},
-        data={"kind": "gallery"},
-    ).json()
-    # Simulate a photo saved by 1.0.x, before metadata was removed on upload.
-    raw = _jpeg_with_gps()
-    target = data / "files" / photo["filename"]
-    old_name = target.name
-    target.write_bytes(raw)
-    conn = sqlite3.connect(data / "range_assistant.db")
-    conn.execute("UPDATE photos SET content_type = 'image/jpeg' WHERE id = ?", (photo["id"],))
-    conn.commit()
-    conn.close()
-
-    status = http.get("/api/photo-cleanup").json()
-    assert status["photos_with_metadata"] == 1
-    assert status["photos_with_location"] == 1
-    assert http.post("/api/photo-cleanup", json={}).status_code == 400
-    assert target.read_bytes() == raw
-
-    result = http.post("/api/photo-cleanup", json={"confirm": True}).json()
-    assert result["changed"] == 1
-    folder = data / result["backup_folder"]
-    assert (folder / old_name).read_bytes() == raw
-    manifest = json.loads((folder / "manifest.json").read_text())
-    assert manifest["files"][0]["file"] == old_name
-    assert 0x8825 not in Image.open(target).getexif()
-    assert http.get("/api/photo-cleanup").json()["photos_with_metadata"] == 0
-    assert http.post("/api/photo-cleanup", json={"confirm": True}).json()["changed"] == 0
