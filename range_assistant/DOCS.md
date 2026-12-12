@@ -98,7 +98,7 @@ Loaners are remembered. They show under a small **Loaners** group in the picker,
 - The **Loaner guns** switch on the Features page is on by default. Off hides all of this without deleting anything.
 - Adding a loaner needs a connection, like adding a gun. Taps for a loaner are saved on the phone first and synced like any other gun.
 
-On a saved range day the round counts are read-only. Press **Edit** next to **Rounds** to change them, then **Save** or **Cancel** (Cancel restores the original counts).
+On a saved range day the round counts are read-only. Press **Edit** next to **Rounds** to change them, then **Save** or **Cancel** (Cancel restores the original counts). In edit mode each count sits on a cartridge with a big − on the left and + on the right; counts can't go below 0.
 
 ## Features
 

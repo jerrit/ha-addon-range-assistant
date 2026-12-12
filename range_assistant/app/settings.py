@@ -14,7 +14,7 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-APP_VERSION = "1.11.1"
+APP_VERSION = "1.11.2"
 
 
 @dataclass

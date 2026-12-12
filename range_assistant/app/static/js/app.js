@@ -1736,11 +1736,11 @@ function paintDetailGuns() {
       <p class="small mono">${gun.is_loaner ? "" : esc(sv(gun.serial) || "")}</p>
       ${gun.ammo_label ? `<p class="small f-ammo"><span class="badge info">Ammo</span> ${esc(gun.ammo_label)}</p>` : ""}
       ${(gun.malfunctions || []).length ? `<p class="small f-malfunctions"><span class="badge">${gun.malfunctions.length} malfunction${gun.malfunctions.length === 1 ? "" : "s"}</span> ${gun.malfunctions.map((m) => esc(MALF_ICONS[m.type] || m.type) + (m.notes ? ` (${esc(m.notes)})` : "")).join(", ")}</p>` : ""}
-      ${editing ? `<div class="stepper">
-        <button type="button" data-step="-1" data-index="${index}" aria-label="Fewer rounds">−</button>
-        <input data-rounds="${index}" inputmode="numeric" value="${gun.rounds}" aria-label="Rounds">
-        <button type="button" data-step="1" data-index="${index}" aria-label="More rounds">+</button>
-      </div>` : `<p class="rounds-ro"><b>${num(gun.rounds)}</b> <span>rounds</span></p>`}
+      ${editing ? `<div class="bullet-stepper">
+        <button type="button" class="bs-btn" data-step="-1" data-index="${index}" aria-label="Fewer rounds">−</button>
+        <span class="bs-bullet">${roundSvg(1)}<input class="bs-count" data-rounds="${index}" data-count-label="${index}" inputmode="numeric" value="${gun.rounds}" aria-label="Rounds"></span>
+        <button type="button" class="bs-btn" data-step="1" data-index="${index}" aria-label="More rounds">+</button>
+      </div>` : `<div class="bullet-stepper ro"><span class="bs-bullet">${roundSvg(1)}<b class="bs-count">${num(gun.rounds)}</b></span><span class="bs-unit">rounds</span></div>`}
     </div>
   `).join("") || `<p class="muted">No firearms on this day.</p>`;
   const tools = document.getElementById("rounds-tools");

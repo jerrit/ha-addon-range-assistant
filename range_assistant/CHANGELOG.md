@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.2
+
+- **Bullet stepper for past range-day counts.** In edit mode each gun's count sits on a cartridge graphic, with a large − button on the left and a + button on the right. The buttons are sized for thumbs, and counts can't go below 0. The read-only view shows the same cartridge with the count, without the buttons. Save and Cancel work as in 1.11.1.
+
 ## 1.11.1
 
 - **Past range days show their round counts read-only.** The per-gun counts on a saved range day no longer show − / + buttons and an input straight away, and nothing saves by itself. Press **Edit** next to "Rounds" to change them, then **Save** to keep the changes or **Cancel** to put the original counts back without saving. The live Range Mode session is unchanged: taps there still count instantly.

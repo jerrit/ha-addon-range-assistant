@@ -1152,3 +1152,17 @@ body.off-loaners .f-loaners { display: none !important; }
 .rounds-ro { margin: 8px 0 0; }
 .rounds-ro b { font-size: 26px; font-variant-numeric: tabular-nums; }
 .rounds-ro span { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+
+/* Past range day bullet stepper (1.11.2) */
+.bullet-stepper { display: flex; align-items: center; justify-content: center; gap: 18px; margin-top: 10px; }
+.bullet-stepper .bs-btn { width: 64px; height: 64px; flex: none; border-radius: 12px; border: 1px solid #3a424d; background: #22272f; color: #e8ebef; font-size: 34px; font-weight: 600; line-height: 1; display: flex; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.bullet-stepper .bs-btn:active { background: #2e353f; }
+.bs-bullet { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 64px; height: 104px; flex: none; }
+.bs-bullet .cart { width: 56px; height: 104px; }
+.bs-bullet .bs-count { position: absolute; left: 50%; top: 60%; transform: translate(-50%, -50%); width: 60px; text-align: center; font-size: 22px; font-weight: 800; color: #1b1f25; background: rgba(255, 236, 190, 0.82); border: 0; border-radius: 5px; padding: 1px 0; font-variant-numeric: tabular-nums; font-family: inherit; -moz-appearance: textfield; }
+.bs-bullet b.bs-count { display: block; }
+.bullet-stepper.ro { justify-content: flex-start; gap: 10px; }
+.bullet-stepper.ro .bs-bullet { width: 46px; height: 76px; }
+.bullet-stepper.ro .bs-bullet .cart { width: 40px; height: 76px; }
+.bullet-stepper.ro .bs-count { font-size: 17px; width: 46px; }
+.bs-unit { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); align-self: flex-end; padding-bottom: 8px; }

@@ -14,8 +14,8 @@ def test_past_day_counts_are_read_only_by_default():
     body = _detail_painter()
     assert "const editing = !!pageData.detailEditing;" in body
     # the inputs and +/- buttons only exist in the editing branch
-    assert body.index("${editing ? `<div class=\"stepper\">") < body.index("data-rounds=")
-    assert "rounds-ro" in body
+    assert body.index("${editing ? `<div class=\"bullet-stepper\">") < body.index("data-rounds=")
+    assert "bullet-stepper ro" in body
     assert "pageData.detailEditing = false;" in JS  # every visit starts read-only
 
 
@@ -32,3 +32,12 @@ def test_edit_mode_has_save_and_cancel_and_nothing_autosaves():
 
 def test_live_range_mode_is_untouched():
     assert 'data-action="mag"' in JS and "Live.tap(" in JS
+
+
+def test_bullet_stepper_in_edit_mode_and_bullet_in_read_only_view():
+    body = _detail_painter()
+    assert body.count("bullet-stepper") == 2
+    assert 'class="bs-btn" data-step="-1"' in body and 'class="bs-btn" data-step="1"' in body
+    assert body.index('data-step="-1"') < body.index("data-rounds=") < body.index('data-step="1"')
+    assert "roundSvg(1)" in body
+    assert "rounds-ro" not in body
