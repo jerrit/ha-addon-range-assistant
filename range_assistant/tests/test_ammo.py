@@ -78,9 +78,10 @@ def test_needs_attention_lists_missing_details_and_due_items(client):
     )
     items = http.get("/api/dashboard").json()["needs_attention"]
     by_id = {(item["type"], item["id"]): item for item in items}
-    assert set(by_id[("firearm", bare["id"])]["missing"]) == {"No serial", "No photo", "No value", "No receipt"}
+    assert set(by_id[("firearm", bare["id"])]["missing"]) == {"No serial", "No photo", "No receipt"}
     assert by_id[("firearm", due["id"])]["urgent"] == ["Cleaning due"]
-    assert "No value" not in by_id[("firearm", due["id"])]["missing"]
+    # Value is optional: a gun with no value set is not flagged for it.
+    assert not any("value" in text.lower() for item in items for text in item["missing"])
     assert items[0]["urgent"]  # urgent items sort first
     assert any(item["type"] == "license" and item["urgent"] == ["Expired"] for item in items)
 

@@ -1932,8 +1932,6 @@ def needs_attention(
             missing.append("No serial")
         if not gun["cover_photo_id"]:
             missing.append("No photo")
-        if gun["current_value"] is None:
-            missing.append("No value")
         if not gun.get("receipt_count"):
             missing.append("No receipt")
         if urgent or missing:
