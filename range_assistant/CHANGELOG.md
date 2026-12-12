@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.1
+
+- **Past range days show their round counts read-only.** The per-gun counts on a saved range day no longer show − / + buttons and an input straight away, and nothing saves by itself. Press **Edit** next to "Rounds" to change them, then **Save** to keep the changes or **Cancel** to put the original counts back without saving. The live Range Mode session is unchanged: taps there still count instantly.
+
 ## 1.11.0
 
 - **Loaner guns.** When picking guns for Range Mode, at the start or with "Add a gun" during a session, a small "+ Loaner · a buddy's gun" opens a tiny sheet: type (pistol, rifle, shotgun), make and model, caliber (with suggestions) and an optional owner. No serial, value, photos or purchase details. One tap adds it to the session.

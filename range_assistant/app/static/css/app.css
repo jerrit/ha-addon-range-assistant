@@ -1143,3 +1143,12 @@ body.off-loaners .f-loaners { display: none !important; }
 .loaner-stats b { display: block; font-size: 26px; font-variant-numeric: tabular-nums; }
 .loaner-stats span { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--steel, #8a94a3); }
 .loaner-actions { margin: 8px 0; }
+
+/* Past range day: counts are read-only until Edit (1.11.1). */
+.rounds-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rounds-head .section-title { margin-bottom: 0; }
+.rounds-tools { display: flex; gap: 8px; }
+.rounds-tools .ghost, .rounds-tools .primary { min-height: 36px; padding: 6px 14px; font-size: 14px; }
+.rounds-ro { margin: 8px 0 0; }
+.rounds-ro b { font-size: 26px; font-variant-numeric: tabular-nums; }
+.rounds-ro span { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }

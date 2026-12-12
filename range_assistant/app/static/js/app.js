@@ -1587,6 +1587,7 @@ async function renderRangeDetail(id, alive) {
   const day = await api("api/range-days/" + id);
   if (!alive()) return;
   pageData.day = day;
+  pageData.detailEditing = false;
   pageData.guns = day.guns.map((gun) => ({ ...gun }));
   bar({
     title: whenLabel(day),
@@ -1605,7 +1606,7 @@ async function renderRangeDetail(id, alive) {
       <p class="muted"><span class="f-weather">${esc(day.weather || "Weather not set")} · </span><span id="day-total">${num(day.total_rounds)} rounds</span></p>
       ${day.notes ? `<p>${esc(day.notes)}</p>` : ""}
     </section>
-    <h2 class="section-title">Rounds</h2>
+    <div class="rounds-head"><h2 class="section-title">Rounds</h2><div class="rounds-tools" id="rounds-tools"></div></div>
     <div id="detail-guns"></div>
     <h2 class="section-title">Target photos</h2>
     <div class="photo-grid">
@@ -1617,6 +1618,33 @@ async function renderRangeDetail(id, alive) {
   `;
   }
   paintDetailGuns();
+  actions["rounds-edit"] = () => {
+    pageData.detailOriginal = pageData.guns.map((gun) => gun.rounds);
+    pageData.detailEditing = true;
+    paintDetailGuns();
+  };
+  actions["rounds-cancel"] = () => {
+    clearTimeout(roundTimer);
+    (pageData.detailOriginal || []).forEach((rounds, index) => { if (pageData.guns[index]) pageData.guns[index].rounds = rounds; });
+    pageData.detailEditing = false;
+    paintDetailGuns();
+    detailTotal();
+  };
+  actions["rounds-save"] = async (button) => {
+    clearTimeout(roundTimer);
+    button.disabled = true;
+    try {
+      const saved = await send("api/range-days/" + id, "PATCH", {
+        guns: pageData.guns.map((gun) => ({ firearm_id: gun.firearm_id, rounds: Number(gun.rounds) || 0 })),
+      });
+      pageData.day = saved;
+      pageData.guns = saved.guns.map((gun) => ({ ...gun }));
+      pageData.detailEditing = false;
+      paintDetailGuns();
+      detailTotal();
+      toast("Rounds saved");
+    } catch (error) { toast(error.message); button.disabled = false; }
+  };
   actions.submit = async (form) => {
     try {
       await send("api/range-days/" + id, "PATCH", { notes: form.notes.value });
@@ -1701,39 +1729,40 @@ function summaryView(day, malfTotal) {
 function paintDetailGuns() {
   const host = document.getElementById("detail-guns");
   if (!host) return;
+  const editing = !!pageData.detailEditing;
   host.innerHTML = pageData.guns.map((gun, index) => `
     <div class="card">
       <p class="title">${esc(gun.make)} ${esc(gun.model)}${gun.is_loaner ? ` <span class="loaner-chip">${esc(gun.loaner_label)}</span> ${notOwnedTag()}` : ""}</p>
       <p class="small mono">${gun.is_loaner ? "" : esc(sv(gun.serial) || "")}</p>
       ${gun.ammo_label ? `<p class="small f-ammo"><span class="badge info">Ammo</span> ${esc(gun.ammo_label)}</p>` : ""}
       ${(gun.malfunctions || []).length ? `<p class="small f-malfunctions"><span class="badge">${gun.malfunctions.length} malfunction${gun.malfunctions.length === 1 ? "" : "s"}</span> ${gun.malfunctions.map((m) => esc(MALF_ICONS[m.type] || m.type) + (m.notes ? ` (${esc(m.notes)})` : "")).join(", ")}</p>` : ""}
-      <div class="stepper">
+      ${editing ? `<div class="stepper">
         <button type="button" data-step="-1" data-index="${index}" aria-label="Fewer rounds">−</button>
         <input data-rounds="${index}" inputmode="numeric" value="${gun.rounds}" aria-label="Rounds">
         <button type="button" data-step="1" data-index="${index}" aria-label="More rounds">+</button>
-      </div>
+      </div>` : `<p class="rounds-ro"><b>${num(gun.rounds)}</b> <span>rounds</span></p>`}
     </div>
   `).join("") || `<p class="muted">No firearms on this day.</p>`;
+  const tools = document.getElementById("rounds-tools");
+  if (tools) {
+    tools.innerHTML = !pageData.guns.length ? "" : editing
+      ? `<button class="ghost" type="button" data-action="rounds-cancel">Cancel</button><button class="primary" type="button" data-action="rounds-save">Save</button>`
+      : `<button class="ghost" type="button" data-action="rounds-edit">Edit</button>`;
+  }
+}
+function detailTotal() {
+  const total = document.getElementById("day-total");
+  if (total) total.textContent = `${num(pageData.guns.reduce((sum, gun) => sum + (Number(gun.rounds) || 0), 0))} rounds`;
 }
 let roundTimer = null;
 function queueRoundSave() {
-  clearTimeout(roundTimer);
-  roundTimer = setTimeout(async () => {
-    const day = pageData.day;
-    if (!day) return;
-    try {
-      const saved = await send("api/range-days/" + day.id, "PATCH", {
-        guns: pageData.guns.map((gun) => ({ firearm_id: gun.firearm_id, rounds: Number(gun.rounds) || 0 })),
-      });
-      pageData.day = saved;
-      const total = document.getElementById("day-total");
-      if (total) total.textContent = `${num(saved.total_rounds)} rounds`;
-      toast("Rounds saved");
-    } catch (error) { toast(error.message); }
-  }, 450);
+  // Counts on a past range day are only saved by the Save button.
+  if (pageData.day && !pageData.detailEditing) return;
+  if (pageData.day) { detailTotal(); return; }
 }
 
 async function renderRangeForm(id, alive) {
+  pageData.day = null; // the form keeps its own draft; the past-day detail page sets this again
   const [guns, places, weather, ammo] = await Promise.all([
     api("api/firearms?status=all"),
     suggest("range_location"),

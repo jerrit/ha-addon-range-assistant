@@ -98,6 +98,8 @@ Loaners are remembered. They show under a small **Loaners** group in the picker,
 - The **Loaner guns** switch on the Features page is on by default. Off hides all of this without deleting anything.
 - Adding a loaner needs a connection, like adding a gun. Taps for a loaner are saved on the phone first and synced like any other gun.
 
+On a saved range day the round counts are read-only. Press **Edit** next to **Rounds** to change them, then **Save** or **Cancel** (Cancel restores the original counts).
+
 ## Features
 
 **More → Features** has one switch for each optional part of the app, so you can keep it as small as you like: Wish list, Ammo tracking, Optic and light batteries, AirTag and tracker tags, Maintenance and wear parts, Cleaning guides, Recall watch, Malfunction logging, Weather on range days, Share card, Range nudge sensor, and Privacy mode controls. All are on by default.
