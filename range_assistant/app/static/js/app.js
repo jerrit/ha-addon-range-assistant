@@ -787,6 +787,7 @@ async function render() {
   flushDraft = null;
   try {
     document.body.classList.toggle("range-mode", current.name === "session" || current.name === "session-start" || (current.name === "range-detail" && /[?&]done\b/.test(location.hash)) || current.name === "share");
+    Awake.sync(current.name === "session");
     const viewer = document.getElementById("share-viewer");
     if (viewer) viewer.remove();
     ensureSvgDefs();
@@ -2974,6 +2975,51 @@ async function renderBackup(alive) {
 }
 
 /* ---------- Range Mode ---------- */
+// Keep the screen awake in Range Mode (Screen Wake Lock). The choice is saved on this device.
+// Browsers only allow it over HTTPS, and they drop the lock when the app is in the background,
+// so it is asked for again whenever Range Mode is visible.
+const Awake = {
+  KEY: "ra_keep_awake",
+  lock: null,
+  active: false,
+  supported: typeof navigator !== "undefined" && "wakeLock" in navigator && window.isSecureContext,
+  wanted() { try { return localStorage.getItem(this.KEY) === "1"; } catch (err) { return false; } },
+  set(on) {
+    try { localStorage.setItem(this.KEY, on ? "1" : "0"); } catch (err) { /* private mode */ }
+    this.sync(this.active);
+  },
+  async sync(active) {
+    this.active = active;
+    if (active && this.wanted() && this.supported && document.visibilityState === "visible") {
+      if (!this.lock) {
+        try {
+          const lock = await navigator.wakeLock.request("screen");
+          if (!this.active || !this.wanted()) { lock.release(); } else {
+            this.lock = lock;
+            lock.addEventListener("release", () => { if (this.lock === lock) this.lock = null; paintAwake(); });
+          }
+        } catch (err) { this.lock = null; }
+      }
+    } else if (this.lock) {
+      const lock = this.lock;
+      this.lock = null;
+      try { await lock.release(); } catch (err) { /* already gone */ }
+    }
+    paintAwake();
+  },
+};
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") Awake.sync(Awake.active); });
+function paintAwake() {
+  const button = document.getElementById("awake-toggle");
+  if (!button) return;
+  const on = Awake.wanted();
+  button.setAttribute("aria-pressed", String(on));
+  button.classList.toggle("on", on && !!Awake.lock);
+  button.disabled = !Awake.supported;
+  button.querySelector(".awake-text").textContent = !Awake.supported
+    ? "Keep screen on isn't available here (needs HTTPS)"
+    : on ? (Awake.lock ? "Screen stays on" : "Screen stays on (waiting)") : "Keep screen on";
+}
 const REDUCED_MOTION = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const SESSION_MILESTONES = [100, 250, 500, 1000];
 const MALF_ICONS = { ftf: "FTF", fte: "FTE", double_feed: "DBL", light_strike: "LS", other: "?" };
@@ -3464,6 +3510,7 @@ async function renderSession(alive) {
       <div class="hero-total"><b id="session-total" data-value="${session.total_rounds}">${num(session.total_rounds)}</b><span>rounds</span></div>
     </section>
     <p class="small muted sync-hint" id="sync-hint" hidden></p>
+    <button class="awake-toggle" type="button" id="awake-toggle" data-action="session-awake" aria-pressed="false"><span class="switch" aria-hidden="true"><i></i></span><span class="awake-text">Keep screen on</span></button>
     <div id="session-guns"></div>
     <button class="ghost" type="button" data-action="session-add-gun">Add a gun</button>
     <div class="savebar session-bar">
@@ -3581,6 +3628,8 @@ async function renderSession(alive) {
     const gun = pageData.session.guns.find((item) => item.firearm_id === gunId);
     noteSheet(gunId, null, `Note · ${gun ? gun.label : ""}`, () => toast("Note saved to the gun"));
   };
+  actions["session-awake"] = () => Awake.set(!Awake.wanted());
+  paintAwake();
   actions["session-menu"] = () => {
     openSheet(`<h2>Session</h2>
       <button class="sheet-action" type="button" data-action="session-add-gun">Add a gun</button>

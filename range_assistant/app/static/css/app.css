@@ -1217,3 +1217,10 @@ body.off-loaners .f-loaners { display: none !important; }
   .swipe-desk { display: flex; gap: 6px; position: absolute; top: 50%; right: 12px; transform: translateY(-50%); }
   .swipe-desk button { padding: 6px 10px; min-height: 0; font-size: 13px; }
 }
+/* Range Mode: keep the screen on */
+.awake-toggle { display: flex; align-items: center; gap: 10px; width: 100%; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r, 12px); background: var(--card); color: inherit; font-weight: 650; text-align: left; }
+.awake-toggle .switch { flex: 0 0 auto; }
+.awake-toggle[aria-pressed="true"] .switch { background: var(--brand-mid); }
+.awake-toggle[aria-pressed="true"] .switch i { transform: translateX(20px); }
+.awake-toggle .switch { margin-left: 0; }
+.awake-toggle:disabled { opacity: 0.6; font-weight: 500; font-size: 13px; }

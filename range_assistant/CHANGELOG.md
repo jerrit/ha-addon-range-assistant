@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Keep screen on in Range Mode.** A toggle under the session header stops the phone from dimming and locking while Range Mode is open. It's remembered on that phone and released when you leave Range Mode. Browsers only allow this over HTTPS (for example your Nabu Casa or other https address); on plain http the toggle says it isn't available.
 - **Clear and Snooze with a mouse.** On a computer, Needs attention gun rows show **Snooze** and **Clear** buttons on the right instead of the "‹ Swipe" label. Phones and tablets keep the swipe and the label.
 
 ## 1.11.6

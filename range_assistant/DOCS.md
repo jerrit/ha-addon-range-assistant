@@ -32,6 +32,8 @@ Records that only have a date — including ones saved before times existed — 
 
 Live round counting at the range, built for one thumb and gloves.
 
+**Keep screen on**, under the session header, stops the phone from dimming and locking while Range Mode is open. The choice is remembered on that phone, and the screen can sleep again as soon as you leave Range Mode. Browsers only allow this when Home Assistant is opened over HTTPS; over plain http the toggle says it isn't available.
+
 1. Tap **Range Mode** on Home or the Range tab (or **+ → Range Mode**). Tick the guns you brought; a bag location chip such as "🎒 Range bag (2)" selects everything in that bag. Picking an ammo lot per gun is optional (**Skip · not tracking** is fine), then tap **Hot range!**
 2. Each gun gets a card. Tap a **magazine** button to add a full mag (+15), or the cartridge buttons for **+1 / +5 / +10 / −1**. **Undo** reverses the last tap. The wrench logs a **malfunction** (FTF, FTE, double feed, light strike, other, with an optional note). **✎ note** adds a dated note to that gun.
 3. Tap **Cease fire**. The session becomes today's range day (start time, rounds and ammo per gun, malfunctions). Add target photos and notes on the summary screen.
