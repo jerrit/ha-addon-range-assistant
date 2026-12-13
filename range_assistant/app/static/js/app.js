@@ -987,13 +987,15 @@ function attentionRow(item) {
     </span>
   </button>`;
   if (item.type !== "firearm") return row;
+  // A small label on the right of the row says it can be swiped.
+  const labeled = row.replace(/<\/button>$/, `<span class="swipe-label" aria-hidden="true">‹ Swipe</span></button>`);
   // Swipe left on a gun to clear it (until something new comes up) or snooze it for 30 days.
   return `<div class="swipe" data-swipe="${item.id}">
     <div class="swipe-actions">
       <button type="button" class="swipe-snooze" data-action="attn-dismiss" data-kind="snooze" data-id="${item.id}">Snooze<small>30 days</small></button>
       <button type="button" class="swipe-clear" data-action="attn-dismiss" data-kind="clear" data-id="${item.id}">Clear</button>
     </div>
-    <div class="swipe-front">${row}</div>
+    <div class="swipe-front">${labeled}</div>
   </div>`;
 }
 const SWIPE_OPEN = 168;

@@ -1195,3 +1195,5 @@ body.off-loaners .f-loaners { display: none !important; }
 .cleaning-interval { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 10px 0 6px; }
 .cleaning-interval .eyebrow { flex-basis: 100%; margin: 0; }
 .cleaning-interval b { font-size: 17px; }
+.swipe-label { flex: 0 0 auto; align-self: center; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.swipe.open .swipe-label { visibility: hidden; }
