@@ -576,10 +576,32 @@ function acquiredRow(item) {
     <button type="button" class="ghost mini" data-action="wish-reopen" data-id="${item.id}">Reopen</button>
   </div>`;
 }
+const PRICE_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12.6V4.8c0-.7.6-1.3 1.3-1.3h7.8l8 8a1.3 1.3 0 0 1 0 1.8l-7.8 7.8a1.3 1.3 0 0 1-1.8 0z"/><circle cx="8" cy="8" r="1.6"/></svg>`;
+function priceAlertRow(item) {
+  const good = ["price_drop", "back_in_stock", "back"].includes(item.kind);
+  // Privacy mode hides dollar amounts, including the ones in the alert text.
+  const text = privacyOn ? String(item.message || "").replace(/\$[\d,]+(\.\d\d)?/g, "$•••") : item.message;
+  return `<div class="row attn attn-price ${good ? "good" : "bad"}">
+    <div class="ph thumb-sm ph-price">${PRICE_ICON}</div>
+    <span class="grow">
+      <span class="title">${esc(item.title)}</span>
+      ${text ? `<span class="small">${esc(text)}</span>` : ""}
+      <span class="small muted">${esc(item.host || "")}</span>
+      <span class="recall-actions">
+        <button type="button" class="ghost mini" data-href="#/more/wishlist/${item.wish_id}">Open</button>
+        ${extLink(item.url, "Store page", "btn mini")}
+        <button type="button" class="ghost mini" data-action="price-dismiss" data-id="${item.id}">Dismiss</button>
+      </span>
+    </span>
+  </div>`;
+}
 async function renderWishlist(alive) {
   bar({ title: "Wish list", tab: "more", back: "#/more", action: `<button class="text-btn" type="button" data-href="#/more/wishlist/new">Add</button>` });
   const query = `acquired=${wishUi.showAcquired ? 1 : 0}${wishUi.kind ? "&kind=" + encodeURIComponent(wishUi.kind) : ""}`;
-  const data = await api(`api/wishlist?${query}`);
+  const [data, alerts] = await Promise.all([
+    api(`api/wishlist?${query}`),
+    feat("price_watch") ? api("api/price-watch/alerts").catch(() => []) : Promise.resolve([]),
+  ]);
   if (!alive()) return;
   const chips = [["", "All"]].concat(WISH_KINDS).map(([key, label]) => `<button type="button" class="chip${wishUi.kind === key ? " active" : ""}" data-action="wish-kind" data-value="${key}">${label}</button>`).join("");
   const groups = WISH_PRIORITIES.map(([key, label]) => {
@@ -587,11 +609,19 @@ async function renderWishlist(alive) {
     return list.length ? `<h2 class="section-title">${label} <span class="count-pill">${list.length}</span></h2>${list.map(wishRow).join("")}` : "";
   }).join("");
   main.innerHTML = `
+    ${alerts.length ? `<h2 class="section-title f-price_watch">Price alerts <span class="count-pill">${alerts.length}</span></h2><div class="f-price_watch">${alerts.map(priceAlertRow).join("")}</div>` : ""}
     <div class="chips" id="wish-kinds">${chips}</div>
     ${groups || `<p class="empty">${data.open_count ? "Nothing of that type on the list." : "Nothing on the wish list yet. Add what you are after: links, a target price, how badly you want it."}</p>`}
     ${data.acquired_count || data.acquired.length ? `<button class="ghost" type="button" data-action="wish-toggle-acquired">${wishUi.showAcquired ? "Hide" : "Show"} acquired (${num(data.acquired_count)})</button>` : ""}
     ${wishUi.showAcquired && data.acquired.length ? `<h2 class="section-title">Acquired</h2>${data.acquired.map(acquiredRow).join("")}` : ""}
   `;
+  actions["price-dismiss"] = async (button) => {
+    try {
+      await api(`api/price-watch/alerts/${button.dataset.id}/dismiss`, { method: "POST" });
+      toast("Dismissed");
+      render();
+    } catch (error) { toast(error.message); }
+  };
   actions["wish-kind"] = (button) => { wishUi.kind = button.dataset.value; render(); };
   actions["wish-toggle-acquired"] = () => { wishUi.showAcquired = !wishUi.showAcquired; render(); };
   actions["wish-reopen"] = async (button) => { await send(`api/wishlist/${button.dataset.id}/reopen`, "POST", {}); toast("Back on the list"); render(); };
@@ -909,13 +939,6 @@ async function renderHome(alive) {
     ${data.recent_range_days.length ? data.recent_range_days.map(rangeRow).join("") : `<p class="empty">No range days yet.</p>`}
   `;
   bindRecallActions();
-  actions["price-dismiss"] = async (button) => {
-    try {
-      await api(`api/price-watch/alerts/${button.dataset.id}/dismiss`, { method: "POST" });
-      toast("Dismissed");
-      render();
-    } catch (error) { toast(error.message); }
-  };
   actions["attn-dismiss"] = async (button) => {
     const id = button.dataset.id;
     const snooze = button.dataset.kind === "snooze";
@@ -1031,27 +1054,7 @@ function bindRecallActions() {
   actions["recall-notmine"] = act("not-mine", "Marked as not mine");
   actions["recall-restore"] = act("restore", "Back on the list");
 }
-const PRICE_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12.6V4.8c0-.7.6-1.3 1.3-1.3h7.8l8 8a1.3 1.3 0 0 1 0 1.8l-7.8 7.8a1.3 1.3 0 0 1-1.8 0z"/><circle cx="8" cy="8" r="1.6"/></svg>`;
-function priceAttention(item) {
-  const good = ["price_drop", "back_in_stock", "back"].includes(item.kind);
-  // Privacy mode hides dollar amounts, including the ones in the alert text.
-  const text = privacyOn ? String(item.subtitle || "").replace(/\$[\d,]+(\.\d\d)?/g, "$•••") : item.subtitle;
-  return `<div class="row attn attn-price ${good ? "good" : "bad"}">
-    <div class="ph thumb-sm ph-price">${PRICE_ICON}</div>
-    <span class="grow">
-      <span class="title">${esc(item.title)}</span>
-      ${text ? `<span class="small">${esc(text)}</span>` : ""}
-      <span class="small muted">${esc(item.source_name || "")}</span>
-      <span class="recall-actions">
-        <button type="button" class="ghost mini" data-href="#/more/wishlist/${item.wish_id}">Open</button>
-        ${extLink(item.url, "Store page", "btn mini")}
-        <button type="button" class="ghost mini" data-action="price-dismiss" data-id="${item.id}">Dismiss</button>
-      </span>
-    </span>
-  </div>`;
-}
 function attentionRow(item) {
-  if (item.type === "price") return priceAttention(item);
   if (item.type === "recall") return recallAttention(item);
   if (item.type === "battery") {
     return `<button class="row list-button attn" type="button" data-href="#/more/accessories/${item.id}">

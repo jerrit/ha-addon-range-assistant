@@ -155,7 +155,7 @@ On a wish-list item, each link has a **Watch price** switch. Turn it on and the 
 
 The price is read from the product data that stores publish for search engines (and price meta tags as a fallback), with a plain request. Some stores refuse automated requests (for example GrabAGun and Bass Pro answer with a bot check or "Access Denied"); those links show **Blocked**, and the app does not try to get around it. Only public store pages can be watched, never an address on your own network.
 
-Alerts appear in **Needs attention** (with **Open**, **Store page** and **Dismiss**) and as a Home Assistant notification. Each one is sent once:
+Alerts appear under **Price alerts** at the top of the Wish list (with **Open**, **Store page** and **Dismiss**) and as a Home Assistant notification; like the rest of the wish list, they never show on Home. Each one is sent once:
 
 - **Price drop:** cheaper than the last check. If the item has a target price, the alert says when it is at or under it.
 - **Out of stock** and **Back in stock**.

@@ -178,11 +178,12 @@ def test_watch_checks_right_away_and_daily_run_alerts(client, store):
     db(lambda conn: conn.execute("UPDATE wishlist_links SET checked_at = '2000-01-01T00:00:00+00:00'"))
     assert price_watch.run_due(db, fetcher=store, pause=0) == 1
     home = http.get("/api/dashboard").json()
-    drops = [item for item in home["needs_attention"] if item["type"] == "price"]
-    assert len(drops) == 1 and drops[0]["kind"] == "price_drop" and "$180.00 target" in drops[0]["subtitle"]
     assert home["price_alerts"] == 1
+    assert not [item for item in home["needs_attention"] if item["type"] == "price"]  # Home shows nothing from the wish list
+    drops = http.get("/api/price-watch/alerts").json()
+    assert len(drops) == 1 and drops[0]["kind"] == "price_drop" and "$180.00 target" in drops[0]["message"]
     assert http.post(f"/api/price-watch/alerts/{drops[0]['id']}/dismiss").status_code == 204
-    assert not [item for item in http.get("/api/dashboard").json()["needs_attention"] if item["type"] == "price"]
+    assert http.get("/api/price-watch/alerts").json() == []
 
     detail = http.get(f"/api/wishlist/{wish['id']}").json()["links"][0]
     assert detail["low_price"] == 179.99 and [row["price"] for row in detail["history"]] == [179.99, 199.99]

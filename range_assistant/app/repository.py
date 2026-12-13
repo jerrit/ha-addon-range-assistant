@@ -1692,7 +1692,8 @@ def dashboard(conn: sqlite3.Connection, today: date, window: int, apply_dismissa
     from app import price_watch
 
     price_alerts = price_watch.open_alerts(conn) if on["price_watch"] and on["wishlist"] else []
-    attention = needs_attention(firearms, all_licenses, ammo, due_batteries, recall_hits, price_alerts)
+    # Home shows nothing from the wish list, so price alerts live on the Wish list page; only the count is kept for MQTT.
+    attention = needs_attention(firearms, all_licenses, ammo, due_batteries, recall_hits)
     attention_hidden = 0
     if apply_dismissals:
         from app import attention as attention_marks
@@ -1930,26 +1931,9 @@ def needs_attention(
     ammo: list[dict],
     batteries_due: list[dict] | None = None,
     recall_hits: list[dict] | None = None,
-    price_alerts: list[dict] | None = None,
 ) -> list[dict]:
     """Records that are missing something or need action, most urgent first."""
     items: list[dict] = []
-    for alert in price_alerts or []:
-        items.append(
-            {
-                "type": "price",
-                "id": alert["id"],
-                "wish_id": alert["wish_id"],
-                "kind": alert["kind"],
-                "title": alert["title"],
-                "subtitle": alert["message"],
-                "source_name": alert["host"],
-                "url": alert["url"],
-                "urgent": [],
-                "missing": [],
-                "rank": 1,
-            }
-        )
     for hit in recall_hits or []:
         items.append(
             {
