@@ -866,7 +866,6 @@ async function renderHome(alive) {
       });
     } catch (error) { toast(error.message); button.disabled = false; }
   };
-  actions["attn-toggle"] = (button) => toggleSwipe(button.closest(".swipe"));
   actions["attn-restore"] = async () => {
     try {
       await api("api/attention", { method: "DELETE" });
@@ -994,7 +993,7 @@ function attentionRow(item) {
       <button type="button" class="swipe-snooze" data-action="attn-dismiss" data-kind="snooze" data-id="${item.id}">Snooze<small>30 days</small></button>
       <button type="button" class="swipe-clear" data-action="attn-dismiss" data-kind="clear" data-id="${item.id}">Clear</button>
     </div>
-    <div class="swipe-front">${row}<button type="button" class="swipe-handle" data-action="attn-toggle" aria-label="Clear or snooze">⋯</button></div>
+    <div class="swipe-front">${row}</div>
   </div>`;
 }
 const SWIPE_OPEN = 168;
@@ -1012,8 +1011,7 @@ document.addEventListener("pointerdown", (event) => {
   if (!swipe) { closeSwipes(); return; }
   if (event.target.closest(".swipe-actions")) return;
   closeSwipes(swipe);
-  if (event.target.closest(".swipe-handle")) return;
-  swipeDrag = { swipe, x: event.clientX, y: event.clientY, t: Date.now(), start: swipe.classList.contains("open") ? -SWIPE_OPEN : 0, dx: 0, moving: false };
+  swipeDrag = { swipe, x: event.clientX, y: event.clientY, start: swipe.classList.contains("open") ? -SWIPE_OPEN : 0, dx: 0, moving: false };
 });
 document.addEventListener("pointermove", (event) => {
   if (!swipeDrag) return;
@@ -1021,7 +1019,7 @@ document.addEventListener("pointermove", (event) => {
   const dy = event.clientY - swipeDrag.y;
   if (!swipeDrag.moving) {
     if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { swipeDrag = null; return; } // scrolling
-    if (Math.abs(dx) < 6) return;
+    if (Math.abs(dx) < 8) return;
     swipeDrag.moving = true;
     closeSwipes(swipeDrag.swipe);
     swipeDrag.swipe.classList.add("dragging");
@@ -1032,15 +1030,13 @@ document.addEventListener("pointermove", (event) => {
 });
 function endSwipe() {
   if (!swipeDrag) return;
-  const { swipe, moving, start, dx, t } = swipeDrag;
+  const { swipe, moving, start, dx } = swipeDrag;
   swipeDrag = null;
   if (!moving) return;
   swipe.classList.remove("dragging");
   swipeSuppressClick = true;
   setTimeout(() => { swipeSuppressClick = false; }, 0);
-  // A light touch is enough: a short drag (48 px) or a quick flick either way.
-  const flick = Math.abs(dx) > 20 && Date.now() - t < 250;
-  const open = flick ? dx < 0 : start === 0 ? dx < -48 : dx < 48;
+  const open = start + dx < -SWIPE_OPEN / 2;
   swipe.classList.toggle("open", open);
   swipe.querySelector(".swipe-front").style.transform = open ? `translateX(${-SWIPE_OPEN}px)` : "";
 }
@@ -1050,19 +1046,13 @@ document.addEventListener("pointercancel", endSwipe);
 // A tap on an open row closes it instead of opening the gun.
 document.addEventListener("click", (event) => {
   const swipe = event.target.closest(".swipe");
-  if (!swipe || event.target.closest(".swipe-actions, .swipe-handle")) return;
+  if (!swipe || event.target.closest(".swipe-actions")) return;
   if (swipeSuppressClick || swipe.classList.contains("open")) {
     event.stopPropagation();
     event.preventDefault();
     if (!swipeSuppressClick) closeSwipes();
   }
 }, true);
-function toggleSwipe(swipe) {
-  const open = !swipe.classList.contains("open");
-  closeSwipes(swipe);
-  swipe.classList.toggle("open", open);
-  swipe.querySelector(".swipe-front").style.transform = open ? `translateX(${-SWIPE_OPEN}px)` : "";
-}
 function undoToast(message, onUndo) {
   const el = document.getElementById("toast");
   el.innerHTML = `<span>${esc(message)}</span> <button type="button" class="toast-undo">Undo</button>`;
