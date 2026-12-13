@@ -936,7 +936,7 @@ async function renderHome(alive) {
     ${data.needs_attention.length ? data.needs_attention.map(attentionRow).join("") : `<p class="empty">All caught up. Nothing needs attention.</p>`}
     ${data.attention_hidden ? `<p class="muted small">${num(data.attention_hidden)} cleared or snoozed · <button class="linkish" type="button" data-action="attn-restore">Show again</button></p>` : ""}
     <h2 class="section-title">Recent range days</h2>
-    ${data.recent_range_days.length ? data.recent_range_days.map(rangeRow).join("") : `<p class="empty">No range days yet.</p>`}
+    ${data.recent_range_days.length ? rangeTiles(data.recent_range_days) : `<p class="empty">No range days yet.</p>`}
   `;
   bindRecallActions();
   actions["attn-dismiss"] = async (button) => {
@@ -1173,18 +1173,26 @@ function ammoRow(line) {
     <span class="qty ${line.low_stock ? "warn-text" : ""}">${num(line.on_hand)}<small>rds</small></span>
   </button>`;
 }
-function rangeRow(day) {
-  // A photo from the day on the left, like the gun rows: a target photo, else a gun shot that day.
-  const thumb = day.thumb_photo_id
-    ? `<img class="thumb thumb-sm" alt="" loading="lazy" src="${esc(u("api/photos/" + day.thumb_photo_id + "/thumb"))}">`
-    : `<div class="ph thumb-sm ph-range" aria-hidden="true">${HOME_TILE_ICONS.target.replace('class="stat-icon"', 'class="ph-range-icon"')}</div>`;
-  return `<button class="row list-button range-row" type="button" data-href="#/range/${day.id}">
-    ${thumb}
-    <span class="grow">
-      <span class="title">${esc(whenLabel(day))}</span>
-      <span class="small muted">${esc(day.location || "Location not set")} · ${num(day.gun_count)} guns · ${num(day.total_rounds)} rounds</span>
-    </span>
+// Range days as photo tiles, 3 to a row: a photo from the day with the stats on it.
+function tileDate(iso) {
+  const [y, m, d] = String(iso || "").slice(0, 10).split("-").map(Number);
+  if (!y || !m || !d) return "";
+  const opts = y === new Date().getFullYear() ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "2-digit" };
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, opts);
+}
+function rangeTile(day) {
+  const photo = day.thumb_photo_id
+    ? `<img alt="" loading="lazy" src="${esc(u("api/photos/" + day.thumb_photo_id + "/thumb"))}">`
+    : `<span class="day-tile-ph" aria-hidden="true">${HOME_TILE_ICONS.target.replace('class="stat-icon"', 'class="day-tile-icon"')}</span>`;
+  const guns = `${num(day.gun_count)} gun${day.gun_count === 1 ? "" : "s"}`;
+  return `<button class="day-tile${day.thumb_photo_id ? "" : " no-photo"}" type="button" data-href="#/range/${day.id}" aria-label="${esc(whenLabel(day))}, ${num(day.total_rounds)} rounds, ${esc(guns)}${day.location ? ", " + esc(day.location) : ""}">
+    ${photo}
+    <span class="day-tile-date">${esc(tileDate(day.shot_date))}</span>
+    <span class="day-tile-stats"><b>${num(day.total_rounds)}</b><small>rounds · ${esc(guns)}</small>${day.location ? `<small class="day-tile-place">${esc(day.location)}</small>` : ""}</span>
   </button>`;
+}
+function rangeTiles(days) {
+  return `<div class="day-grid">${days.map(rangeTile).join("")}</div>`;
 }
 function licenseRow(item) {
   const when = item.expired ? "Expired" : `${item.days_until_expiration} days left`;
@@ -1790,7 +1798,7 @@ async function renderRange(alive) {
   const [days, live, ammo] = await Promise.all([api("api/range-days"), api("api/sessions/active"), api("api/ammo")]);
   if (!alive()) return;
   main.innerHTML = rangeModeButton(live.session) + (ammo.length ? `<button class="row list-button shortcut" type="button" data-href="#/more/ammo"><span class="grow"><span class="title">Ammo inventory</span><span class="small muted">Rounds on hand, low stock, what each range day used</span></span><span class="chev">›</span></button>` : "")
-    + (days.length ? days.map(rangeRow).join("") : `<p class="empty">No range days yet. Use the + button to log one.</p>`);
+    + (days.length ? rangeTiles(days) : `<p class="empty">No range days yet. Use the + button to log one.</p>`);
 }
 
 async function renderRangeDetail(id, alive) {
@@ -2133,6 +2141,25 @@ function paintFormGuns() {
   `).join("") || `<p class="muted">Add each firearm you shot and tap + for rounds.</p>`;
 }
 
+// Appearance: System follows the phone; Light and Dark override it on this device.
+const THEMES = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
+function currentTheme() {
+  try { const saved = localStorage.getItem("ra_theme"); return saved === "light" || saved === "dark" ? saved : "system"; } catch (err) { return "system"; }
+}
+function applyTheme(theme) {
+  const root = document.documentElement;
+  if (theme === "light" || theme === "dark") root.setAttribute("data-theme", theme); else root.removeAttribute("data-theme");
+  // The phone's status bar colour follows the chosen theme too.
+  document.querySelectorAll("meta[data-theme-color]").forEach((meta) => {
+    const which = meta.getAttribute("data-theme-color");
+    meta.setAttribute("media", theme === "system" ? `(prefers-color-scheme: ${which})` : which === theme ? "all" : "not all");
+  });
+}
+function setTheme(theme) {
+  try { if (theme === "system") localStorage.removeItem("ra_theme"); else localStorage.setItem("ra_theme", theme); } catch (err) { /* private mode */ }
+  applyTheme(theme);
+}
+applyTheme(currentTheme());
 async function renderMore(alive) {
   bar({ title: "More", tab: "more" });
   const [health, home] = await Promise.all([api("api/health"), api("api/dashboard")]);
@@ -2140,6 +2167,7 @@ async function renderMore(alive) {
   main.innerHTML = `
     <section class="card kv"><span>Collection value</span><b>${money(home.total_value)}</b><span>Owned firearms</span><b>${num(home.firearm_count)}</b></section>
     <p class="muted">Serials, photos, and documents stay in this add-on's data folder. Version ${esc(health.version)}.</p>
+    <section class="card appearance"><p class="eyebrow">Appearance</p><div class="chips" role="radiogroup" aria-label="Appearance">${THEMES.map(([key, label]) => `<button type="button" class="chip${currentTheme() === key ? " active" : ""}" role="radio" aria-checked="${currentTheme() === key}" data-action="set-theme" data-value="${key}">${label}</button>`).join("")}</div><p class="small muted">System follows your phone. Saved on this device.</p></section>
     <button class="primary" type="button" id="quick-export">Download full backup</button>
     <button class="row list-button f-ammo" type="button" data-href="#/more/ammo"><span class="grow"><span class="title">Ammo</span><span class="small muted">Inventory, low-stock alerts, range-day usage</span></span></button>
     <button class="row list-button" type="button" data-action="default-quick"><span class="grow"><span class="title">Range Mode quick buttons</span><span class="small muted">Default +1 / +5 / +10 / −1 buttons for every gun</span></span></button>
@@ -2157,6 +2185,14 @@ async function renderMore(alive) {
       <p>Home Assistant backups include everything under <span class="mono">/data</span>. The in-app zip is the copy you can keep somewhere else: the database plus every photo.</p>
     </section>
   `;
+  actions["set-theme"] = (button) => {
+    setTheme(button.dataset.value);
+    document.querySelectorAll('[data-action="set-theme"]').forEach((chip) => {
+      const on = chip === button;
+      chip.classList.toggle("active", on);
+      chip.setAttribute("aria-checked", String(on));
+    });
+  };
   actions["default-quick"] = async () => {
     const { buttons } = await api("api/settings/quick-buttons");
     quickButtonsSheet("api/settings/quick-buttons", buttons, true);

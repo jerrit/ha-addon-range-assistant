@@ -29,8 +29,9 @@
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
+/* Dark: follows the phone unless the app is set to Light; always on when set to Dark (1.12.0). */
 @media (prefers-color-scheme: dark) {
-  :root {
+html:not([data-theme="light"]) {
     color-scheme: dark;
     --bg: #0d1420;
     --card: #17202c;
@@ -51,11 +52,34 @@
     --warn: #ffd48a;
     --warn-bg: #3a2e12;
     --ok: #8ad7a8;
-    --shadow: none;
     --nav: rgba(22, 27, 33, 0.94);
     --photo: #070b12;
   }
 }
+html[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0d1420;
+    --card: #17202c;
+    --text: #e7edf3;
+    --muted: #a8b3bf;
+    --line: #2c353f;
+    --primary: #66b2ff;
+    --primary-ink: #04162e;
+    --brand-bright: #2a86ff;
+    --brand-mid: #0f63dc;
+    --brand-deep: #0642a3;
+    --accent-soft: #1b2c47;
+    --accent-ink: #cfe2ff;
+    --accent-line: #2c4770;
+    --tint: #141d2b;
+    --focus: #7cc0ff;
+    --danger: #ffb4ab;
+    --warn: #ffd48a;
+    --warn-bg: #3a2e12;
+    --ok: #8ad7a8;
+    --nav: rgba(22, 27, 33, 0.94);
+    --photo: #070b12;
+  }
 
 * { box-sizing: border-box; }
 html, body { height: 100%; }
@@ -556,9 +580,11 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
 .ph-acc { background: linear-gradient(135deg, #5b4bb7, #2f7ad8); color: #fff; font-size: 12px; }
 .accent-text { color: var(--accent-ink); }
 .status-chips { margin-top: 4px; }
+/* Dark: follows the phone unless the app is set to Light; always on when set to Dark (1.12.0). */
 @media (prefers-color-scheme: dark) {
-  .badge.status-stolen, .badge.status-lost { background: #3d1714; color: #ffb4ab; border-color: #6b2820; }
+html:not([data-theme="light"]) .badge.status-stolen, html:not([data-theme="light"]) .badge.status-lost { background: #3d1714; color: #ffb4ab; border-color: #6b2820; }
 }
+html[data-theme="dark"] .badge.status-stolen, html[data-theme="dark"] .badge.status-lost { background: #3d1714; color: #ffb4ab; border-color: #6b2820; }
 
 /* 1.3.0: Range Mode */
 .range-mode-btn {
@@ -663,10 +689,13 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
 .mag-chip .mag-svg { transform: scale(0.7); transform-origin: bottom center; }
 .mag-chip small { display: block; color: var(--muted); }
 
+/* Dark: follows the phone unless the app is set to Light; always on when set to Dark (1.12.0). */
 @media (prefers-color-scheme: dark) {
-  .quick-btn.neg { background: #3d1714; border-color: #6b2820; }
-  .malf-btn, .malf-type { border-color: #6b5520; }
+html:not([data-theme="light"]) .quick-btn.neg { background: #3d1714; border-color: #6b2820; }
+html:not([data-theme="light"]) .malf-btn, html:not([data-theme="light"]) .malf-type { border-color: #6b5520; }
 }
+html[data-theme="dark"] .quick-btn.neg { background: #3d1714; border-color: #6b2820; }
+html[data-theme="dark"] .malf-btn, html[data-theme="dark"] .malf-type { border-color: #6b5520; }
 @media (prefers-reduced-motion: reduce) {
   .odo, .fx-float, .fx-brass, .range-mode-btn .pulse { animation: none !important; }
   .mag-btn:active, .quick-btn:active, .malf-btn:active { transform: none; }
@@ -852,7 +881,11 @@ body.range-mode .ghost { background: transparent; border: 1px solid var(--line);
 body.range-mode .primary { background: var(--brand-mid); box-shadow: none; border-radius: var(--r); }
 
 /* 1.3.1: thumbnails stay visible on dark backgrounds */
-@media (prefers-color-scheme: dark) { :root { --photo: #1f2732; } }
+/* Dark: follows the phone unless the app is set to Light; always on when set to Dark (1.12.0). */
+@media (prefers-color-scheme: dark) {
+html:not([data-theme="light"]) { --photo: #1f2732; }
+}
+html[data-theme="dark"] { --photo: #1f2732; }
 body.range-mode { --photo: #1f2732; }
 img.thumb, .slide img, .photo-grid img, .serial-shot { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
 img.thumb { outline: 1px solid var(--line); outline-offset: -1px; color-scheme: light; }
@@ -1204,7 +1237,11 @@ body.off-loaners .f-loaners { display: none !important; }
 .stat.has-icon { padding-right: 52px; }
 .stat-icon { position: absolute; top: 12px; right: 12px; width: 30px; height: 30px; color: var(--brand-mid); opacity: 0.85; }
 .stat-icon[viewBox="0 0 40 24"] { width: 44px; height: 27px; right: 6px; }
-@media (prefers-color-scheme: dark) { .stat-icon { color: var(--accent-ink); opacity: 0.75; } }
+/* Dark: follows the phone unless the app is set to Light; always on when set to Dark (1.12.0). */
+@media (prefers-color-scheme: dark) {
+html:not([data-theme="light"]) .stat-icon { color: var(--accent-ink); opacity: 0.75; }
+}
+html[data-theme="dark"] .stat-icon { color: var(--accent-ink); opacity: 0.75; }
 /* Home tile icons sit centered top to bottom */
 .stat-icon { top: 50%; transform: translateY(-50%); }
 /* Range day rows: a photo from the day on the left */
@@ -1241,3 +1278,18 @@ body.off-loaners .f-loaners { display: none !important; }
 .attn-price { align-items: flex-start; border-left: 3px solid #2e9e57; }
 .attn-price.bad { border-left-color: var(--warn); }
 .attn-price.bad .ph-price { color: #e8b04a; }
+
+/* Range days as photo tiles, 3 to a row, stats on the photo */
+.day-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 12px; }
+.day-tile { position: relative; aspect-ratio: 1 / 1; padding: 0; border: 0; border-radius: var(--r, 12px); overflow: hidden; background: var(--brand-grad); color: #fff; text-align: left; display: block; }
+.day-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.day-tile::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0) 32%, rgba(0,0,0,0) 45%, rgba(0,0,0,0.78) 100%); pointer-events: none; }
+.day-tile-ph { position: absolute; inset: 0; display: grid; place-items: center; }
+.day-tile-icon { width: 46%; height: 46%; color: rgba(255,255,255,0.28); }
+.day-tile-date, .day-tile-stats { position: absolute; z-index: 1; left: 8px; right: 8px; text-shadow: 0 1px 2px rgba(0,0,0,0.5); }
+.day-tile-date { top: 7px; font-size: 12px; font-weight: 700; }
+.day-tile-stats { bottom: 7px; display: flex; flex-direction: column; line-height: 1.15; }
+.day-tile-stats b { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+.day-tile-stats small { font-size: 11px; font-weight: 600; opacity: 0.92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.day-tile-place { font-weight: 500 !important; opacity: 0.8 !important; }
+.appearance .chips { margin: 6px 0 4px; }

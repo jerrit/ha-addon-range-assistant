@@ -170,6 +170,10 @@ Turning **Watch price** off stops the checks and clears that link's open alerts;
 
 On each firearm page, **Cleaning guide** holds links you save (a manual PDF, a field-strip video). **Find a guide** opens a YouTube search ("field strip cleaning") or a web search for the owner's manual PDF in your browser. The guide is also linked from **Cleaning due** and from **Log cleaning**. For a few common models the app suggests links you can save with one tap.
 
+## Appearance
+
+**More → Appearance** sets the colors on this device: **System** follows your phone's light or dark setting (the default), **Light** and **Dark** always use that look.
+
 ## Privacy mode and PIN
 
 **More → Privacy & PIN.**

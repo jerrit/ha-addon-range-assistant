@@ -6,12 +6,14 @@
   <script>
     // Mark the page when it runs inside Home Assistant's panel iframe.
     try { if (window.self !== window.top) document.documentElement.classList.add("embedded"); } catch (e) { document.documentElement.classList.add("embedded"); }
+    // Light / Dark / System, saved on this device; set before the page draws so there is no flash.
+    try { var t = localStorage.getItem("ra_theme"); if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); } catch (e) {}
   </script>
   <meta name="color-scheme" content="light dark">
   <meta name="robots" content="noindex, nofollow">
   <meta name="ingress-base" content="__INGRESS_BASE__">
-  <meta name="theme-color" content="#0057c2" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0d1420" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#0057c2" media="(prefers-color-scheme: light)" data-theme-color="light">
+  <meta name="theme-color" content="#0d1420" media="(prefers-color-scheme: dark)" data-theme-color="dark">
   <title>Range Assistant</title>
   <base href="__BASE_HREF__">
   <link rel="icon" type="image/png" sizes="32x32" href="static/favicon-32.png">
