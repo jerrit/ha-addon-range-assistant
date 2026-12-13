@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Clear and Snooze with a mouse.** On a computer, Needs attention gun rows show **Snooze** and **Clear** buttons on the right instead of the "‹ Swipe" label. Phones and tablets keep the swipe and the label.
+
 ## 1.11.6
 
 - **MQTT sensors work.** With paho-mqtt 2.2 the first connection to Mosquitto crashed MQTT's background thread, so no sensors were published.

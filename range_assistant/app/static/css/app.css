@@ -1209,3 +1209,11 @@ body.off-loaners .f-loaners { display: none !important; }
 .range-row { align-items: center; }
 .ph-range { background: var(--accent-soft); color: var(--brand-mid); }
 .ph-range-icon { width: 60%; height: 60%; }
+/* Touch screens swipe a Needs attention gun row; with a mouse, Snooze and Clear sit on the row instead. */
+.swipe-desk { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .swipe-label { display: none; }
+  .swipe .row { padding-right: 168px; }
+  .swipe-desk { display: flex; gap: 6px; position: absolute; top: 50%; right: 12px; transform: translateY(-50%); }
+  .swipe-desk button { padding: 6px 10px; min-height: 0; font-size: 13px; }
+}

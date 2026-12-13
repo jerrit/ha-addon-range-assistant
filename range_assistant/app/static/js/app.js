@@ -1003,7 +1003,7 @@ function attentionRow(item) {
       <button type="button" class="swipe-snooze" data-action="attn-dismiss" data-kind="snooze" data-id="${item.id}">Snooze<small>30 days</small></button>
       <button type="button" class="swipe-clear" data-action="attn-dismiss" data-kind="clear" data-id="${item.id}">Clear</button>
     </div>
-    <div class="swipe-front">${labeled}</div>
+    <div class="swipe-front">${labeled}<span class="swipe-desk"><button type="button" class="ghost" data-action="attn-dismiss" data-kind="snooze" data-id="${item.id}" title="Hide for 30 days">Snooze</button><button type="button" class="ghost" data-action="attn-dismiss" data-kind="clear" data-id="${item.id}" title="Hide until something new comes up">Clear</button></span></div>
   </div>`;
 }
 const SWIPE_OPEN = 168;
@@ -1019,7 +1019,7 @@ function closeSwipes(except) {
 document.addEventListener("pointerdown", (event) => {
   const swipe = event.target.closest(".swipe");
   if (!swipe) { closeSwipes(); return; }
-  if (event.target.closest(".swipe-actions")) return;
+  if (event.target.closest(".swipe-actions, .swipe-desk")) return;
   closeSwipes(swipe);
   swipeDrag = { swipe, x: event.clientX, y: event.clientY, start: swipe.classList.contains("open") ? -SWIPE_OPEN : 0, dx: 0, moving: false };
 });
@@ -1056,7 +1056,7 @@ document.addEventListener("pointercancel", endSwipe);
 // A tap on an open row closes it instead of opening the gun.
 document.addEventListener("click", (event) => {
   const swipe = event.target.closest(".swipe");
-  if (!swipe || event.target.closest(".swipe-actions")) return;
+  if (!swipe || event.target.closest(".swipe-actions, .swipe-desk")) return;
   if (swipeSuppressClick || swipe.classList.contains("open")) {
     event.stopPropagation();
     event.preventDefault();
