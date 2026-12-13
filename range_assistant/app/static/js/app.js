@@ -1191,7 +1191,11 @@ async function renderFirearm(id, alive) {
     : `<button class="empty-photo gun-empty" type="button" data-action="add-kind" data-kind="gallery">${gunPlaceholder(gun, "gun-ph-hero")}<span>Add a photo</span></button>`;
   const due = gun.cleaning_due ? `<span class="badge">Cleaning due${gun.cleaning_due_reason ? ` · ${esc(gun.cleaning_due_reason)}` : ""}</span>` : "";
   const every = [gun.cleaning_interval ? `${num(gun.cleaning_interval)} rounds` : "", gun.cleaning_interval_days ? `${num(gun.cleaning_interval_days)} days` : ""].filter(Boolean).join(" or ");
-  const interval = (every ? `Clean every ${every}` : "No cleaning interval set") + (gun.days_since_cleaning != null ? ` · ${num(gun.days_since_cleaning)} day${gun.days_since_cleaning === 1 ? "" : "s"} since ${gun.last_cleaned ? "cleaning" : "first logged fire"}` : "");
+  const sinceDays = gun.days_since_cleaning != null ? `${num(gun.days_since_cleaning)} day${gun.days_since_cleaning === 1 ? "" : "s"} since ${gun.last_cleaned ? "cleaning" : "first logged fire"}` : "";
+  // The interval is always shown on the page, not only in Edit.
+  const interval = every
+    ? `<p class="cleaning-interval"><span class="eyebrow">Cleaning interval</span><b>Every ${esc(every)}</b>${sinceDays ? `<span class="small muted">${esc(sinceDays)}</span>` : ""}</p>`
+    : `<p class="cleaning-interval"><span class="eyebrow">Cleaning interval</span><span class="muted">Not set</span> <button class="linkish" type="button" data-href="#/firearms/${gun.id}/edit">Set one</button>${sinceDays ? `<span class="small muted">${esc(sinceDays)}</span>` : ""}</p>`;
   const serialPhoto = gun.photos.serial
     ? `<button class="slot" type="button" data-action="zoom" data-url="${esc(u(gun.photos.serial.url))}"><img class="serial-shot" alt="Serial photo" src="${esc(u(gun.photos.serial.thumb_url))}"></button>`
     : `<button class="slot" type="button" data-action="add-kind" data-kind="serial">Add a close-up of the stamped serial</button>`;
@@ -1219,14 +1223,14 @@ async function renderFirearm(id, alive) {
     ${slides}
     <section class="card">
       <p class="eyebrow">Rounds since cleaning</p>
-      <p class="rounds-value ${gun.cleaning_due ? "warn-text" : ""}">${num(gun.rounds_since_cleaning)}</p>
+      <p class="rounds-value ${gun.cleaning_due ? "warn-text" : ""}">${num(gun.rounds_since_cleaning)}${gun.cleaning_interval ? `<span class="rounds-of"> / ${num(gun.cleaning_interval)}</span>` : ""}</p>
       <div class="f-maintenance">${meter(gun.rounds_since_cleaning, gun.cleaning_interval)}</div>
       <p class="lifetime-line">${lifetimeLabel(gun)}</p>
       <div class="pair tight">
         <button type="button" class="ghost" data-action="adjust-count">Adjust count</button>
         <button type="button" class="ghost" data-action="edit-prior">Before tracking</button>
       </div>
-      <p class="muted f-maintenance">${esc(interval)}</p>
+      ${interval}
       ${due}
       ${gun.cleaning_due && gun.guides && gun.guides.length ? `<p class="small guide-nudge">Cleaning guide: ${extLink(gun.guides[0].url, esc(gun.guides[0].title || linkHost(gun.guides[0].url)), "")}</p>` : ""}
       <p class="small muted">Last cleaned ${esc(prettyDate(gun.last_cleaned))}${gun.last_cleaned_time ? " " + esc(gun.last_cleaned_time) : ""} · Last fired ${esc(prettyDate(gun.last_fired))}${gun.last_fired_time ? " " + esc(gun.last_fired_time) : ""}</p>
@@ -1586,7 +1590,7 @@ async function renderFirearmForm(id, alive) {
       <label>Purchase price <input name="purchase_price" inputmode="decimal" value="${source.purchase_price ?? ""}"></label>
       <label>Purchased from <input name="purchased_from" maxlength="160" value="${esc(source.purchased_from || "")}"></label>
       <label>Current value <input name="current_value" inputmode="decimal" value="${source.current_value ?? ""}"></label>
-      <div class="pair f-maintenance">
+      <div class="pair">
         <label>Clean every (rounds)
           <input name="cleaning_interval" inputmode="numeric" placeholder="500" value="${source.cleaning_interval ?? ""}">
         </label>

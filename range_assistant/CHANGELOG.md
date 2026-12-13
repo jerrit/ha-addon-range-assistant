@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Cleaning interval shown on the gun page.** Under Rounds since cleaning the page shows the count against the interval ("120 / 500") and a **Cleaning interval** line ("Every 500 rounds or 90 days", with days since cleaning). With none set it says **Not set** with a **Set one** link. It stays visible, and editable, even when Maintenance and wear parts is turned off; that switch now hides only the progress bar, due reminders and wear parts.
 - **Tapping a blurred serial photo opens it unblurred again.** In privacy mode the serial close-up stays blurred on the page, and tapping it shows the full photo, as before 1.11.4.
 
 ## 1.11.4

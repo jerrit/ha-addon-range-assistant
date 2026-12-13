@@ -1189,3 +1189,9 @@ body.off-loaners .f-loaners { display: none !important; }
 #toast .toast-undo { background: none; border: 0; color: inherit; font-weight: 800; text-decoration: underline; padding: 0 0 0 6px; }
 .swipe-front { user-select: none; -webkit-user-select: none; }
 .swipe-front img { -webkit-user-drag: none; pointer-events: none; }
+
+/* Cleaning interval on the gun page: always shown, not only in Edit */
+.rounds-of { font-size: 20px; font-weight: 600; color: var(--muted); letter-spacing: 0; }
+.cleaning-interval { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 10px 0 6px; }
+.cleaning-interval .eyebrow { flex-basis: 100%; margin: 0; }
+.cleaning-interval b { font-size: 17px; }

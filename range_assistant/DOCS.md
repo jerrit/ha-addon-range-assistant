@@ -108,7 +108,7 @@ Turning a feature **off** hides it everywhere (menus, Home and Needs attention, 
 
 - **Recall watch** off: no pages are fetched, the daily check stays quiet, **Check now** is refused and recall items leave Needs attention. The `recall_watch` add-on option still controls whether the daily check runs at all; the switch is the one you change day to day.
 - **Weather** off: no Home Assistant weather lookup, and range days are not auto-filled.
-- **Maintenance and wear parts** off hides wear parts and the cleaning interval with its reminders. The cleaning log and the rounds-since-cleaning count stay.
+- **Maintenance and wear parts** off hides wear parts, the cleaning progress bar, and the cleaning-due reminders. The cleaning interval, the cleaning log, and the rounds-since-cleaning count stay visible.
 - **Privacy mode controls** off hides the switch and stops masking (the saved choice is remembered for when you turn it back on). The PIN is not affected.
 - **MQTT:** a sensor belonging to a feature that is off is removed from Home Assistant and comes back when you turn the feature on (Batteries due, Possible recalls, Ammo on hand and the ammo devices, Range nudge, and each gun's Cleaning due and Malfunctions).
 
@@ -139,7 +139,7 @@ On an accessory, set a **battery type** (CR2032, CR123A, 18650, AA, AAA, other),
 
 On the firearm page:
 
-- **Cleaning interval** by rounds, days, or both ("clean every 500 rounds or 90 days"). Cleaning is due when either is reached. With no cleaning logged yet, days count from the first logged range day.
+- **Cleaning interval** by rounds, days, or both ("clean every 500 rounds or 90 days"). Cleaning is due when either is reached. The interval is shown on the firearm page under **Rounds since cleaning** (for example "120 / 500" and "Every 500 rounds or 90 days"); set or change it with **Edit**. With no cleaning logged yet, days count from the first logged range day.
 - **Cleanings** are listed newest first. Tap one to change its date, time, or notes, or delete it; rounds since cleaning are recounted.
 - **Parts**: recoil springs, extractors, and other wear parts, each with an optional "replace every N rounds". Counts use **lifetime rounds**, including rounds before tracking and adjustments. Adding a part that's already in the gun? Enter the rounds already on it. **Replaced it today** starts the count over and keeps the old part in the history, with how many rounds it lasted. A part past its interval shows **Replace** and appears in Needs attention.
 
