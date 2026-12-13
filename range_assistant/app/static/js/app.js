@@ -840,10 +840,10 @@ async function renderHome(alive) {
   main.innerHTML = `
     ${rangeModeButton(live.session)}
     <section class="stats">
-      <article class="stat"><b>${num(data.firearm_count)}</b><span>Firearms</span></article>
-      <article class="stat"><b>${num(data.rounds_this_year)}</b><span>Rounds in ${new Date().getFullYear()}</span></article>
-      <article class="stat"><b>${num(data.total_rounds)}</b><span>Lifetime rounds</span></article>
-      <article class="stat"><b>${esc(since)}</b><span>Since the range</span></article>
+      <article class="stat has-icon">${HOME_TILE_ICONS.gun}<b>${num(data.firearm_count)}</b><span>Firearms</span></article>
+      <article class="stat has-icon">${HOME_TILE_ICONS.bullets}<b>${num(data.rounds_this_year)}</b><span>Rounds in ${new Date().getFullYear()}</span></article>
+      <article class="stat has-icon">${HOME_TILE_ICONS.ammoBox}<b>${num(data.total_rounds)}</b><span>Lifetime rounds</span></article>
+      <article class="stat has-icon">${HOME_TILE_ICONS.target}<b>${esc(since)}</b><span>Since the range</span></article>
     </section>
     <p class="muted small">${data.inactive_count ? `<button class="linkish" type="button" data-action="show-inactive">${num(data.inactive_count)} sold/lost/stolen</button> · ` : ""}${num(data.range_days_this_year)} range days this year${data.ammo_lot_count ? ` · <button class="linkish" type="button" data-href="#/more/ammo">${num(data.ammo_on_hand)} rounds of ammo on hand</button>` : ""}</p>
     <h2 class="section-title">Needs attention${data.needs_attention.length ? ` <span class="count-pill">${data.needs_attention.length}</span>` : ""}</h2>
@@ -904,6 +904,13 @@ function gunShapeKind(gun) {
   if (/rifle|carbine|\bar\b|ar-?15|lever|bolt/.test(t)) return "rifle";
   return "pistol";
 }
+// Home tiles: a pistol, a row of cartridges, an ammo box, a target.
+const HOME_TILE_ICONS = {
+  gun: `<svg class="stat-icon" viewBox="0 0 40 24" fill="currentColor" aria-hidden="true">${GUN_SHAPES.pistol}</svg>`,
+  bullets: `<svg class="stat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">${[2, 9.5, 17].map((x) => `<path d="M${x} 10.5C${x} 6.5 ${x + 1.4} 3.8 ${x + 2.5} 2.6 ${x + 3.6} 3.8 ${x + 5} 6.5 ${x + 5} 10.5z"/><rect x="${x}" y="10.5" width="5" height="10.5" rx=".7"/>`).join("")}</svg>`,
+  ammoBox: `<svg class="stat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 9V6.6a1.5 1.5 0 0 1 3 0V9M10.5 9V5.4a1.5 1.5 0 0 1 3 0V9M15.5 9V6.6a1.5 1.5 0 0 1 3 0V9"/><rect x="2.5" y="9" width="19" height="12" rx="1.8"/><path d="M2.5 12.6h19M9 16.8h6"/></svg>`,
+  target: `<svg class="stat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><circle cx="12" cy="12" r="5.6"/><circle cx="12" cy="12" r="2.1" fill="currentColor" stroke="none"/></svg>`,
+};
 function gunPlaceholder(gun, extra = "") {
   const kind = gunShapeKind(gun || {});
   return `<div class="ph gun-ph ${extra}" aria-hidden="true"><svg viewBox="0 0 40 24" fill="currentColor">${GUN_SHAPES[kind]}</svg></div>`;

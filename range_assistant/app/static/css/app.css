@@ -1197,3 +1197,9 @@ body.off-loaners .f-loaners { display: none !important; }
 .cleaning-interval b { font-size: 17px; }
 .swipe-label { flex: 0 0 auto; align-self: center; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
 .swipe.open .swipe-label { visibility: hidden; }
+
+/* Home tiles carry an icon in the top-right corner */
+.stat.has-icon { padding-right: 52px; }
+.stat-icon { position: absolute; top: 12px; right: 12px; width: 30px; height: 30px; color: var(--brand-mid); opacity: 0.85; }
+.stat-icon[viewBox="0 0 40 24"] { width: 44px; height: 27px; right: 6px; }
+@media (prefers-color-scheme: dark) { .stat-icon { color: var(--accent-ink); opacity: 0.75; } }

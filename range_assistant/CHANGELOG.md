@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Icons on the Home tiles.** Firearms shows a pistol, Rounds this year a row of cartridges, Lifetime rounds an ammo box, and Since the range a target.
 - **Gun rows in Needs attention are labeled "‹ Swipe"** on the right, so it's clear they can be swiped for Clear and Snooze. The swipe itself is unchanged.
 - **Cleaning interval shown on the gun page.** Under Rounds since cleaning the page shows the count against the interval ("120 / 500") and a **Cleaning interval** line ("Every 500 rounds or 90 days", with days since cleaning). With none set it says **Not set** with a **Set one** link. It stays visible, and editable, even when Maintenance and wear parts is turned off; that switch now hides only the progress bar, due reminders and wear parts.
 - **Tapping a blurred serial photo opens it unblurred again.** In privacy mode the serial close-up stays blurred on the page, and tapping it shows the full photo, as before 1.11.4.
