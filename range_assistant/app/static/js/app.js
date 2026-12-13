@@ -1586,11 +1586,40 @@ async function renderFirearmForm(id, alive) {
   };
 }
 
+/* Range page: two mirrored tiles. Left starts (or resumes) Range Mode behind a bullseye, right plans a range day. */
+const BULLSEYE_SVG = `<svg class="bullseye" viewBox="0 0 100 100" aria-hidden="true">
+  <circle cx="50" cy="50" r="47" class="be-outer"/><circle cx="50" cy="50" r="36" class="be-ring"/>
+  <circle cx="50" cy="50" r="25" class="be-mid"/><circle cx="50" cy="50" r="14" class="be-core"/>
+  <path class="be-cross" d="M50 0v14M50 86v14M0 50h14M86 50h14"/>
+</svg>`;
+const PLAN_ICON_SVG = `<svg class="plan-icon" viewBox="0 0 100 100" aria-hidden="true">
+  <rect x="20" y="12" width="60" height="80" rx="8" class="pi-board"/>
+  <rect x="38" y="6" width="24" height="12" rx="4" class="pi-clip"/>
+  <circle cx="50" cy="54" r="20" class="pi-ring"/><circle cx="50" cy="54" r="8" class="pi-core"/>
+  <path class="pi-cross" d="M50 26v10M50 72v10M22 54h10M68 54h10"/>
+  <path class="pi-lines" d="M32 84h36"/>
+</svg>`;
+function rangeLaunchTiles(session, plans) {
+  const start = session
+    ? `<button class="range-tile start live" type="button" data-href="#/session" aria-label="Back to the line">
+        <span class="tile-art">${BULLSEYE_SVG}<span class="tile-word">LIVE</span></span>
+        <b>Back to the line</b><span class="tile-sub">${num(session.total_rounds)} rounds · session running</span></button>`
+    : `<button class="range-tile start" type="button" data-href="#/session/start" aria-label="Start a range day">
+        <span class="tile-art">${BULLSEYE_SVG}<span class="tile-word">START</span></span>
+        <b>Start a range day</b><span class="tile-sub">Count every mag live</span></button>`;
+  if (!feat("range_guide")) return `<div class="range-tiles single">${start}</div>`;
+  const next = plans && plans[0];
+  const plan = `<button class="range-tile plan" type="button" data-href="${next ? "#/more/guide/plans" : "#/more/guide/plans/new"}" aria-label="Plan your range day">
+      <span class="tile-art">${PLAN_ICON_SVG}</span>
+      <b>Plan your range day</b><span class="tile-sub">${next ? "Next: " + esc(planDateLabel(next.plan_date)) : "Goals, drills, checklist"}</span></button>`;
+  return `<div class="range-tiles">${start}${plan}</div>`;
+}
+
 async function renderRange(alive) {
   bar({ title: "Range days", tab: "range", action: `<button class="text-btn" type="button" data-href="#/range/new">Log</button>` });
   const [days, live, ammo, plans] = await Promise.all([api("api/range-days"), api("api/sessions/active"), api("api/ammo"), feat("range_guide") ? api("api/range-plans?when=upcoming").catch(() => []) : Promise.resolve([])]);
   if (!alive()) return;
-  main.innerHTML = rangeModeButton(live.session) + (feat("range_guide") ? guideShortcut(plans) : "") + (ammo.length ? `<button class="row list-button shortcut" type="button" data-href="#/more/ammo"><span class="grow"><span class="title">Ammo inventory</span><span class="small muted">Rounds on hand, low stock, what each range day used</span></span><span class="chev">›</span></button>` : "")
+  main.innerHTML = rangeLaunchTiles(live.session, plans) + (ammo.length ? `<button class="row list-button shortcut" type="button" data-href="#/more/ammo"><span class="grow"><span class="title">Ammo inventory</span><span class="small muted">Rounds on hand, low stock, what each range day used</span></span><span class="chev">›</span></button>` : "")
     + (days.length ? days.map(rangeRow).join("") : `<p class="empty">No range days yet. Use the + button to log one.</p>`);
 }
 

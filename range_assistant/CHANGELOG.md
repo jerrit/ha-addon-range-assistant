@@ -8,6 +8,7 @@
 - **Range Mode.** If a plan exists for today (or tomorrow), the start screen shows its goals and to-dos, links to the checklist, and preselects its guns. The session is linked to the plan, and the plan is marked shot when the session ends.
 - New tables for plans, guns, to-dos and checklist items (migration 12, with a backup first). They are part of export and restore; older backups still restore. New feature switch "Range Guide & planning" (on by default). Nothing is sent to MQTT.
 - **Plan in live Range Mode.** While a session is running, the linked plan's goals, to-dos and packing checklist sit below the gun tiles, so you scroll down to them. Items can be ticked there and stay in sync with the plan. Ticks are saved on the device first and sent later if there is no signal, the same way taps are. Hidden when the session has no plan or Range Guide is off.
+- **Range page.** Two equal tiles side by side replace the old start button: the left tile starts a range day (or goes back to a running session) behind a bullseye with START on it, and the right tile, "Plan your range day", opens the plans. With Range Guide off, the plan tile is hidden and the start tile fills the width.
 
 ## 1.11.3
 
