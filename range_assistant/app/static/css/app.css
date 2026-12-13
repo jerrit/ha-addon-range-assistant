@@ -1218,3 +1218,27 @@ body.off-range_guide .f-range_guide { display: none !important; }
 .plan-card .plan-goals { margin: 2px 0 8px; line-height: 1.4; }
 .plan-card-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 6px; }
 .plan-card-foot .linkish { min-height: 40px; }
+
+/* Linked plan under the gun tiles in live Range Mode: compact and out of the way of tapping. */
+#session-plan:empty { display: none; }
+.live-plan { margin: 18px 0 6px; border: 1px solid #333b45; border-radius: 12px; background: #1b2026; padding: 0 12px 8px; }
+.live-plan > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; font-weight: 700; font-size: 14px; }
+.live-plan > summary::-webkit-details-marker { display: none; }
+.live-plan > summary::after { content: "▾"; color: var(--muted); }
+.live-plan:not([open]) > summary::after { transform: rotate(-90deg); }
+.live-plan .eyebrow { margin: 8px 0 2px; }
+.live-plan-goals { margin: 4px 0 6px; font-size: 14px; line-height: 1.4; }
+.live-plan-row { width: 100%; background: none; border-width: 0 0 1px; border-color: #2a313a; color: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
+.live-plan-row .plan-box { width: 32px; height: 32px; font-size: 18px; }
+
+/* Linked plan under the gun tiles in live Range Mode: compact and out of the way of tapping. */
+#session-plan:empty { display: none; }
+.live-plan { margin: 18px 0 6px; border: 1px solid #333b45; border-radius: 12px; background: #1b2026; padding: 0 12px 8px; }
+.live-plan > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; font-weight: 700; font-size: 14px; }
+.live-plan > summary::-webkit-details-marker { display: none; }
+.live-plan > summary::after { content: "▾"; color: var(--muted); }
+.live-plan:not([open]) > summary::after { transform: rotate(-90deg); }
+.live-plan .eyebrow { margin: 8px 0 2px; }
+.live-plan-goals { margin: 4px 0 6px; font-size: 14px; line-height: 1.4; }
+.live-plan-row { width: 100%; background: none; border-width: 0 0 1px; border-color: #2a313a; color: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
+.live-plan-row .plan-box { width: 32px; height: 32px; font-size: 18px; }

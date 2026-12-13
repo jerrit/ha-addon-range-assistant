@@ -123,7 +123,7 @@ def _asset_version(version: str) -> str:
     """Version plus a short fingerprint of the CSS and JS, so a webview never keeps stale files."""
     static = Path(__file__).parent / "static"
     stamp = 0
-    for name in ("css/app.css", "js/app.js", "js/offline.js"):
+    for name in ("css/app.css", "js/app.js", "js/offline.js", "js/planqueue.js"):
         try:
             stamp ^= int((static / name).stat().st_mtime)
         except OSError:
@@ -896,6 +896,14 @@ def create_app() -> FastAPI:
     @app.delete("/api/sessions/{session_id}/guns/{firearm_id}")
     def session_remove_gun(request: Request, session_id: int, firearm_id: int):
         return _db_touch(request, lambda conn: sessions.remove_session_gun(conn, session_id, firearm_id))
+
+    @app.patch("/api/sessions/{session_id}/plan/checks/{check_id}")
+    def session_plan_check(request: Request, session_id: int, check_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: sessions.set_session_plan_item(conn, session_id, "check", check_id, payload))
+
+    @app.patch("/api/sessions/{session_id}/plan/todos/{todo_id}")
+    def session_plan_todo(request: Request, session_id: int, todo_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: sessions.set_session_plan_item(conn, session_id, "todo", todo_id, payload))
 
     @app.post("/api/sessions/{session_id}/end")
     def session_end(request: Request, session_id: int, payload: dict = Body(default={})):

@@ -364,6 +364,7 @@ def get_session(conn: sqlite3.Connection, session_id: int) -> dict:
         "location": row["location"],
         "range_day_id": row["range_day_id"],
         "plan_id": row["plan_id"],
+        "plan": _session_plan(conn, row["plan_id"]),
         "guns": guns,
         "total_rounds": sum(gun["rounds"] for gun in guns),
         "total_malfunctions": sum(gun["malfunction_count"] for gun in guns),
@@ -626,3 +627,41 @@ def malfunction_totals(conn: sqlite3.Connection) -> dict[int, int]:
     ):
         totals[row[0]] = totals.get(row[0], 0) + int(row[1])
     return totals
+
+
+def _session_plan(conn: sqlite3.Connection, plan_id: int | None) -> dict | None:
+    """The plan a live session started from (goals, to-dos, checklist), for the panel under the gun tiles.
+    Left out when there is no plan, the plan is gone, or the Range Guide feature is switched off."""
+    if plan_id is None:
+        return None
+    from app import features, range_plans
+
+    if not features.is_on(conn, "range_guide"):
+        return None
+    if conn.execute("SELECT 1 FROM range_plans WHERE id = ?", (plan_id,)).fetchone() is None:
+        return None
+    return range_plans.get_plan(conn, plan_id)
+
+
+def set_session_plan_item(conn: sqlite3.Connection, session_id: int, kind: str, item_id: int, data: dict) -> dict:
+    """Tick or untick one checklist item ("check") or to-do ("todo") on the session's plan.
+
+    The value is absolute, so sending the same tick again (a retry after a lost reply) changes nothing.
+    Returns the session, with the plan as it now stands.
+    """
+    from app import features, range_plans
+
+    row = _require_session(conn, session_id, active=False)
+    features.require(conn, "range_guide")
+    plan_id = row["plan_id"]
+    if plan_id is None:
+        raise BadInput("This session has no plan")
+    field = "checked" if kind == "check" else "done"
+    value = data.get(field)
+    if not isinstance(value, bool):
+        raise BadInput(f"{field} must be true or false")
+    if kind == "check":
+        range_plans.update_check(conn, plan_id, item_id, {"checked": value})
+    else:
+        range_plans.update_todo(conn, plan_id, item_id, {"done": value})
+    return get_session(conn, session_id)

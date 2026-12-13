@@ -7,6 +7,7 @@
 - **Packing checklist.** Every plan starts with the guide's packing list plus a "Pack" and a "Load mags" item for each planned gun. Check, add and remove items; it stays saved.
 - **Range Mode.** If a plan exists for today (or tomorrow), the start screen shows its goals and to-dos, links to the checklist, and preselects its guns. The session is linked to the plan, and the plan is marked shot when the session ends.
 - New tables for plans, guns, to-dos and checklist items (migration 12, with a backup first). They are part of export and restore; older backups still restore. New feature switch "Range Guide & planning" (on by default). Nothing is sent to MQTT.
+- **Plan in live Range Mode.** While a session is running, the linked plan's goals, to-dos and packing checklist sit below the gun tiles, so you scroll down to them. Items can be ticked there and stay in sync with the plan. Ticks are saved on the device first and sent later if there is no signal, the same way taps are. Hidden when the session has no plan or Range Guide is off.
 
 ## 1.11.3
 

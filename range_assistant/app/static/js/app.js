@@ -3558,6 +3558,7 @@ async function liveRequest(method, path, body) {
   }
 }
 const Live = RangeLive.create({ storage: liveStorage(), request: liveRequest, isOnline: () => navigator.onLine !== false });
+const PlanQ = PlanTicks.create({ storage: liveStorage(), request: liveRequest, isOnline: () => navigator.onLine !== false });
 const onSessionPage = () => /^#\/session\/?$/.test(location.hash);
 Live.hooks.onEnded = (day) => {
   buzz(40);
@@ -3569,10 +3570,10 @@ Live.hooks.onGone = () => {
   toast("That session was already ended elsewhere");
   if (onSessionPage()) location.hash = "#/range";
 };
-window.addEventListener("online", () => Live.onlineAgain());
+window.addEventListener("online", () => { Live.onlineAgain(); PlanQ.onlineAgain(); });
 window.addEventListener("offline", () => Live.reload());
 window.addEventListener("storage", (event) => { if (event.key === Live.key) Live.reload(); });
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Live.hasPending()) Live.onlineAgain(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { if (Live.hasPending()) Live.onlineAgain(); if (PlanQ.pending()) PlanQ.onlineAgain(); } });
 window.addEventListener("pageshow", () => { if (Live.hasPending()) Live.onlineAgain(); });
 
 function syncLabel(st) {
@@ -3581,10 +3582,17 @@ function syncLabel(st) {
   if (!st.waiting) return "Offline: changes waiting";
   return `Offline: ${num(st.waiting)} tap${st.waiting === 1 ? "" : "s"} waiting`;
 }
+function combinedStatus() {
+  // Ticks on the plan checklist count too: the pill says Offline while any of them waits for signal.
+  const st = Live.status();
+  const ticks = PlanQ.status();
+  if (st.state === "saved" && ticks !== "saved") return { ...st, state: ticks, waiting: PlanQ.pending() };
+  return st;
+}
 function paintSync() {
   const el = document.getElementById("sync-status");
   if (!el) return;
-  const st = Live.status();
+  const st = combinedStatus();
   let shown = st.state;
   // "Saving…" only shows if it lasts; a normal tap round-trips in a blink.
   if (st.state === "saving") {
@@ -3611,6 +3619,30 @@ function paintSync() {
     if (undo) undo.disabled = true;
     if (end) { end.disabled = true; end.textContent = st.state === "offline" ? "Waiting for signal…" : "Saving…"; }
   }
+}
+
+/* The linked plan in live Range Mode: below the gun tiles, compact, so it is reached by scrolling. */
+function paintSessionPlan() {
+  const host = document.getElementById("session-plan");
+  if (!host) return;
+  const session = pageData.session;
+  const plan = session && feat("range_guide") && session.plan ? PlanQ.apply(session.plan) : null;
+  if (!plan) { host.innerHTML = ""; return; }
+  const packed = plan.checks.filter((item) => item.checked).length;
+  const done = plan.todos.filter((item) => item.done).length;
+  const row = (kind, item, on) => `<button class="plan-row compact live-plan-row${on ? " done" : ""}" type="button" data-action="live-plan-tick" data-kind="${kind}" data-id="${item.id}" data-on="${on ? 1 : 0}" aria-pressed="${on}">
+      <span class="plan-box">${on ? "✓" : ""}</span><span class="plan-text static">${esc(kind === "check" ? item.label : item.title)}</span></button>`;
+  const signature = JSON.stringify([plan.id, plan.goals, plan.todos.map((t) => [t.id, t.done, t.title]), plan.checks.map((c) => [c.id, c.checked, c.label])]);
+  if (host.dataset.sig === signature) return;
+  const wasOpen = host.querySelector("details") ? host.querySelector("details").open : true;
+  host.dataset.sig = signature;
+  host.innerHTML = `<details class="live-plan"${wasOpen ? " open" : ""}>
+    <summary><span class="gs-title">Plan${plan.location ? " · " + esc(plan.location) : ""}</span><span class="gs-count">${packed}/${plan.checks.length} packed${plan.todos.length ? ` · ${done}/${plan.todos.length} to-dos` : ""}</span></summary>
+    ${plan.goals ? `<p class="live-plan-goals"><b>Goals:</b> ${esc(plan.goals)}</p>` : ""}
+    ${plan.todos.length ? `<p class="eyebrow">Drills and to-dos</p>${plan.todos.map((todo) => row("todo", todo, todo.done)).join("")}` : ""}
+    <p class="eyebrow">Packing checklist</p>
+    ${plan.checks.length ? plan.checks.map((item) => row("check", item, item.checked)).join("") : `<p class="small muted">Nothing on the checklist.</p>`}
+  </details>`;
 }
 
 async function renderSession(alive) {
@@ -3646,20 +3678,26 @@ async function renderSession(alive) {
     <p class="small muted sync-hint" id="sync-hint" hidden></p>
     <div id="session-guns"></div>
     <button class="ghost" type="button" data-action="session-add-gun">Add a gun</button>
+    <div id="session-plan"></div>
     <div class="savebar session-bar">
       <button class="undo-btn" type="button" data-action="session-undo" id="undo-btn">↶ Undo</button>
       <button class="cease-btn" type="button" data-action="session-end">Cease fire</button>
     </div>
   `;
   markSave();
+  PlanQ.use(sid);
+  if (PlanQ.pending()) PlanQ.flush();
   paintSession(session, null);
+  paintSessionPlan();
   paintSync();
+  PlanQ.subscribe(() => { if (alive()) { paintSessionPlan(); paintSync(); } });
   const repaint = () => {
     const next = Live.view();
     if (!next) return;
     const prev = pageData.session;
     pageData.session = next;
     paintSession(next, prev);
+    paintSessionPlan();
     paintSync();
   };
   const unsubscribe = Live.subscribe(() => {
@@ -3683,6 +3721,12 @@ async function renderSession(alive) {
     // Saved on this device first; the screen updates from that copy, then the queue syncs it.
     Live.tap(pageData.session, { firearm_id: gunId, ...payload });
     celebrate(before, pageData.session);
+  };
+  actions["live-plan-tick"] = (button) => {
+    const plan = pageData.session && pageData.session.plan;
+    if (!plan) return;
+    buzz(8);
+    PlanQ.tick(plan.id, button.dataset.kind, Number(button.dataset.id), button.dataset.on !== "1");
   };
   actions["mag"] = (button) => tap(button, { delta: Number(button.dataset.n), source: "mag" }, `+${button.dataset.n}`);
   actions["quick"] = (button) => {
