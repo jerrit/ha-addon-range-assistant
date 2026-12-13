@@ -106,3 +106,27 @@ def test_config_asks_supervisor_for_mqtt():
 
     config = (Path(__file__).resolve().parents[1] / "config.yaml").read_text()
     assert "mqtt:want" in config
+
+
+def test_on_connect_accepts_paho_reason_codes(tmp_path, monkeypatch):
+    from paho.mqtt.packettypes import PacketTypes
+    from paho.mqtt.reasoncodes import ReasonCode
+
+    from app import mqtt_pub
+    from app.settings import load_settings
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    publisher = mqtt_pub.MqttPublisher(load_settings())
+    published = []
+    monkeypatch.setattr(publisher, "publish_all", lambda: published.append("all"))
+
+    class Client:
+        def publish(self, *args, **kwargs):
+            published.append(args[0])
+
+    publisher._on_connect(Client(), None, None, ReasonCode(PacketTypes.CONNACK, identifier=0), None)
+    assert publisher.connected and "all" in published
+    publisher._on_connect(Client(), None, None, ReasonCode(PacketTypes.CONNACK, "Not authorized"), None)
+    assert not publisher.connected
+    publisher._on_connect(Client(), None, None, 0, None)
+    assert publisher.connected

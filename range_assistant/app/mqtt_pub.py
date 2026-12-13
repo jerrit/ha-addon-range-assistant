@@ -602,7 +602,11 @@ class MqttPublisher:
             log.warning("Could not record MQTT topics")
 
     def _on_connect(self, client, userdata, flags, reason_code, properties):
-        if int(reason_code) != 0:
+        # paho 2.x passes a ReasonCode (2.2 dropped int() on it); older code paths pass an int.
+        failed = getattr(reason_code, "is_failure", None)
+        if failed is None:
+            failed = int(reason_code) != 0
+        if failed:
             log.warning("MQTT connection refused (%s)", reason_code)
             self.connected = False
             return
