@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.12.0
 
 - **Price alerts swipe like the gun alerts:** Open, Store and Dismiss.
 - **Range days as photo tiles.** On the Range tab and under Recent range days on Home, each range day is a square tile, three to a row, showing a photo from the day with the date, rounds, guns and place on it. Days without a photo get a target on the app's blue.
