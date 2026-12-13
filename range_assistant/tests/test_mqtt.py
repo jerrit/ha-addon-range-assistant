@@ -80,3 +80,53 @@ def test_mqtt_payloads_omit_secrets(tmp_path):
     assert "ra_license_1_days_until_expiration" in blob
     assert "CCW TX" in blob
     connection.close()
+
+
+def test_broker_lookup_retries_until_mosquitto_appears(tmp_path, monkeypatch):
+    import threading
+
+    from app import mqtt_pub
+    from app.settings import load_settings
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("MQTT_HOST", raising=False)
+    monkeypatch.setattr(mqtt_pub, "RETRY_SECONDS", 0.01)
+    answers = [None, None, {"host": "core-mosquitto", "port": 1883}]
+    monkeypatch.setattr(mqtt_pub, "supervisor_mqtt", lambda: answers.pop(0) if answers else None)
+    started = threading.Event()
+    publisher = mqtt_pub.MqttPublisher(load_settings())
+    monkeypatch.setattr(publisher, "_try_start", lambda: (publisher._resolve() is not None) and (started.set() or True))
+    publisher.start()
+    assert started.wait(2)
+    publisher.stop()
+
+
+def test_config_asks_supervisor_for_mqtt():
+    from pathlib import Path
+
+    config = (Path(__file__).resolve().parents[1] / "config.yaml").read_text()
+    assert "mqtt:want" in config
+
+
+def test_on_connect_accepts_paho_reason_codes(tmp_path, monkeypatch):
+    from paho.mqtt.packettypes import PacketTypes
+    from paho.mqtt.reasoncodes import ReasonCode
+
+    from app import mqtt_pub
+    from app.settings import load_settings
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    publisher = mqtt_pub.MqttPublisher(load_settings())
+    published = []
+    monkeypatch.setattr(publisher, "publish_all", lambda: published.append("all"))
+
+    class Client:
+        def publish(self, *args, **kwargs):
+            published.append(args[0])
+
+    publisher._on_connect(Client(), None, None, ReasonCode(PacketTypes.CONNACK, identifier=0), None)
+    assert publisher.connected and "all" in published
+    publisher._on_connect(Client(), None, None, ReasonCode(PacketTypes.CONNACK, "Not authorized"), None)
+    assert not publisher.connected
+    publisher._on_connect(Client(), None, None, 0, None)
+    assert publisher.connected

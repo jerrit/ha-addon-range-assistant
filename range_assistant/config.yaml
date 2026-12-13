@@ -1,8 +1,10 @@
 name: Range Assistant
-version: "1.11.3"
+version: "1.13.0"
 slug: range_assistant
 description: Document firearms and log range days, with photos, on this Home Assistant system.
 url: https://github.com/jerrit/ha-addon-range-assistant
+# Ready-made images, built by .github/workflows/publish.yml for each version.
+image: "ghcr.io/jerrit/{arch}-addon-range_assistant"
 arch:
   - amd64
   - aarch64
@@ -12,6 +14,9 @@ panel_icon: mdi:target
 panel_title: Range Assistant
 hassio_api: true
 homeassistant_api: true
+# Lets the app read the Mosquitto login from Supervisor when mqtt_host is left empty.
+services:
+  - mqtt:want
 options:
   mqtt_enabled: true
   mqtt_host: ""
@@ -24,6 +29,7 @@ options:
   reset_pin: false
   recall_watch: true
   recall_notify: ""
+  price_notify: ""
 schema:
   mqtt_enabled: bool
   mqtt_host: str?
@@ -36,6 +42,7 @@ schema:
   reset_pin: bool?
   recall_watch: bool?
   recall_notify: str?
+  price_notify: str?
 # The database, photos, and serials live in /data and are part of Home Assistant backups.
 # backup: hot is the Supervisor default, so it is not written here.
 backup_pre: python -m app.ha_backup pre

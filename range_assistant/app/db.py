@@ -595,6 +595,65 @@ def _apply_v9(conn: sqlite3.Connection) -> None:
 
 
 def _apply_v12(conn: sqlite3.Connection) -> None:
+    """Needs attention: a gun row can be cleared (until something new comes up) or snoozed. Additive only."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS attention_dismissals (
+          id INTEGER PRIMARY KEY,
+          firearm_id INTEGER NOT NULL UNIQUE REFERENCES firearms(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL CHECK (kind IN ('clear','snooze')),
+          reasons TEXT NOT NULL DEFAULT '[]',
+          until TEXT,
+          created_at TEXT NOT NULL
+        )
+        """
+    )
+
+
+def _apply_v13(conn: sqlite3.Connection) -> None:
+    """Price watch on wish-list links: the last check, a price history and alerts. Additive only."""
+    for column, ddl in (
+        ("watch", "INTEGER NOT NULL DEFAULT 0"),
+        ("price_status", "TEXT NOT NULL DEFAULT ''"),
+        ("price_cents", "INTEGER"),
+        ("price_currency", "TEXT NOT NULL DEFAULT ''"),
+        ("in_stock", "INTEGER"),
+        ("low_cents", "INTEGER"),
+        ("checked_at", "TEXT"),
+        ("fail_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("problem_alerted", "TEXT NOT NULL DEFAULT ''"),
+        ("price_note", "TEXT NOT NULL DEFAULT ''"),
+    ):
+        _add_column(conn, "wishlist_links", column, ddl)
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS price_history (
+          id INTEGER PRIMARY KEY,
+          link_id INTEGER NOT NULL REFERENCES wishlist_links(id) ON DELETE CASCADE,
+          checked_at TEXT NOT NULL,
+          price_cents INTEGER NOT NULL,
+          in_stock INTEGER
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS price_alerts (
+          id INTEGER PRIMARY KEY,
+          link_id INTEGER NOT NULL REFERENCES wishlist_links(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL,
+          message TEXT NOT NULL DEFAULT '',
+          price_cents INTEGER,
+          created_at TEXT NOT NULL,
+          seen INTEGER NOT NULL DEFAULT 0
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_price_history_link ON price_history(link_id, checked_at)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_price_alerts_seen ON price_alerts(seen, link_id)")
+
+
+def _apply_v14(conn: sqlite3.Connection) -> None:
     """Range Guide: planned range days with goals, to-dos, and a packing checklist. Additive only."""
     conn.execute(
         """
@@ -670,6 +729,8 @@ MIGRATIONS: list[Migration] = [
     Migration(10, _apply_v10),
     Migration(11, _apply_v11),
     Migration(12, _apply_v12),
+    Migration(13, _apply_v13),
+    Migration(14, _apply_v14),
 ]
 
 

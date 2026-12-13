@@ -176,3 +176,19 @@ def test_export_restore_keeps_plans_and_old_zips_restore(client):
             dst.writestr(item, raw)
     assert http.post("/api/import", files={"file": ("old.zip", out.getvalue(), "application/zip")}).status_code == 200
     assert http.get("/api/range-plans?when=all").json() == []
+
+
+def test_range_guide_migration_is_v14_after_price_watch_and_applies_on_a_v13_database(tmp_path):
+    from app.db import MIGRATIONS, connect, current_version, migrate
+
+    assert [m.version for m in MIGRATIONS] == list(range(1, len(MIGRATIONS) + 1))
+    assert MIGRATIONS[-1].version == 14
+    conn = connect(tmp_path / "d.db")
+    backups = tmp_path / "backups"
+    migrate(conn, backups, migrations=[m for m in MIGRATIONS if m.version <= 13])
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert {"attention_dismissals", "price_history", "price_alerts"} <= tables and "range_plans" not in tables
+    assert migrate(conn, backups) == current_version(conn) == 14
+    assert list(backups.glob("pre-migrate-v13-*.db"))
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert {"attention_dismissals", "price_history", "price_alerts", "range_plans", "range_plan_checks"} <= tables

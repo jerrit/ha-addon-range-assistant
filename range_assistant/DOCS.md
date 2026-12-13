@@ -26,11 +26,13 @@ Records that only have a date — including ones saved before times existed — 
 
 **Ammo** (More → Ammo, or the shortcut at the top of the Range tab) is one line per caliber and load: caliber, brand, load, cost per round, where it is stored, and an optional **low-stock alert** level. **Add rounds** when you buy more; **Record a count** when you count what is on the shelf (the app stores the difference, so history adds up). On a range day, each firearm has an optional **Ammo used** picker. Those rounds come off that ammo line. Editing the rounds, switching the ammo, or deleting the range day puts them back automatically, because on-hand is always worked out from the history rather than stored as one number.
 
-**Needs attention** on Home lists what needs action first (cleaning due, licenses expiring or expired, ammo at or under its alert level, optic and light batteries due, and possible recalls), then firearms missing a serial number, a photo, a current value, or a receipt. Tap a row to fix it.
+**Needs attention** on Home lists what needs action first (cleaning due, licenses expiring or expired, ammo at or under its alert level, optic and light batteries due, and possible recalls), then firearms missing a serial number, a photo, or a receipt (a value is optional and is not flagged). Tap a row to fix it. On a phone or tablet, gun rows are labeled **‹ Swipe** on the right; swipe one left for **Open** (goes to the gun), **Snooze** (hidden for 30 days, whatever comes up) or **Clear** (hidden until it has a new reason; if something it was cleared for is fixed and later comes back, such as cleaning due, it shows again). On a computer with a mouse, the same **Snooze** and **Clear** buttons sit on the right of each gun row instead. **Undo** appears for a few seconds, and **Show again** under the list brings back every cleared or snoozed gun.
 
 ## Range Mode
 
 Live round counting at the range, built for one thumb and gloves.
+
+**Keep screen on**, under the session header, stops the phone from dimming and locking while Range Mode is open. The choice is remembered on that phone, and the screen can sleep again as soon as you leave Range Mode. Browsers only allow this when Home Assistant is opened over HTTPS; over plain http the toggle says it isn't available.
 
 1. Tap **Range Mode** on Home or the Range tab (or **+ → Range Mode**). Tick the guns you brought; a bag location chip such as "🎒 Range bag (2)" selects everything in that bag. Picking an ammo lot per gun is optional (**Skip · not tracking** is fine), then tap **Hot range!**
 2. Each gun gets a card. Tap a **magazine** button to add a full mag (+15), or the cartridge buttons for **+1 / +5 / +10 / −1**. **Undo** reverses the last tap. The wrench logs a **malfunction** (FTF, FTE, double feed, light strike, other, with an optional note). **✎ note** adds a dated note to that gun.
@@ -56,7 +58,7 @@ Every tap is saved on your phone first and then sent to the add-on right away (s
 
 On a phone, **Take photo** uses the camera (`capture`). **Choose from library** picks an existing picture. Receipts and documents can be a photo or a PDF.
 
-**Photo location data.** From 1.1.0, photos have their GPS location and camera details (EXIF, XMP, IPTC) removed when they are saved. JPEG, PNG, and WebP pictures are not re-encoded, so the picture is unchanged; JPEG keeps only its rotation tag. iPhone HEIC photos are re-saved at high quality without metadata. PDFs are stored exactly as uploaded. Photos saved by 1.0.x can be cleaned once from **More → Photo location data**. That page counts the photos that still carry location data. When you confirm, every original that will change is first copied to `/data/backups/location-originals-<time>/` (with a `manifest.json`) and the copies are checked; only then are the photos replaced. To undo, copy a file from that folder back into `/data/files`. That folder still contains the location data, so delete it once you are happy.
+**Photo location data.** From 1.1.0, photos have their GPS location and camera details (EXIF, XMP, IPTC) removed when they are saved. JPEG, PNG, and WebP pictures are not re-encoded, so the picture is unchanged; JPEG keeps only its rotation tag. iPhone HEIC photos are re-saved at high quality without metadata. PDFs are stored exactly as uploaded.
 
 ### Range Mode and bad signal
 
@@ -108,7 +110,7 @@ Turning a feature **off** hides it everywhere (menus, Home and Needs attention, 
 
 - **Recall watch** off: no pages are fetched, the daily check stays quiet, **Check now** is refused and recall items leave Needs attention. The `recall_watch` add-on option still controls whether the daily check runs at all; the switch is the one you change day to day.
 - **Weather** off: no Home Assistant weather lookup, and range days are not auto-filled.
-- **Maintenance and wear parts** off hides wear parts and the cleaning interval with its reminders. The cleaning log and the rounds-since-cleaning count stay.
+- **Maintenance and wear parts** off hides wear parts, the cleaning progress bar, and the cleaning-due reminders. The cleaning interval, the cleaning log, and the rounds-since-cleaning count stay visible.
 - **Privacy mode controls** off hides the switch and stops masking (the saved choice is remembered for when you turn it back on). The PIN is not affected.
 - **MQTT:** a sensor belonging to a feature that is off is removed from Home Assistant and comes back when you turn the feature on (Batteries due, Possible recalls, Ammo on hand and the ammo devices, Range nudge, and each gun's Cleaning due and Malfunctions).
 
@@ -139,7 +141,7 @@ On an accessory, set a **battery type** (CR2032, CR123A, 18650, AA, AAA, other),
 
 On the firearm page:
 
-- **Cleaning interval** by rounds, days, or both ("clean every 500 rounds or 90 days"). Cleaning is due when either is reached. With no cleaning logged yet, days count from the first logged range day.
+- **Cleaning interval** by rounds, days, or both ("clean every 500 rounds or 90 days"). Cleaning is due when either is reached. The interval is shown on the firearm page under **Rounds since cleaning** (for example "120 / 500" and "Every 500 rounds or 90 days"); set or change it with **Edit**. With no cleaning logged yet, days count from the first logged range day.
 - **Cleanings** are listed newest first. Tap one to change its date, time, or notes, or delete it; rounds since cleaning are recounted.
 - **Parts**: recoil springs, extractors, and other wear parts, each with an optional "replace every N rounds". Counts use **lifetime rounds**, including rounds before tracking and adjustments. Adding a part that's already in the gun? Enter the rounds already on it. **Replaced it today** starts the count over and keeps the old part in the history, with how many rounds it lasted. A part past its interval shows **Replace** and appears in Needs attention.
 
@@ -147,15 +149,37 @@ On the firearm page:
 
 **More → Wish list.** Keep the things you want: name, type, make/model/caliber, links, target and seen price, priority, notes, a photo. Filter by type; the order inside a priority is yours (Move up / Move down). **Got it!** creates the real firearm, accessory or ammo entry with the details copied over and opens it so you can finish it; the wish moves to **Show acquired** and can be reopened. Privacy mode hides the prices. Backups include the wish list.
 
+## Price watch
+
+On a wish-list item, each link has a **Watch price** switch. Turn it on and the app opens the page right away and shows what it found, for example **$199.99 · In stock**, so you can check it read the right price. After that it checks once a day, a few seconds apart per store, and keeps the last 60 prices; the link shows the latest price, the lowest seen and the recent history. **Check now** checks it again on the spot.
+
+The price is read from the product data that stores publish for search engines (and price meta tags as a fallback), with a plain request. Some stores refuse automated requests (for example GrabAGun and Bass Pro answer with a bot check or "Access Denied"); those links show **Blocked**, and the app does not try to get around it. Only public store pages can be watched, never an address on your own network.
+
+Alerts appear under **Price alerts** at the top of the Wish list. Swipe one left for **Open**, **Store** and **Dismiss**, like the gun rows in Needs attention (with a mouse, **Store page** and **Dismiss** sit on the row); tap it to open the item and as a Home Assistant notification; like the rest of the wish list, they never show on Home. Each one is sent once:
+
+- **Price drop:** cheaper than the last check. If the item has a target price, the alert says when it is at or under it.
+- **Price up:** more expensive than the last check. This one shows on the page only; it isn't sent to your phone.
+- **Out of stock** and **Back in stock**.
+- **Link gone:** the page answers "not found", or now sends you to the store's home or search page.
+- **No price:** the page loads but no longer shows a price (often out of stock, or "add to cart to see price").
+- **Link blocked** or **Store not reachable:** only after 3 checks in a row fail, since stores have bad days.
+- **Link working again** when a link that had a problem reads a price again.
+
+Turning **Watch price** off stops the checks and clears that link's open alerts; its history stays. Editing the item keeps the watch and history of any link whose address you didn't change. Price watch has its own switch in **More → Features**. Notifications go to the `price_notify` option, or to `recall_notify` when that is empty. MQTT: `sensor.ra_price_alerts` counts open alerts. Privacy mode hides the dollar amounts.
+
 ## Cleaning guides
 
 On each firearm page, **Cleaning guide** holds links you save (a manual PDF, a field-strip video). **Find a guide** opens a YouTube search ("field strip cleaning") or a web search for the owner's manual PDF in your browser. The guide is also linked from **Cleaning due** and from **Log cleaning**. For a few common models the app suggests links you can save with one tap.
+
+## Appearance
+
+**More → Appearance** sets the colors on this device: **System** follows your phone's light or dark setting (the default), **Light** and **Dark** always use that look.
 
 ## Privacy mode and PIN
 
 **More → Privacy & PIN.**
 
-- **Privacy mode** hides serial numbers, license numbers, and dollar amounts on screen (they show as dots) and blurs serial photos. Use it for screenshots or when showing the app to someone. On a firearm page, **Show for 10 seconds** reveals the serial. Edit forms, reports, backups, and MQTT are not affected. The setting is saved in the add-on, so it applies on every phone.
+- **Privacy mode** hides serial numbers, license numbers, and dollar amounts on screen (they show as dots) and blurs serial photos on the page (tap a serial photo to open it unblurred). Use it for screenshots or when showing the app to someone. On a firearm page, **Show for 10 seconds** reveals the serial. Edit forms, reports, backups, and MQTT are not affected. The setting is saved in the add-on, so it applies on every phone.
 - **App PIN** (optional, 4–8 digits) is a second lock inside Home Assistant, which still needs its own login. Each device asks for it once, then stays unlocked for 12 hours or until **Lock now**. After 5 wrong tries the app waits 30 seconds, doubling up to 15 minutes. The PIN is stored as a salted hash in `/data/security.json`. It is not in backup zips, and restoring a zip does not change it.
 - **Forgot the PIN?** In Home Assistant, open this add-on's **Configuration**, turn on **Reset app PIN** (`reset_pin`), save, and restart the add-on. The PIN is removed; nothing else changes. Then turn `reset_pin` off again. While it is on, the app won't let you set a new PIN.
 
@@ -198,7 +222,7 @@ Home Assistant backups include this add-on's `/data` directory:
 
 - `ha-backup/snapshot.sqlite3` — a consistent copy of the database, refreshed at startup, shutdown, every few hours and just before the backup (the live `range_assistant.db`, `-wal` and `-shm` are left out)
 - `files/` — original photos and PDFs
-- `backups/` — safety copies (and `location-originals-…` if you ran the photo location cleanup)
+- `backups/` — safety copies (and `location-originals-…` if you ran the photo location cleanup before 1.11.4; delete that folder once you no longer need it, since it still holds location data)
 - `options.json` — these add-on options
 
 Do not exclude `/data` from backups. That folder is the collection.
@@ -246,6 +270,7 @@ Collection device **Range Assistant**:
 | `sensor.ra_ammo_on_hand` | All ammo on hand, in rounds |
 | `sensor.ra_batteries_due` | Optic and light batteries due or overdue (a count; no names) |
 | `sensor.ra_possible_recalls` | Open Possible recall items (a count; no names or serials) |
+| `sensor.ra_price_alerts` | Open Price watch alerts (a count) |
 | `binary_sensor.ra_range_session_active` | On while a Range Mode session is running |
 | `sensor.ra_session_rounds` | Rounds counted so far in the running session |
 | `sensor.ra_range_nudge` | A ready-made notification line: "Range Mode is ready · 2 guns in your range bag · Needs maintenance: Glock 19". Attributes: `session_active`, `bag_gun_count`, `maintenance_due` (make and model only). Which gun is in which location is never published. |
@@ -363,6 +388,7 @@ actions:
 | Reset app PIN | off | Turn on and restart to remove a forgotten app PIN. Turn it back off afterwards. |
 | Recall watch | on | Check the maker recall pages once a day. Turn off to stop the daily check; **Check now** on the Recall watch page still works. |
 | Recall notification service | empty | A notify service, such as `notify.mobile_app_your_phone`, called once for each new Possible recall. Empty sends nothing. |
+| Price watch notification service | empty | A notify service for price drops, stock changes and links that stop working. Empty uses the recall notification service. |
 | Weather entity | empty | A Home Assistant weather entity, for example `weather.forecast_home`. When set, a range day logged for today (or ended in Range Mode) gets the current weather filled in if you left it blank, and the range day form shows **Fill from Home Assistant**. If Home Assistant can't be reached, the range day saves without weather. |
 
 ## If something looks wrong

@@ -63,3 +63,34 @@ def test_range_day_api_returns_cover_photo(client):
     assert guns[with_photo["id"]]["cover_photo_id"] == up.json()["id"]
     assert guns[loaner["id"]]["cover_photo_id"] is None
     assert "firearm_type" in guns[loaner["id"]]
+
+
+def test_range_day_rows_get_a_photo_from_the_day(client):
+    import io
+
+    from PIL import Image
+
+    http, _ = client
+
+    def png():
+        buf = io.BytesIO()
+        Image.new("RGB", (8, 8)).save(buf, "PNG")
+        return buf.getvalue()
+
+    gun = http.post("/api/firearms", json={"make": "Glock", "model": "19", "caliber": "9mm"}).json()
+    bare = http.post("/api/firearms", json={"make": "Ruger", "model": "LCP", "caliber": ".380"}).json()
+    day = http.post("/api/range-days", json={"shot_date": "2026-11-01", "guns": [{"firearm_id": gun["id"], "rounds": 50}]}).json()
+    none = http.post("/api/range-days", json={"shot_date": "2026-11-02", "guns": [{"firearm_id": bare["id"], "rounds": 20}]}).json()
+    rows = {row["id"]: row for row in http.get("/api/dashboard").json()["recent_range_days"]}
+    assert rows[day["id"]]["thumb_photo_id"] is None and rows[none["id"]]["thumb_photo_id"] is None
+
+    gun_photo = http.post(f"/api/firearms/{gun['id']}/photos", files={"file": ("g.png", png(), "image/png")}, data={"kind": "gallery"})
+    assert gun_photo.status_code in (200, 201), gun_photo.text
+    rows = {row["id"]: row for row in http.get("/api/dashboard").json()["recent_range_days"]}
+    assert rows[day["id"]]["thumb_photo_id"] == gun_photo.json()["id"]  # a gun shot that day
+    assert rows[none["id"]]["thumb_photo_id"] is None
+
+    target = http.post(f"/api/range-days/{day['id']}/photos", files={"file": ("t.png", png(), "image/png")}, data={"kind": "target"})
+    assert target.status_code in (200, 201), target.text
+    rows = {row["id"]: row for row in http.get("/api/dashboard").json()["recent_range_days"]}
+    assert rows[day["id"]]["thumb_photo_id"] == target.json()["id"]  # a target photo wins

@@ -22,7 +22,7 @@ function esc(value) {
 }
 // Features page (1.8.0): every optional feature can be switched off. Off hides it everywhere;
 // data is never deleted. Elements carry class "f-<id>" and the stylesheet hides them.
-const FEATURE_IDS = ["wishlist", "ammo", "batteries", "trackers", "maintenance", "cleaning_guides", "recall_watch", "loaners", "malfunctions", "range_guide", "weather", "share_card", "range_nudge", "privacy"];
+const FEATURE_IDS = ["wishlist", "price_watch", "ammo", "batteries", "trackers", "maintenance", "cleaning_guides", "recall_watch", "loaners", "malfunctions", "range_guide", "weather", "share_card", "range_nudge", "privacy"];
 let features = {};
 function feat(id) { return features[id] !== false; }
 function applyFeatures(map) {
@@ -222,6 +222,7 @@ function openSheet(html) {
   sheetRoot.innerHTML = `<div class="backdrop" data-action="close-sheet"></div><div class="sheet" role="dialog"><div class="grab"></div>${html}</div>`;
 }
 function openLightbox(url) {
+  // Opening a photo shows it in full, even a serial close-up that is blurred in privacy mode.
   sheetRoot.hidden = false;
   sheetRoot.innerHTML = `<div class="lightbox" data-action="close-sheet"><img alt="" src="${esc(url)}"><button class="lightbox-close" type="button" data-action="close-sheet">Close</button></div>`;
 }
@@ -576,10 +577,37 @@ function acquiredRow(item) {
     <button type="button" class="ghost mini" data-action="wish-reopen" data-id="${item.id}">Reopen</button>
   </div>`;
 }
+const PRICE_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12.6V4.8c0-.7.6-1.3 1.3-1.3h7.8l8 8a1.3 1.3 0 0 1 0 1.8l-7.8 7.8a1.3 1.3 0 0 1-1.8 0z"/><circle cx="8" cy="8" r="1.6"/></svg>`;
+function priceAlertRow(item) {
+  const good = ["price_drop", "back_in_stock", "back"].includes(item.kind);
+  // Privacy mode hides dollar amounts, including the ones in the alert text.
+  const text = privacyOn ? String(item.message || "").replace(/\$[\d,]+(\.\d\d)?/g, "$•••") : item.message;
+  const wish = `#/more/wishlist/${item.wish_id}`;
+  // Swipes like the gun rows in Needs attention: Open, Store, Dismiss.
+  return `<div class="swipe" data-swipe="price-${item.id}">
+    <div class="swipe-actions">
+      <button type="button" class="swipe-open" data-href="${wish}">Open</button>
+      ${extLink(item.url, "Store", "swipe-store")}
+      <button type="button" class="swipe-clear" data-action="price-dismiss" data-id="${item.id}">Dismiss</button>
+    </div>
+    <div class="swipe-front"><button class="row list-button attn attn-price ${good ? "good" : "bad"}" type="button" data-href="${wish}">
+      <div class="ph thumb-sm ph-price">${PRICE_ICON}</div>
+      <span class="grow">
+        <span class="title">${esc(item.title)}</span>
+        ${text ? `<span class="small">${esc(text)}</span>` : ""}
+        <span class="small muted">${esc(item.host || "")}</span>
+      </span>
+      <span class="swipe-label" aria-hidden="true">‹ Swipe</span>
+    </button><span class="swipe-desk">${extLink(item.url, "Store page", "btn ghost")}<button type="button" class="ghost" data-action="price-dismiss" data-id="${item.id}">Dismiss</button></span></div>
+  </div>`;
+}
 async function renderWishlist(alive) {
   bar({ title: "Wish list", tab: "more", back: "#/more", action: `<button class="text-btn" type="button" data-href="#/more/wishlist/new">Add</button>` });
   const query = `acquired=${wishUi.showAcquired ? 1 : 0}${wishUi.kind ? "&kind=" + encodeURIComponent(wishUi.kind) : ""}`;
-  const data = await api(`api/wishlist?${query}`);
+  const [data, alerts] = await Promise.all([
+    api(`api/wishlist?${query}`),
+    feat("price_watch") ? api("api/price-watch/alerts").catch(() => []) : Promise.resolve([]),
+  ]);
   if (!alive()) return;
   const chips = [["", "All"]].concat(WISH_KINDS).map(([key, label]) => `<button type="button" class="chip${wishUi.kind === key ? " active" : ""}" data-action="wish-kind" data-value="${key}">${label}</button>`).join("");
   const groups = WISH_PRIORITIES.map(([key, label]) => {
@@ -587,16 +615,57 @@ async function renderWishlist(alive) {
     return list.length ? `<h2 class="section-title">${label} <span class="count-pill">${list.length}</span></h2>${list.map(wishRow).join("")}` : "";
   }).join("");
   main.innerHTML = `
+    ${alerts.length ? `<h2 class="section-title f-price_watch">Price alerts <span class="count-pill">${alerts.length}</span></h2><div class="f-price_watch">${alerts.map(priceAlertRow).join("")}</div>` : ""}
     <div class="chips" id="wish-kinds">${chips}</div>
     ${groups || `<p class="empty">${data.open_count ? "Nothing of that type on the list." : "Nothing on the wish list yet. Add what you are after: links, a target price, how badly you want it."}</p>`}
     ${data.acquired_count || data.acquired.length ? `<button class="ghost" type="button" data-action="wish-toggle-acquired">${wishUi.showAcquired ? "Hide" : "Show"} acquired (${num(data.acquired_count)})</button>` : ""}
     ${wishUi.showAcquired && data.acquired.length ? `<h2 class="section-title">Acquired</h2>${data.acquired.map(acquiredRow).join("")}` : ""}
   `;
+  actions["price-dismiss"] = async (button) => {
+    try {
+      await api(`api/price-watch/alerts/${button.dataset.id}/dismiss`, { method: "POST" });
+      toast("Dismissed");
+      render();
+    } catch (error) { toast(error.message); }
+  };
   actions["wish-kind"] = (button) => { wishUi.kind = button.dataset.value; render(); };
   actions["wish-toggle-acquired"] = () => { wishUi.showAcquired = !wishUi.showAcquired; render(); };
   actions["wish-reopen"] = async (button) => { await send(`api/wishlist/${button.dataset.id}/reopen`, "POST", {}); toast("Back on the list"); render(); };
 }
 
+// Price watch (1.12.0): a switch on each wish-list link, the last price found, and a short history.
+function checkedLabel(iso) {
+  if (!iso) return "";
+  const when = new Date(iso);
+  if (Number.isNaN(when.getTime())) return "";
+  const today = new Date();
+  if (when.toDateString() === today.toDateString()) return "today";
+  return when.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+function priceLinkRow(link, acquired) {
+  const row = guideRow({ title: link.title, url: link.url }, null);
+  if (acquired) return row;
+  const checked = link.checked_at ? ` · checked ${esc(checkedLabel(link.checked_at))}` : "";
+  let status = "";
+  if (link.price_status === "ok") {
+    const stock = link.in_stock === true ? " · In stock" : link.in_stock === false ? " · Out of stock" : "";
+    const low = link.low_price != null && link.low_price < link.price ? ` · lowest <span class="wish-price">${money(link.low_price)}</span>` : "";
+    status = `<p class="small price-status ok"><b class="wish-price">${money(link.price)}</b>${stock}${low}${checked}</p>`;
+  } else if (link.price_status) {
+    const note = link.price_note ? ` (${esc(link.price_note)})` : "";
+    const streak = ["blocked", "down"].includes(link.price_status) && link.fail_count > 1 ? ` · ${num(link.fail_count)} checks in a row` : "";
+    status = `<p class="small price-status bad">${esc(link.price_status_text)}${note}${streak}${checked}</p>`;
+  }
+  const history = (link.history || []).length > 1
+    ? `<p class="small muted price-history">${link.history.slice(0, 6).map((entry) => `${esc(checkedLabel(entry.checked_at))} <span class="wish-price">${money(entry.price)}</span>`).join(" · ")}</p>`
+    : "";
+  return `<div class="price-link">${row}
+    <div class="price-panel f-price_watch">
+      <button type="button" class="price-toggle" data-action="price-watch" data-id="${link.id}" aria-pressed="${link.watch}"><span class="grow">Watch price</span><span class="switch${link.watch ? " on" : ""}" aria-hidden="true"><i></i></span></button>
+      ${link.watch ? status + history + `<button type="button" class="ghost mini" data-action="price-check" data-id="${link.id}">Check now</button>` : ""}
+    </div>
+  </div>`;
+}
 async function renderWish(id, alive) {
   const item = await api("api/wishlist/" + id);
   if (!alive()) return;
@@ -618,7 +687,7 @@ async function renderWish(id, alive) {
       <span>Seen at</span><b class="tnum wish-price">${money(item.seen_price)}</b>
     </section>
     <h2 class="section-title">Links${item.links.length ? ` <span class="count-pill">${item.links.length}</span>` : ""}</h2>
-    ${item.links.length ? item.links.map((link) => guideRow({ title: link.title, url: link.url }, null)).join("") : `<p class="muted">No links saved. Edit to add where to buy it or reviews.</p>`}
+    ${item.links.length ? item.links.map((link) => priceLinkRow(link, acquired)).join("") : `<p class="muted">No links saved. Edit to add where to buy it or reviews.</p>`}
     ${item.tracker_name ? `<section class="card">${findMyButton(item)}</section>` : ""}
     ${item.notes ? `<h2 class="section-title">Notes</h2><section class="card"><p class="notes-body">${esc(item.notes)}</p></section>` : ""}
     ${acquired ? "" : `
@@ -630,6 +699,28 @@ async function renderWish(id, alive) {
     <button class="ghost" type="button" data-action="wish-photo">${item.photo ? "Replace photo" : "Add photo"}</button>
     <button class="danger" type="button" data-action="wish-delete">Delete from wish list</button>
   `;
+  const priceToast = (link) => link.price_status === "ok"
+    ? `Found ${money(link.price)}${link.in_stock === false ? " · out of stock" : ""}`
+    : link.price_status_text || "Checked";
+  actions["price-watch"] = async (button) => {
+    const on = button.getAttribute("aria-pressed") !== "true";
+    button.disabled = true;
+    if (on) toast("Checking the page…");
+    try {
+      const link = await send(`api/price-watch/links/${button.dataset.id}`, "POST", { watch: on });
+      toast(on ? priceToast(link) : "Price watch off");
+      render();
+    } catch (error) { toast(error.message); button.disabled = false; }
+  };
+  actions["price-check"] = async (button) => {
+    button.disabled = true;
+    button.textContent = "Checking…";
+    try {
+      const link = await send(`api/price-watch/links/${button.dataset.id}/check`, "POST", {});
+      toast(priceToast(link));
+      render();
+    } catch (error) { toast(error.message); button.disabled = false; button.textContent = "Check now"; }
+  };
   actions["wish-undo"] = async () => { await send(`api/wishlist/${id}/reopen`, "POST", {}); toast("Back on the list"); render(); };
   actions["wish-move"] = async (button) => { await send(`api/wishlist/${id}/move`, "POST", { direction: button.dataset.dir }); toast(button.dataset.dir === "up" ? "Moved up" : "Moved down"); };
   actions["wish-delete"] = async () => {
@@ -758,7 +849,6 @@ function route() {
     [/^#\/more\/ammo\/(\d+)\/edit$/, "ammo-form", "more"],
     [/^#\/more\/ammo\/(\d+)$/, "ammo-detail", "more"],
     [/^#\/more\/ammo$/, "ammo", "more"],
-    [/^#\/more\/photos$/, "photo-cleanup", "more"],
     [/^#\/more\/recalls$/, "recalls", "more"],
     [/^#\/more\/features$/, "features", "more"],
     [/^#\/more\/accessories\/new$/, "accessory-form", "more"],
@@ -793,6 +883,7 @@ async function render() {
   flushDraft = null;
   try {
     document.body.classList.toggle("range-mode", current.name === "session" || current.name === "session-start" || (current.name === "range-detail" && /[?&]done\b/.test(location.hash)) || current.name === "share");
+    Awake.sync(current.name === "session");
     const viewer = document.getElementById("share-viewer");
     if (viewer) viewer.remove();
     ensureSvgDefs();
@@ -825,7 +916,6 @@ async function render() {
     else if (current.name === "ammo") await renderAmmo(alive);
     else if (current.name === "ammo-detail") await renderAmmoDetail(current.id, alive);
     else if (current.name === "ammo-form") await renderAmmoForm(current.id, alive);
-    else if (current.name === "photo-cleanup") await renderPhotoCleanup(alive);
     else if (current.name === "recalls") await renderRecalls(alive);
     else if (current.name === "features") await renderFeatures(alive);
     else if (current.name === "accessories") await renderAccessories(alive);
@@ -852,18 +942,39 @@ async function renderHome(alive) {
     ${rangeModeButton(live.session)}
     ${feat("range_guide") ? guideShortcut(plans) : ""}
     <section class="stats">
-      <article class="stat"><b>${num(data.firearm_count)}</b><span>Firearms</span></article>
-      <article class="stat"><b>${num(data.rounds_this_year)}</b><span>Rounds in ${new Date().getFullYear()}</span></article>
-      <article class="stat"><b>${num(data.total_rounds)}</b><span>Lifetime rounds</span></article>
-      <article class="stat"><b>${esc(since)}</b><span>Since the range</span></article>
+      <article class="stat has-icon">${HOME_TILE_ICONS.gun}<b>${num(data.firearm_count)}</b><span>Firearms</span></article>
+      <article class="stat has-icon">${HOME_TILE_ICONS.bullets}<b>${num(data.rounds_this_year)}</b><span>Rounds in ${new Date().getFullYear()}</span></article>
+      <article class="stat has-icon">${HOME_TILE_ICONS.ammoBox}<b>${num(data.total_rounds)}</b><span>Lifetime rounds</span></article>
+      <article class="stat has-icon">${HOME_TILE_ICONS.target}<b>${esc(since)}</b><span>Since the range</span></article>
     </section>
     <p class="muted small">${data.inactive_count ? `<button class="linkish" type="button" data-action="show-inactive">${num(data.inactive_count)} sold/lost/stolen</button> · ` : ""}${num(data.range_days_this_year)} range days this year${data.ammo_lot_count ? ` · <button class="linkish" type="button" data-href="#/more/ammo">${num(data.ammo_on_hand)} rounds of ammo on hand</button>` : ""}</p>
     <h2 class="section-title">Needs attention${data.needs_attention.length ? ` <span class="count-pill">${data.needs_attention.length}</span>` : ""}</h2>
     ${data.needs_attention.length ? data.needs_attention.map(attentionRow).join("") : `<p class="empty">All caught up. Nothing needs attention.</p>`}
+    ${data.attention_hidden ? `<p class="muted small">${num(data.attention_hidden)} cleared or snoozed · <button class="linkish" type="button" data-action="attn-restore">Show again</button></p>` : ""}
     <h2 class="section-title">Recent range days</h2>
-    ${data.recent_range_days.length ? data.recent_range_days.map(rangeRow).join("") : `<p class="empty">No range days yet.</p>`}
+    ${data.recent_range_days.length ? rangeTiles(data.recent_range_days) : `<p class="empty">No range days yet.</p>`}
   `;
   bindRecallActions();
+  actions["attn-dismiss"] = async (button) => {
+    const id = button.dataset.id;
+    const snooze = button.dataset.kind === "snooze";
+    button.disabled = true;
+    try {
+      await send("api/attention/firearms/" + id, "POST", { action: button.dataset.kind });
+      render();
+      undoToast(snooze ? "Snoozed for 30 days" : "Cleared", async () => {
+        await api("api/attention/firearms/" + id, { method: "DELETE" });
+        render();
+      });
+    } catch (error) { toast(error.message); button.disabled = false; }
+  };
+  actions["attn-restore"] = async () => {
+    try {
+      await api("api/attention", { method: "DELETE" });
+      toast("Back on the list");
+      render();
+    } catch (error) { toast(error.message); }
+  };
   actions["show-inactive"] = () => {
     saveFilters(Object.assign({ q: "", location: "all", group: false }, filters(), { status: "inactive" }));
     location.hash = "#/firearms";
@@ -879,7 +990,7 @@ function rangeModeButton(session) {
   if (session) {
     return `<button class="range-mode-btn live" type="button" data-href="#/session"><span class="pulse"></span><span class="grow"><b>Back to the line</b><span>${num(session.total_rounds)} rounds · ${session.guns.length} gun${session.guns.length === 1 ? "" : "s"} · session running</span></span><span class="chev">›</span></button>`;
   }
-  return `<button class="range-mode-btn" type="button" data-href="#/session/start"><span class="grow"><b>Range Mode</b><span>Count every mag live at the range</span></span><span class="go">Start</span></button>`;
+  return `<button class="range-mode-btn" type="button" data-href="#/session/start"><span class="grow"><b>Range Mode</b><span>Count every bullet</span></span><span class="go">Start</span></button>`;
 }
 // 1.5.2: placeholder for a firearm with no photo. Side-profile silhouettes by type.
 const GUN_SHAPES = {
@@ -895,6 +1006,14 @@ function gunShapeKind(gun) {
   if (/rifle|carbine|\bar\b|ar-?15|lever|bolt/.test(t)) return "rifle";
   return "pistol";
 }
+// Home tiles: a pistol, a row of cartridges, an ammo box, a target.
+const HOME_TILE_ICONS = {
+  gun: `<svg class="stat-icon" viewBox="0 0 40 24" fill="currentColor" aria-hidden="true">${GUN_SHAPES.pistol}</svg>`,
+  bullets: `<svg class="stat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">${[2, 9.5, 17].map((x) => `<path d="M${x} 10.5C${x} 6.5 ${x + 1.4} 3.8 ${x + 2.5} 2.6 ${x + 3.6} 3.8 ${x + 5} 6.5 ${x + 5} 10.5z"/><rect x="${x}" y="10.5" width="5" height="10.5" rx=".7"/>`).join("")}</svg>`,
+  // Military ammo can: folding handle on the lid, lid lip, side latch, stencil lines.
+  ammoBox: `<svg class="stat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6.2V4.4a.9.9 0 0 1 .9-.9h6.2a.9.9 0 0 1 .9.9v1.8"/><rect x="1.6" y="6.2" width="20.8" height="4.2" rx=".9" fill="currentColor"/><rect x="2.6" y="10.4" width="18.8" height="10.4" rx="1.1"/><path d="M2.6 13.4h18.8" stroke-width="1.1"/><path d="M6 16.6h5.5M6 18.6h3.2M15.2 16.2v2.8M17.2 16.2v2.8" stroke-width="1.3"/></svg>`,
+  target: `<svg class="stat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><circle cx="12" cy="12" r="5.6"/><circle cx="12" cy="12" r="2.1" fill="currentColor" stroke="none"/></svg>`,
+};
 function gunPlaceholder(gun, extra = "") {
   const kind = gunShapeKind(gun || {});
   return `<div class="ph gun-ph ${extra}" aria-hidden="true"><svg viewBox="0 0 40 24" fill="currentColor">${GUN_SHAPES[kind]}</svg></div>`;
@@ -969,7 +1088,7 @@ function attentionRow(item) {
     : `<div class="ph thumb-sm ${item.type === "license" ? "ph-license" : "ph-ammo"}">${item.type === "license" ? "ID" : "AM"}</div>`;
   const badges = item.urgent.map((text) => `<span class="badge">${esc(text)}</span>`)
     .concat(item.missing.map((text) => `<span class="badge info">${esc(text)}</span>`)).join("");
-  return `<button class="row list-button attn" type="button" data-href="${href}">
+  const row = `<button class="row list-button attn" type="button" data-href="${href}">
     ${icon}
     <span class="grow">
       <span class="title">${esc(item.title)}</span>
@@ -977,6 +1096,87 @@ function attentionRow(item) {
       <span class="badges">${badges}</span>
     </span>
   </button>`;
+  if (item.type !== "firearm") return row;
+  // A small label on the right of the row says it can be swiped.
+  const labeled = row.replace(/<\/button>$/, `<span class="swipe-label" aria-hidden="true">‹ Swipe</span></button>`);
+  // Swipe left on a gun to clear it (until something new comes up) or snooze it for 30 days.
+  return `<div class="swipe" data-swipe="${item.id}">
+    <div class="swipe-actions">
+      <button type="button" class="swipe-open" data-href="${href}">Open</button>
+      <button type="button" class="swipe-snooze" data-action="attn-dismiss" data-kind="snooze" data-id="${item.id}">Snooze<small>30 days</small></button>
+      <button type="button" class="swipe-clear" data-action="attn-dismiss" data-kind="clear" data-id="${item.id}">Clear</button>
+    </div>
+    <div class="swipe-front">${labeled}<span class="swipe-desk"><button type="button" class="ghost" data-action="attn-dismiss" data-kind="snooze" data-id="${item.id}" title="Hide for 30 days">Snooze</button><button type="button" class="ghost" data-action="attn-dismiss" data-kind="clear" data-id="${item.id}" title="Hide until something new comes up">Clear</button></span></div>
+  </div>`;
+}
+const SWIPE_OPEN = 240; // width of Open + Snooze + Clear
+const SWIPE_SNAP = 84; // how far to swipe before it opens (unchanged since 1.11.4)
+let swipeDrag = null;
+let swipeSuppressClick = false;
+function closeSwipes(except) {
+  document.querySelectorAll(".swipe.open").forEach((el) => {
+    if (el === except) return;
+    el.classList.remove("open");
+    el.querySelector(".swipe-front").style.transform = "";
+  });
+}
+document.addEventListener("pointerdown", (event) => {
+  const swipe = event.target.closest(".swipe");
+  if (!swipe) { closeSwipes(); return; }
+  if (event.target.closest(".swipe-actions, .swipe-desk")) return;
+  closeSwipes(swipe);
+  swipeDrag = { swipe, x: event.clientX, y: event.clientY, start: swipe.classList.contains("open") ? -SWIPE_OPEN : 0, dx: 0, moving: false };
+});
+document.addEventListener("pointermove", (event) => {
+  if (!swipeDrag) return;
+  const dx = event.clientX - swipeDrag.x;
+  const dy = event.clientY - swipeDrag.y;
+  if (!swipeDrag.moving) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { swipeDrag = null; return; } // scrolling
+    if (Math.abs(dx) < 8) return;
+    swipeDrag.moving = true;
+    closeSwipes(swipeDrag.swipe);
+    swipeDrag.swipe.classList.add("dragging");
+  }
+  swipeDrag.dx = dx;
+  const offset = Math.max(-SWIPE_OPEN - 24, Math.min(0, swipeDrag.start + dx));
+  swipeDrag.swipe.querySelector(".swipe-front").style.transform = `translateX(${offset}px)`;
+});
+function endSwipe() {
+  if (!swipeDrag) return;
+  const { swipe, moving, start, dx } = swipeDrag;
+  swipeDrag = null;
+  if (!moving) return;
+  swipe.classList.remove("dragging");
+  swipeSuppressClick = true;
+  setTimeout(() => { swipeSuppressClick = false; }, 0);
+  const open = start === 0 ? dx < -SWIPE_SNAP : dx < SWIPE_SNAP;
+  swipe.classList.toggle("open", open);
+  swipe.querySelector(".swipe-front").style.transform = open ? `translateX(${-SWIPE_OPEN}px)` : "";
+}
+document.addEventListener("pointerup", endSwipe);
+document.addEventListener("pointercancel", endSwipe);
+// A drag ends with a click on the row underneath; don't let it open the gun.
+// A tap on an open row closes it instead of opening the gun.
+document.addEventListener("click", (event) => {
+  const swipe = event.target.closest(".swipe");
+  if (!swipe || event.target.closest(".swipe-actions, .swipe-desk")) return;
+  if (swipeSuppressClick || swipe.classList.contains("open")) {
+    event.stopPropagation();
+    event.preventDefault();
+    if (!swipeSuppressClick) closeSwipes();
+  }
+}, true);
+function undoToast(message, onUndo) {
+  const el = document.getElementById("toast");
+  el.innerHTML = `<span>${esc(message)}</span> <button type="button" class="toast-undo">Undo</button>`;
+  el.hidden = false;
+  el.querySelector(".toast-undo").onclick = async () => {
+    el.hidden = true;
+    try { await onUndo(); } catch (error) { toast(error.message); }
+  };
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { el.hidden = true; }, 5000);
 }
 function ammoRow(line) {
   return `<button class="row list-button" type="button" data-href="#/more/ammo/${line.id}">
@@ -989,13 +1189,26 @@ function ammoRow(line) {
     <span class="qty ${line.low_stock ? "warn-text" : ""}">${num(line.on_hand)}<small>rds</small></span>
   </button>`;
 }
-function rangeRow(day) {
-  return `<button class="row list-button" type="button" data-href="#/range/${day.id}">
-    <span class="grow">
-      <span class="title">${esc(whenLabel(day))}</span>
-      <span class="small muted">${esc(day.location || "Location not set")} · ${num(day.gun_count)} guns · ${num(day.total_rounds)} rounds</span>
-    </span>
+// Range days as photo tiles, 3 to a row: a photo from the day with the stats on it.
+function tileDate(iso) {
+  const [y, m, d] = String(iso || "").slice(0, 10).split("-").map(Number);
+  if (!y || !m || !d) return "";
+  const opts = y === new Date().getFullYear() ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "2-digit" };
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, opts);
+}
+function rangeTile(day) {
+  const photo = day.thumb_photo_id
+    ? `<img alt="" loading="lazy" src="${esc(u("api/photos/" + day.thumb_photo_id + "/thumb"))}">`
+    : `<span class="day-tile-ph" aria-hidden="true">${HOME_TILE_ICONS.target.replace('class="stat-icon"', 'class="day-tile-icon"')}</span>`;
+  const guns = `${num(day.gun_count)} gun${day.gun_count === 1 ? "" : "s"}`;
+  return `<button class="day-tile${day.thumb_photo_id ? "" : " no-photo"}" type="button" data-href="#/range/${day.id}" aria-label="${esc(whenLabel(day))}, ${num(day.total_rounds)} rounds, ${esc(guns)}${day.location ? ", " + esc(day.location) : ""}">
+    ${photo}
+    <span class="day-tile-date">${esc(tileDate(day.shot_date))}</span>
+    <span class="day-tile-stats"><b>${num(day.total_rounds)}</b><small>rounds · ${esc(guns)}</small>${day.location ? `<small class="day-tile-place">${esc(day.location)}</small>` : ""}</span>
   </button>`;
+}
+function rangeTiles(days) {
+  return `<div class="day-grid">${days.map(rangeTile).join("")}</div>`;
 }
 function licenseRow(item) {
   const when = item.expired ? "Expired" : `${item.days_until_expiration} days left`;
@@ -1105,7 +1318,11 @@ async function renderFirearm(id, alive) {
     : `<button class="empty-photo gun-empty" type="button" data-action="add-kind" data-kind="gallery">${gunPlaceholder(gun, "gun-ph-hero")}<span>Add a photo</span></button>`;
   const due = gun.cleaning_due ? `<span class="badge">Cleaning due${gun.cleaning_due_reason ? ` · ${esc(gun.cleaning_due_reason)}` : ""}</span>` : "";
   const every = [gun.cleaning_interval ? `${num(gun.cleaning_interval)} rounds` : "", gun.cleaning_interval_days ? `${num(gun.cleaning_interval_days)} days` : ""].filter(Boolean).join(" or ");
-  const interval = (every ? `Clean every ${every}` : "No cleaning interval set") + (gun.days_since_cleaning != null ? ` · ${num(gun.days_since_cleaning)} day${gun.days_since_cleaning === 1 ? "" : "s"} since ${gun.last_cleaned ? "cleaning" : "first logged fire"}` : "");
+  const sinceDays = gun.days_since_cleaning != null ? `${num(gun.days_since_cleaning)} day${gun.days_since_cleaning === 1 ? "" : "s"} since ${gun.last_cleaned ? "cleaning" : "first logged fire"}` : "";
+  // The interval is always shown on the page, not only in Edit.
+  const interval = every
+    ? `<p class="cleaning-interval"><span class="eyebrow">Cleaning interval</span><b>Every ${esc(every)}</b>${sinceDays ? `<span class="small muted">${esc(sinceDays)}</span>` : ""}</p>`
+    : `<p class="cleaning-interval"><span class="eyebrow">Cleaning interval</span><span class="muted">Not set</span> <button class="linkish" type="button" data-href="#/firearms/${gun.id}/edit">Set one</button>${sinceDays ? `<span class="small muted">${esc(sinceDays)}</span>` : ""}</p>`;
   const serialPhoto = gun.photos.serial
     ? `<button class="slot" type="button" data-action="zoom" data-url="${esc(u(gun.photos.serial.url))}"><img class="serial-shot" alt="Serial photo" src="${esc(u(gun.photos.serial.thumb_url))}"></button>`
     : `<button class="slot" type="button" data-action="add-kind" data-kind="serial">Add a close-up of the stamped serial</button>`;
@@ -1133,14 +1350,14 @@ async function renderFirearm(id, alive) {
     ${slides}
     <section class="card">
       <p class="eyebrow">Rounds since cleaning</p>
-      <p class="rounds-value ${gun.cleaning_due ? "warn-text" : ""}">${num(gun.rounds_since_cleaning)}</p>
+      <p class="rounds-value ${gun.cleaning_due ? "warn-text" : ""}">${num(gun.rounds_since_cleaning)}${gun.cleaning_interval ? `<span class="rounds-of"> / ${num(gun.cleaning_interval)}</span>` : ""}</p>
       <div class="f-maintenance">${meter(gun.rounds_since_cleaning, gun.cleaning_interval)}</div>
       <p class="lifetime-line">${lifetimeLabel(gun)}</p>
       <div class="pair tight">
         <button type="button" class="ghost" data-action="adjust-count">Adjust count</button>
         <button type="button" class="ghost" data-action="edit-prior">Before tracking</button>
       </div>
-      <p class="muted f-maintenance">${esc(interval)}</p>
+      ${interval}
       ${due}
       ${gun.cleaning_due && gun.guides && gun.guides.length ? `<p class="small guide-nudge">Cleaning guide: ${extLink(gun.guides[0].url, esc(gun.guides[0].title || linkHost(gun.guides[0].url)), "")}</p>` : ""}
       <p class="small muted">Last cleaned ${esc(prettyDate(gun.last_cleaned))}${gun.last_cleaned_time ? " " + esc(gun.last_cleaned_time) : ""} · Last fired ${esc(prettyDate(gun.last_fired))}${gun.last_fired_time ? " " + esc(gun.last_fired_time) : ""}</p>
@@ -1231,7 +1448,8 @@ async function renderFirearm(id, alive) {
       await navigator.clipboard.writeText(gun.serial);
       toast("Serial copied");
     } catch (err) {
-      toast(gun.serial);
+      // No clipboard (common in the Home Assistant app): show it, unless privacy mode hides serials.
+      toast(privacyOn ? "Couldn't copy. Use \u201cShow for 10 seconds\u201d to read the serial." : gun.serial);
     }
   };
   actions["add-kind"] = (button) => openPhotoSheet({ gun: gun.id, kind: button.dataset.kind });
@@ -1378,8 +1596,13 @@ async function renderFirearm(id, alive) {
     };
   };
   actions["delete-gun"] = async () => {
-    if (!confirm("Delete this firearm, its photos, and its serials? Range-day totals will drop. If you sold or transferred it, change its status instead to keep the record.")) return;
-    await api("api/firearms/" + gun.id, { method: "DELETE" });
+    if (!confirm("Delete this firearm, its photos, and its serials? If you sold or transferred it, change its status instead to keep the record.")) return;
+    try {
+      await api("api/firearms/" + gun.id, { method: "DELETE" });
+    } catch (error) {
+      if (error.status === 409) alert(error.message); else toast(error.message);
+      return;
+    }
     toast("Deleted");
     location.hash = "#/firearms";
   };
@@ -1494,7 +1717,7 @@ async function renderFirearmForm(id, alive) {
       <label>Purchase price <input name="purchase_price" inputmode="decimal" value="${source.purchase_price ?? ""}"></label>
       <label>Purchased from <input name="purchased_from" maxlength="160" value="${esc(source.purchased_from || "")}"></label>
       <label>Current value <input name="current_value" inputmode="decimal" value="${source.current_value ?? ""}"></label>
-      <div class="pair f-maintenance">
+      <div class="pair">
         <label>Clean every (rounds)
           <input name="cleaning_interval" inputmode="numeric" placeholder="500" value="${source.cleaning_interval ?? ""}">
         </label>
@@ -1606,7 +1829,7 @@ function rangeLaunchTiles(session, plans) {
         <b>Back to the line</b><span class="tile-sub">${num(session.total_rounds)} rounds · session running</span></button>`
     : `<button class="range-tile start" type="button" data-href="#/session/start" aria-label="Start a range day">
         <span class="tile-art">${BULLSEYE_SVG}<span class="tile-word">START</span></span>
-        <b>Start a range day</b><span class="tile-sub">Count every mag live</span></button>`;
+        <b>Start a range day</b><span class="tile-sub">Count every bullet</span></button>`;
   if (!feat("range_guide")) return `<div class="range-tiles single">${start}</div>`;
   const next = plans && plans[0];
   const plan = `<button class="range-tile plan" type="button" data-href="${next ? "#/more/guide/plans" : "#/more/guide/plans/new"}" aria-label="Plan your range day">
@@ -1620,7 +1843,7 @@ async function renderRange(alive) {
   const [days, live, ammo, plans] = await Promise.all([api("api/range-days"), api("api/sessions/active"), api("api/ammo"), feat("range_guide") ? api("api/range-plans?when=upcoming").catch(() => []) : Promise.resolve([])]);
   if (!alive()) return;
   main.innerHTML = rangeLaunchTiles(live.session, plans) + (ammo.length ? `<button class="row list-button shortcut" type="button" data-href="#/more/ammo"><span class="grow"><span class="title">Ammo inventory</span><span class="small muted">Rounds on hand, low stock, what each range day used</span></span><span class="chev">›</span></button>` : "")
-    + (days.length ? days.map(rangeRow).join("") : `<p class="empty">No range days yet. Use the + button to log one.</p>`);
+    + (days.length ? rangeTiles(days) : `<p class="empty">No range days yet. Use the + button to log one.</p>`);
 }
 
 async function renderRangeDetail(id, alive) {
@@ -1963,6 +2186,26 @@ function paintFormGuns() {
   `).join("") || `<p class="muted">Add each firearm you shot and tap + for rounds.</p>`;
 }
 
+// Appearance: System follows the phone; Light and Dark override it on this device.
+const THEMES = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
+function currentTheme() {
+  try { const saved = localStorage.getItem("ra_theme"); return saved === "light" || saved === "dark" ? saved : "system"; } catch (err) { return "system"; }
+}
+function applyTheme(theme) {
+  const root = document.documentElement;
+  if (theme === "light" || theme === "dark") root.setAttribute("data-theme", theme); else root.removeAttribute("data-theme");
+  // The phone's status bar colour follows the chosen theme too.
+  document.querySelectorAll("meta[data-theme-color]").forEach((meta) => {
+    const which = meta.getAttribute("data-theme-color");
+    meta.setAttribute("media", theme === "system" ? `(prefers-color-scheme: ${which})` : which === theme ? "all" : "not all");
+  });
+}
+function setTheme(theme) {
+  try { if (theme === "system") localStorage.removeItem("ra_theme"); else localStorage.setItem("ra_theme", theme); } catch (err) { /* private mode */ }
+  applyTheme(theme);
+}
+applyTheme(currentTheme());
+
 /* ===== Range Guide and planned range days (feature: range_guide) ===== */
 function planDateLabel(iso) {
   const d = new Date(`${iso}T12:00:00`);
@@ -2196,6 +2439,7 @@ async function renderMore(alive) {
   main.innerHTML = `
     <section class="card kv"><span>Collection value</span><b>${money(home.total_value)}</b><span>Owned firearms</span><b>${num(home.firearm_count)}</b></section>
     <p class="muted">Serials, photos, and documents stay in this add-on's data folder. Version ${esc(health.version)}.</p>
+    <section class="card appearance"><p class="eyebrow">Appearance</p><div class="chips" role="radiogroup" aria-label="Appearance">${THEMES.map(([key, label]) => `<button type="button" class="chip${currentTheme() === key ? " active" : ""}" role="radio" aria-checked="${currentTheme() === key}" data-action="set-theme" data-value="${key}">${label}</button>`).join("")}</div><p class="small muted">System follows your phone. Saved on this device.</p></section>
     <button class="primary" type="button" id="quick-export">Download full backup</button>
     <button class="row list-button f-ammo" type="button" data-href="#/more/ammo"><span class="grow"><span class="title">Ammo</span><span class="small muted">Inventory, low-stock alerts, range-day usage</span></span></button>
     <button class="row list-button" type="button" data-action="default-quick"><span class="grow"><span class="title">Range Mode quick buttons</span><span class="small muted">Default +1 / +5 / +10 / −1 buttons for every gun</span></span></button>
@@ -2206,7 +2450,6 @@ async function renderMore(alive) {
     <button class="row list-button" type="button" data-href="#/more/licenses"><span class="grow"><span class="title">Licenses & documents</span><span class="small muted">Carry licenses, stamps, expiration</span></span></button>
     <button class="row list-button f-recall_watch" type="button" data-href="#/more/recalls"><span class="grow"><span class="title">Recall watch${home.recalls_new ? ` <span class="count-pill">${num(home.recalls_new)}</span>` : ""}</span><span class="small muted">Daily check of maker recall pages against the guns you own</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/features"><span class="grow"><span class="title">Features</span><span class="small muted">Switch off what you do not use. Your data stays.</span></span></button>
-    <button class="row list-button" type="button" data-href="#/more/photos"><span class="grow"><span class="title">Photo location data</span><span class="small muted">Remove GPS from photos saved before 1.1.0</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/security"><span class="grow"><span class="title">Privacy & PIN ${privacyOn ? `<span class="badge info">Privacy on</span>` : ""}</span><span class="small muted">Hide serials and values on screen, lock the app with a PIN</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/report"><span class="grow"><span class="title">Insurance report</span><span class="small muted">Pick the guns and what to include, then download a PDF</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/import"><span class="grow"><span class="title">Import from a spreadsheet</span><span class="small muted">CSV of firearms, with a preview before anything is saved</span></span></button>
@@ -2215,6 +2458,14 @@ async function renderMore(alive) {
       <p>Home Assistant backups include everything under <span class="mono">/data</span>. The in-app zip is the copy you can keep somewhere else: the database plus every photo.</p>
     </section>
   `;
+  actions["set-theme"] = (button) => {
+    setTheme(button.dataset.value);
+    document.querySelectorAll('[data-action="set-theme"]').forEach((chip) => {
+      const on = chip === button;
+      chip.classList.toggle("active", on);
+      chip.setAttribute("aria-checked", String(on));
+    });
+  };
   actions["default-quick"] = async () => {
     const { buttons } = await api("api/settings/quick-buttons");
     quickButtonsSheet("api/settings/quick-buttons", buttons, true);
@@ -2766,42 +3017,6 @@ async function renderFeatures(alive) {
   };
 }
 
-async function renderPhotoCleanup(alive) {
-  bar({ title: "Photo location data", tab: "more", back: "#/more" });
-  const status = await api("api/photo-cleanup");
-  if (!alive()) return;
-  const last = status.last_run && status.last_run.ran_at;
-  main.innerHTML = `
-    <section class="card">
-      <p>Since 1.1.0, new photos have their GPS location and camera details removed when they are saved. The picture itself is not changed.</p>
-      <p>Photos saved before that may still carry location data.</p>
-    </section>
-    <section class="stats">
-      <article class="stat"><b>${num(status.photos_with_location)}</b><span>With GPS location</span></article>
-      <article class="stat"><b>${num(status.photos_with_metadata)}</b><span>With any camera data</span></article>
-    </section>
-    ${last ? `<p class="muted small">Last run ${esc(prettyDate(last))}: ${num(status.last_run.changed)} photos cleaned. Originals are in <span class="mono">${esc(status.last_run.backup_folder || "")}</span>.</p>` : ""}
-    ${status.photos_with_metadata ? `
-      <form id="cleanup-form">
-        <p class="muted">Before anything changes, each original is copied to <span class="mono">/data/backups/location-originals-…</span>, and the copies are checked. Home Assistant backups include that folder, so you can undo it.</p>
-        <label class="small"><input type="checkbox" name="sure" style="width:auto"> Copy the originals to the backup folder, then remove location data</label>
-        <p class="form-error" hidden></p>
-        <button class="primary" type="submit">Remove location from ${num(status.photos_with_metadata)} photos</button>
-      </form>` : `<p class="empty">No photos carry location or camera data.</p>`}
-  `;
-  actions.submit = async (form) => {
-    if (!form.sure.checked) return fail(form, new Error("Tick the box to confirm"));
-    const button = form.querySelector("[type=submit]");
-    button.disabled = true;
-    button.textContent = "Working…";
-    try {
-      const result = await send("api/photo-cleanup", "POST", { confirm: true });
-      toast(`Cleaned ${result.changed} photos`);
-      render();
-    } catch (error) { fail(form, error); button.disabled = false; }
-  };
-}
-
 // 1.7.0: one set of line icons for location kinds, drawn at the weight of the navigation icons.
 const KIND_PATHS = {
   safe: `<rect x="3.5" y="4" width="17" height="14.5" rx="2"/><rect x="6.5" y="7" width="11" height="8.5" rx="1"/><circle cx="12" cy="11.25" r="2"/><path d="M12 9.25v-.9M12 13.25v.9M10 11.25h-.9M14 11.25h.9"/><path d="M7 18.5v1.5M17 18.5v1.5"/>`,
@@ -3156,6 +3371,51 @@ async function renderBackup(alive) {
 }
 
 /* ---------- Range Mode ---------- */
+// Keep the screen awake in Range Mode (Screen Wake Lock). The choice is saved on this device.
+// Browsers only allow it over HTTPS, and they drop the lock when the app is in the background,
+// so it is asked for again whenever Range Mode is visible.
+const Awake = {
+  KEY: "ra_keep_awake",
+  lock: null,
+  active: false,
+  supported: typeof navigator !== "undefined" && "wakeLock" in navigator && window.isSecureContext,
+  wanted() { try { return localStorage.getItem(this.KEY) === "1"; } catch (err) { return false; } },
+  set(on) {
+    try { localStorage.setItem(this.KEY, on ? "1" : "0"); } catch (err) { /* private mode */ }
+    this.sync(this.active);
+  },
+  async sync(active) {
+    this.active = active;
+    if (active && this.wanted() && this.supported && document.visibilityState === "visible") {
+      if (!this.lock) {
+        try {
+          const lock = await navigator.wakeLock.request("screen");
+          if (!this.active || !this.wanted()) { lock.release(); } else {
+            this.lock = lock;
+            lock.addEventListener("release", () => { if (this.lock === lock) this.lock = null; paintAwake(); });
+          }
+        } catch (err) { this.lock = null; }
+      }
+    } else if (this.lock) {
+      const lock = this.lock;
+      this.lock = null;
+      try { await lock.release(); } catch (err) { /* already gone */ }
+    }
+    paintAwake();
+  },
+};
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") Awake.sync(Awake.active); });
+function paintAwake() {
+  const button = document.getElementById("awake-toggle");
+  if (!button) return;
+  const on = Awake.wanted();
+  button.setAttribute("aria-pressed", String(on));
+  button.classList.toggle("on", on && !!Awake.lock);
+  button.disabled = !Awake.supported;
+  button.querySelector(".awake-text").textContent = !Awake.supported
+    ? "Keep screen on isn't available here (needs HTTPS)"
+    : on ? (Awake.lock ? "Screen stays on" : "Screen stays on (waiting)") : "Keep screen on";
+}
 const REDUCED_MOTION = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const SESSION_MILESTONES = [100, 250, 500, 1000];
 const MALF_ICONS = { ftf: "FTF", fte: "FTE", double_feed: "DBL", light_strike: "LS", other: "?" };
@@ -3705,6 +3965,7 @@ async function renderSession(alive) {
       <div class="hero-total"><b id="session-total" data-value="${session.total_rounds}">${num(session.total_rounds)}</b><span>rounds</span></div>
     </section>
     <p class="small muted sync-hint" id="sync-hint" hidden></p>
+    <button class="awake-toggle" type="button" id="awake-toggle" data-action="session-awake" aria-pressed="false"><span class="switch" aria-hidden="true"><i></i></span><span class="awake-text">Keep screen on</span></button>
     <div id="session-guns"></div>
     <button class="ghost" type="button" data-action="session-add-gun">Add a gun</button>
     <div id="session-plan"></div>
@@ -3834,6 +4095,8 @@ async function renderSession(alive) {
     const gun = pageData.session.guns.find((item) => item.firearm_id === gunId);
     noteSheet(gunId, null, `Note · ${gun ? gun.label : ""}`, () => toast("Note saved to the gun"));
   };
+  actions["session-awake"] = () => Awake.set(!Awake.wanted());
+  paintAwake();
   actions["session-menu"] = () => {
     openSheet(`<h2>Session</h2>
       <button class="sheet-action" type="button" data-action="session-add-gun">Add a gun</button>

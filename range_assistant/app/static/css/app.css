@@ -29,8 +29,9 @@
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
+/* Dark: follows the phone unless the app is set to Light; always on when set to Dark (1.12.0). */
 @media (prefers-color-scheme: dark) {
-  :root {
+html:not([data-theme="light"]) {
     color-scheme: dark;
     --bg: #0d1420;
     --card: #17202c;
@@ -51,11 +52,34 @@
     --warn: #ffd48a;
     --warn-bg: #3a2e12;
     --ok: #8ad7a8;
-    --shadow: none;
     --nav: rgba(22, 27, 33, 0.94);
     --photo: #070b12;
   }
 }
+html[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0d1420;
+    --card: #17202c;
+    --text: #e7edf3;
+    --muted: #a8b3bf;
+    --line: #2c353f;
+    --primary: #66b2ff;
+    --primary-ink: #04162e;
+    --brand-bright: #2a86ff;
+    --brand-mid: #0f63dc;
+    --brand-deep: #0642a3;
+    --accent-soft: #1b2c47;
+    --accent-ink: #cfe2ff;
+    --accent-line: #2c4770;
+    --tint: #141d2b;
+    --focus: #7cc0ff;
+    --danger: #ffb4ab;
+    --warn: #ffd48a;
+    --warn-bg: #3a2e12;
+    --ok: #8ad7a8;
+    --nav: rgba(22, 27, 33, 0.94);
+    --photo: #070b12;
+  }
 
 * { box-sizing: border-box; }
 html, body { height: 100%; }
@@ -556,9 +580,11 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
 .ph-acc { background: linear-gradient(135deg, #5b4bb7, #2f7ad8); color: #fff; font-size: 12px; }
 .accent-text { color: var(--accent-ink); }
 .status-chips { margin-top: 4px; }
+/* Dark: follows the phone unless the app is set to Light; always on when set to Dark (1.12.0). */
 @media (prefers-color-scheme: dark) {
-  .badge.status-stolen, .badge.status-lost { background: #3d1714; color: #ffb4ab; border-color: #6b2820; }
+html:not([data-theme="light"]) .badge.status-stolen, html:not([data-theme="light"]) .badge.status-lost { background: #3d1714; color: #ffb4ab; border-color: #6b2820; }
 }
+html[data-theme="dark"] .badge.status-stolen, html[data-theme="dark"] .badge.status-lost { background: #3d1714; color: #ffb4ab; border-color: #6b2820; }
 
 /* 1.3.0: Range Mode */
 .range-mode-btn {
@@ -663,10 +689,13 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
 .mag-chip .mag-svg { transform: scale(0.7); transform-origin: bottom center; }
 .mag-chip small { display: block; color: var(--muted); }
 
+/* Dark: follows the phone unless the app is set to Light; always on when set to Dark (1.12.0). */
 @media (prefers-color-scheme: dark) {
-  .quick-btn.neg { background: #3d1714; border-color: #6b2820; }
-  .malf-btn, .malf-type { border-color: #6b5520; }
+html:not([data-theme="light"]) .quick-btn.neg { background: #3d1714; border-color: #6b2820; }
+html:not([data-theme="light"]) .malf-btn, html:not([data-theme="light"]) .malf-type { border-color: #6b5520; }
 }
+html[data-theme="dark"] .quick-btn.neg { background: #3d1714; border-color: #6b2820; }
+html[data-theme="dark"] .malf-btn, html[data-theme="dark"] .malf-type { border-color: #6b5520; }
 @media (prefers-reduced-motion: reduce) {
   .odo, .fx-float, .fx-brass, .range-mode-btn .pulse { animation: none !important; }
   .mag-btn:active, .quick-btn:active, .malf-btn:active { transform: none; }
@@ -852,7 +881,11 @@ body.range-mode .ghost { background: transparent; border: 1px solid var(--line);
 body.range-mode .primary { background: var(--brand-mid); box-shadow: none; border-radius: var(--r); }
 
 /* 1.3.1: thumbnails stay visible on dark backgrounds */
-@media (prefers-color-scheme: dark) { :root { --photo: #1f2732; } }
+/* Dark: follows the phone unless the app is set to Light; always on when set to Dark (1.12.0). */
+@media (prefers-color-scheme: dark) {
+html:not([data-theme="light"]) { --photo: #1f2732; }
+}
+html[data-theme="dark"] { --photo: #1f2732; }
 body.range-mode { --photo: #1f2732; }
 img.thumb, .slide img, .photo-grid img, .serial-shot { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
 img.thumb { outline: 1px solid var(--line); outline-offset: -1px; color-scheme: light; }
@@ -1078,6 +1111,7 @@ body.privacy .wish-price { letter-spacing: 0.04em; }
 
 /* ===== 1.8.0: Features page. Anything marked f-<id> is hidden while that feature is off. ===== */
 body.off-wishlist .f-wishlist,
+body.off-price_watch .f-price_watch,
 body.off-ammo .f-ammo,
 body.off-batteries .f-batteries,
 body.off-trackers .f-trackers,
@@ -1175,38 +1209,128 @@ body.off-loaners .f-loaners { display: none !important; }
 .gun-thumb.gun-ph { display: flex; align-items: center; justify-content: center; color: #7d8794; padding: 6px; box-sizing: border-box; }
 .gun-thumb.gun-ph svg { width: 100%; height: auto; }
 
+/* 1.11.4: swipe a gun in Needs attention to clear or snooze it */
+.swipe { position: relative; margin: 0 0 10px; border-radius: var(--r, 12px); overflow: hidden; }
+.swipe .row { margin: 0; }
+.swipe-front { position: relative; z-index: 1; transition: transform 0.18s ease-out; touch-action: pan-y; }
+.swipe.dragging .swipe-front { transition: none; }
+.swipe-actions { position: absolute; inset: 0 0 0 auto; display: flex; width: 240px; }
+.swipe-actions button { flex: 1; border: 0; border-radius: 0; color: #fff; font-weight: 750; font-size: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.swipe-actions small { font-weight: 500; font-size: 11px; opacity: 0.85; }
+.swipe-open { background: var(--muted); }
+.swipe-snooze { background: var(--warn); }
+.swipe-clear { background: var(--primary); }
+.swipe:not(.open):not(.dragging) .swipe-actions { visibility: hidden; }
+#toast .toast-undo { background: none; border: 0; color: inherit; font-weight: 800; text-decoration: underline; padding: 0 0 0 6px; }
+.swipe-front { user-select: none; -webkit-user-select: none; }
+.swipe-front img { -webkit-user-drag: none; pointer-events: none; }
+
+/* Cleaning interval on the gun page: always shown, not only in Edit */
+.rounds-of { font-size: 20px; font-weight: 600; color: var(--muted); letter-spacing: 0; }
+.cleaning-interval { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 10px 0 6px; }
+.cleaning-interval .eyebrow { flex-basis: 100%; margin: 0; }
+.cleaning-interval b { font-size: 17px; }
+.swipe-label { flex: 0 0 auto; align-self: center; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.swipe.open .swipe-label { visibility: hidden; }
+
+/* Home tiles carry an icon in the top-right corner */
+.stat.has-icon { padding-right: 52px; }
+.stat-icon { position: absolute; top: 12px; right: 12px; width: 30px; height: 30px; color: var(--brand-mid); opacity: 0.85; }
+.stat-icon[viewBox="0 0 40 24"] { width: 44px; height: 27px; right: 6px; }
+/* Dark: follows the phone unless the app is set to Light; always on when set to Dark (1.12.0). */
+@media (prefers-color-scheme: dark) {
+html:not([data-theme="light"]) .stat-icon { color: var(--accent-ink); opacity: 0.75; }
+}
+html[data-theme="dark"] .stat-icon { color: var(--accent-ink); opacity: 0.75; }
+/* Home tile icons sit centered top to bottom */
+.stat-icon { top: 50%; transform: translateY(-50%); }
+/* Range day rows: a photo from the day on the left */
+.range-row { align-items: center; }
+.ph-range { background: var(--accent-soft); color: var(--brand-mid); }
+.ph-range-icon { width: 60%; height: 60%; }
+/* Touch screens swipe a Needs attention gun row; with a mouse, Snooze and Clear sit on the row instead. */
+.swipe-desk { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .swipe-label { display: none; }
+  .swipe .row { padding-right: 168px; }
+  .swipe-desk { display: flex; gap: 6px; position: absolute; top: 50%; right: 12px; transform: translateY(-50%); }
+  .swipe-desk button { padding: 6px 10px; min-height: 0; font-size: 13px; }
+}
+/* Range Mode: keep the screen on */
+.awake-toggle { display: flex; align-items: center; gap: 10px; width: 100%; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r, 12px); background: var(--card); color: inherit; font-weight: 650; text-align: left; }
+.awake-toggle .switch { flex: 0 0 auto; }
+.awake-toggle[aria-pressed="true"] .switch { background: var(--brand-mid); }
+.awake-toggle[aria-pressed="true"] .switch i { transform: translateX(20px); }
+.awake-toggle .switch { margin-left: 0; }
+.awake-toggle:disabled { opacity: 0.6; font-weight: 500; font-size: 13px; }
+
+/* 1.12.0: price watch on wish-list links */
+.price-link { margin: 0 0 10px; }
+.price-link .guide-row { margin-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.price-panel { background: var(--card); border-top: 1px solid var(--line); border-radius: 0 0 var(--r, 12px) var(--r, 12px); padding: 6px 12px 10px; }
+.price-toggle { display: flex; align-items: center; width: 100%; border: 0; background: none; padding: 6px 0; font-weight: 650; text-align: left; color: inherit; }
+.price-status { margin: 4px 0; }
+.price-status.ok b { font-size: 17px; margin-right: 2px; }
+.price-status.bad { color: var(--warn); }
+.price-history { margin: 2px 0 8px; }
+.ph-price { background: linear-gradient(155deg, #2c3542 0%, #1d242e 100%); color: #7bd88f; }
+.ph-price svg { width: 26px; height: 26px; }
+.attn-price { align-items: flex-start; border-left: 3px solid #2e9e57; }
+.attn-price.bad { border-left-color: var(--warn); }
+.attn-price.bad .ph-price { color: #e8b04a; }
+
+/* Range days as photo tiles, 3 to a row, stats on the photo */
+.day-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 12px; }
+.day-tile { position: relative; aspect-ratio: 1 / 1; padding: 0; border: 0; border-radius: var(--r, 12px); overflow: hidden; background: var(--brand-grad); color: #fff; text-align: left; display: block; }
+.day-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.day-tile::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0) 32%, rgba(0,0,0,0) 45%, rgba(0,0,0,0.78) 100%); pointer-events: none; }
+.day-tile-ph { position: absolute; inset: 0; display: grid; place-items: center; }
+.day-tile-icon { width: 46%; height: 46%; color: rgba(255,255,255,0.28); }
+.day-tile-date, .day-tile-stats { position: absolute; z-index: 1; left: 8px; right: 8px; text-shadow: 0 1px 2px rgba(0,0,0,0.5); }
+.day-tile-date { top: 7px; font-size: 12px; font-weight: 700; }
+.day-tile-stats { bottom: 7px; display: flex; flex-direction: column; line-height: 1.15; }
+.day-tile-stats b { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+.day-tile-stats small { font-size: 11px; font-weight: 600; opacity: 0.92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.day-tile-place { font-weight: 500 !important; opacity: 0.8 !important; }
+.appearance .chips { margin: 6px 0 4px; }
+/* Price alerts swipe like the gun rows: the store link sits in the swipe actions too */
+.swipe-actions a { flex: 1; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 750; font-size: 14px; text-decoration: none; }
+.swipe-store { background: var(--brand-mid); }
+.attn-price.bad { border-left-color: var(--warn); }
+.swipe-desk a.btn { padding: 6px 10px; min-height: 0; font-size: 13px; margin: 0; }
+
 /* ===== Range Guide and planned range days (1.12) ===== */
 body.off-range_guide .f-range_guide { display: none !important; }
-.guide-hero { border: 1px solid #3a424d; border-radius: 14px; padding: 16px; margin-bottom: 14px; background: linear-gradient(160deg, #1d2229 40%, #232a33); }
+.guide-hero { border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 14px; background: linear-gradient(160deg, var(--card) 40%, var(--tint)); }
 .guide-hero-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
 .guide-hero-actions button { flex: 1 1 140px; min-height: 48px; }
-.guide-sec { border: 1px solid #333b45; border-radius: 12px; background: #1b2026; margin-bottom: 10px; padding: 0 14px 6px; }
+.guide-sec { border: 1px solid var(--line); border-radius: 12px; background: var(--card); margin-bottom: 10px; padding: 0 14px 6px; }
 .guide-sec > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; min-height: 52px; font-weight: 700; letter-spacing: 0.01em; }
 .guide-sec > summary::-webkit-details-marker { display: none; }
 .guide-sec > summary::after { content: "▾"; color: var(--muted); margin-left: 10px; transition: transform 0.15s; }
 .guide-sec:not([open]) > summary::after { transform: rotate(-90deg); }
 .gs-title { flex: 1; }
-.gs-count { font-size: 11px; color: var(--muted); border: 1px solid #3a424d; border-radius: 999px; padding: 1px 8px; }
+.gs-count { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
 .gs-sum { margin: 0 0 8px; }
-.guide-item { border-top: 1px solid #2c333c; padding: 12px 0; }
+.guide-item { border-top: 1px solid var(--line); padding: 12px 0; }
 .guide-item h3 { margin: 0 0 4px; font-size: 15px; }
 .guide-item p { margin: 0 0 8px; line-height: 1.45; }
 .guide-item.drill h3::before { content: "◎ "; color: #c9a046; }
 .guide-steps { margin: 0 0 8px; padding-left: 20px; line-height: 1.45; }
 .guide-log { color: var(--muted); }
-.app-callout { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; margin: 0 0 8px; padding: 9px 10px; border: 1px solid #2f3b4a; border-left: 3px solid #4f7fbf; border-radius: 8px; background: rgba(79, 127, 191, 0.07); color: inherit; font-size: 13px; line-height: 1.35; min-height: 44px; }
-.app-callout .ac-tag { flex: none; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #8cb8ff; }
+.app-callout { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; margin: 0 0 8px; padding: 9px 10px; border: 1px solid var(--line); border-left: 3px solid var(--brand-mid, #4f7fbf); border-radius: 8px; background: var(--accent-soft); color: inherit; font-size: 13px; line-height: 1.35; min-height: 44px; }
+.app-callout .ac-tag { flex: none; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-ink); }
 .app-callout .chev { margin-left: auto; color: var(--muted); }
 .add-plan { min-height: 40px; }
 .plan-head .plan-guns { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
-.plan-gun-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border: 1px solid #3a424d; border-radius: 999px; font-size: 13px; background: #22272f; }
+.plan-gun-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; background: var(--tint); }
 .gun-thumb.sm { width: 28px; height: 28px; border-radius: 50%; padding: 3px; }
 .plan-gun { display: flex; align-items: center; gap: 10px; }
 .plan-gun input[type=checkbox] { width: 22px; height: 22px; flex: none; }
-.plan-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #2a313a; min-height: 52px; }
+.plan-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); min-height: 52px; }
 .plan-row.compact { min-height: 44px; padding: 2px 0; border: 0; }
-.plan-box { flex: none; width: 36px; height: 36px; border-radius: 9px; border: 1px solid #4a5361; background: #22272f; color: #9bd0a8; font-size: 20px; font-weight: 800; line-height: 1; display: flex; align-items: center; justify-content: center; touch-action: manipulation; }
-.plan-row.done .plan-box { background: #1f3326; border-color: #3f7a52; }
+.plan-box { flex: none; width: 36px; height: 36px; border-radius: 9px; border: 1px solid var(--line); background: var(--tint); color: #2e9d5c; font-size: 20px; font-weight: 800; line-height: 1; display: flex; align-items: center; justify-content: center; touch-action: manipulation; }
+.plan-row.done .plan-box { background: color-mix(in srgb, #2e9d5c 18%, var(--card)); border-color: #2e9d5c; }
 .plan-row.done .plan-text b, .plan-row.done .plan-text.static { text-decoration: line-through; opacity: 0.6; }
 .plan-text { flex: 1; min-width: 0; text-align: left; background: none; border: 0; color: inherit; padding: 6px 0; display: flex; flex-direction: column; gap: 2px; font: inherit; }
 .plan-text.static { flex-direction: row; align-items: center; }
@@ -1214,33 +1338,21 @@ body.off-range_guide .f-range_guide { display: none !important; }
 .plan-add { display: flex; gap: 8px; margin: 10px 0 6px; }
 .plan-add input { flex: 1; min-height: 44px; }
 .plan-add button { min-width: 72px; min-height: 44px; }
-.plan-card { border: 1px solid #3a424d; border-left: 3px solid #c9a046; border-radius: 12px; background: #1d2229; padding: 12px 14px; margin: 0 0 12px; }
+.plan-card { border: 1px solid var(--line); border-left: 3px solid #c9a046; border-radius: 12px; background: var(--card); padding: 12px 14px; margin: 0 0 12px; }
 .plan-card .plan-goals { margin: 2px 0 8px; line-height: 1.4; }
 .plan-card-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 6px; }
 .plan-card-foot .linkish { min-height: 40px; }
 
 /* Linked plan under the gun tiles in live Range Mode: compact and out of the way of tapping. */
 #session-plan:empty { display: none; }
-.live-plan { margin: 18px 0 6px; border: 1px solid #333b45; border-radius: 12px; background: #1b2026; padding: 0 12px 8px; }
+.live-plan { margin: 18px 0 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 0 12px 8px; }
 .live-plan > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; font-weight: 700; font-size: 14px; }
 .live-plan > summary::-webkit-details-marker { display: none; }
 .live-plan > summary::after { content: "▾"; color: var(--muted); }
 .live-plan:not([open]) > summary::after { transform: rotate(-90deg); }
 .live-plan .eyebrow { margin: 8px 0 2px; }
 .live-plan-goals { margin: 4px 0 6px; font-size: 14px; line-height: 1.4; }
-.live-plan-row { width: 100%; background: none; border-width: 0 0 1px; border-color: #2a313a; color: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
-.live-plan-row .plan-box { width: 32px; height: 32px; font-size: 18px; }
-
-/* Linked plan under the gun tiles in live Range Mode: compact and out of the way of tapping. */
-#session-plan:empty { display: none; }
-.live-plan { margin: 18px 0 6px; border: 1px solid #333b45; border-radius: 12px; background: #1b2026; padding: 0 12px 8px; }
-.live-plan > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; font-weight: 700; font-size: 14px; }
-.live-plan > summary::-webkit-details-marker { display: none; }
-.live-plan > summary::after { content: "▾"; color: var(--muted); }
-.live-plan:not([open]) > summary::after { transform: rotate(-90deg); }
-.live-plan .eyebrow { margin: 8px 0 2px; }
-.live-plan-goals { margin: 4px 0 6px; font-size: 14px; line-height: 1.4; }
-.live-plan-row { width: 100%; background: none; border-width: 0 0 1px; border-color: #2a313a; color: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
+.live-plan-row { width: 100%; background: none; border-width: 0 0 1px; border-color: var(--line); color: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
 .live-plan-row .plan-box { width: 32px; height: 32px; font-size: 18px; }
 
 /* Range page: two equal mirrored tiles (start / plan). */
@@ -1249,24 +1361,24 @@ body.off-range_guide .f-range_guide { display: none !important; }
 .range-tile {
   display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 4px;
   min-height: 176px; padding: 16px 10px 14px; text-align: center; cursor: pointer; font: inherit; color: var(--text);
-  border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(160deg, #1d2229 40%, #232a33);
+  border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(160deg, var(--card) 40%, var(--tint));
   touch-action: manipulation;
 }
-.range-tile:active { background: #232a33; }
+.range-tile:active { background: var(--tint); }
 .range-tile b { font-size: 15px; letter-spacing: 0.01em; margin-top: 6px; }
 .range-tile .tile-sub { color: var(--muted); font-size: 12px; line-height: 1.3; }
 .tile-art { position: relative; display: flex; align-items: center; justify-content: center; width: 104px; height: 104px; }
 .tile-art svg { width: 104px; height: 104px; }
 .tile-word { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 900; letter-spacing: 0.12em; color: #f3e6c4; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8); pointer-events: none; }
 .bullseye .be-outer { fill: #262c34; stroke: #c9a046; stroke-width: 2.5; }
-.bullseye .be-ring { fill: #2f3640; stroke: #4a5361; stroke-width: 1.5; }
+.bullseye .be-ring { fill: #2f3640; stroke: var(--line); stroke-width: 1.5; }
 .bullseye .be-mid { fill: #3a2f1c; stroke: #c9a046; stroke-width: 1.5; }
 .bullseye .be-core { fill: #8a2a22; stroke: #d4574b; stroke-width: 1.5; }
 .bullseye .be-cross { stroke: #c9a046; stroke-width: 2.5; stroke-linecap: round; }
 .range-tile.live .bullseye .be-outer { stroke: #e0451f; }
 .range-tile.live .bullseye .be-core { fill: #b3261e; }
-.plan-icon .pi-board { fill: #262c34; stroke: #4a5361; stroke-width: 2.5; }
-.plan-icon .pi-clip { fill: #3a424d; stroke: #c9a046; stroke-width: 1.5; }
+.plan-icon .pi-board { fill: #262c34; stroke: var(--line); stroke-width: 2.5; }
+.plan-icon .pi-clip { fill: var(--line); stroke: #c9a046; stroke-width: 1.5; }
 .plan-icon .pi-ring { fill: none; stroke: #c9a046; stroke-width: 2.5; }
 .plan-icon .pi-core { fill: #8a2a22; stroke: #d4574b; stroke-width: 1.5; }
 .plan-icon .pi-cross { stroke: #c9a046; stroke-width: 2; stroke-linecap: round; }

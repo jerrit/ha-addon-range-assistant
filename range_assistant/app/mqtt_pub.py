@@ -135,6 +135,7 @@ def collect_snapshot(conn, today, warning_days: int) -> dict:
             "needs_attention": len(home["needs_attention"]),
             "batteries_due": home["batteries_due"] if on["batteries"] else None,
             "recalls_new": home["recalls_new"] if on["recall_watch"] else None,
+            "price_alerts": home["price_alerts"] if on["price_watch"] and on["wishlist"] else None,
             "ammo_on_hand": home["ammo_on_hand"] if on["ammo"] else None,
             "session_active": live is not None,
             "session_rounds": live["total_rounds"] if live else 0,
@@ -288,6 +289,16 @@ def build_messages(snapshot: dict, prefix: str = "homeassistant") -> list[tuple[
             str(stats.get("recalls_new", 0)),
             state_class="measurement",
             icon="mdi:alert-octagon-outline",
+        )
+    if stats.get("price_alerts") is not None:
+        add_sensor(
+            collection,
+            "ra_price_alerts",
+            "Price watch alerts",
+            "range_assistant/collection/price_alerts",
+            str(stats.get("price_alerts", 0)),
+            state_class="measurement",
+            icon="mdi:tag-arrow-down-outline",
         )
     if stats.get("ammo_on_hand") is not None:
         add_sensor(
@@ -479,6 +490,9 @@ def supervisor_mqtt() -> dict | None:
     return data
 
 
+RETRY_SECONDS = 60
+
+
 class MqttPublisher:
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -489,14 +503,35 @@ class MqttPublisher:
         self._known: set[str] = set()
         self._topics_path = settings.data_dir / "mqtt_topics.json"
         self._broker = None
+        self._stopping = threading.Event()
+        self._retry: threading.Thread | None = None
 
     def start(self) -> None:
+        if self._try_start():
+            return
+        log.warning(
+            "MQTT is enabled but no broker is configured and the Supervisor MQTT service was not found. "
+            "Retrying every %s seconds.",
+            RETRY_SECONDS,
+        )
+        # Mosquitto may be installed or started after this add-on, so keep looking.
+        self._retry = threading.Thread(target=self._retry_loop, name="mqtt-resolve", daemon=True)
+        self._retry.start()
+
+    def _retry_loop(self) -> None:
+        while not self._stopping.wait(RETRY_SECONDS):
+            try:
+                if self._try_start():
+                    if self._stopping.is_set():  # stop() ran while this was connecting
+                        self.stop()
+                    return
+            except Exception:
+                log.exception("MQTT start failed; retrying")
+
+    def _try_start(self) -> bool:
         broker = self._resolve()
         if broker is None:
-            log.warning(
-                "MQTT is enabled but no broker is configured and the Supervisor MQTT service was not found"
-            )
-            return
+            return False
         host, port, username, password, use_tls = broker
         self._broker = (host, port)
         self._known = self._load_known()
@@ -516,8 +551,10 @@ class MqttPublisher:
         client.loop_start()
         self._client = client
         log.info("MQTT connecting to %s:%s", host, port)
+        return True
 
     def stop(self) -> None:
+        self._stopping.set()
         client = self._client
         if client is None:
             return
@@ -576,7 +613,11 @@ class MqttPublisher:
             log.warning("Could not record MQTT topics")
 
     def _on_connect(self, client, userdata, flags, reason_code, properties):
-        if int(reason_code) != 0:
+        # paho 2.x passes a ReasonCode (2.2 dropped int() on it); older code paths pass an int.
+        failed = getattr(reason_code, "is_failure", None)
+        if failed is None:
+            failed = int(reason_code) != 0
+        if failed:
             log.warning("MQTT connection refused (%s)", reason_code)
             self.connected = False
             return

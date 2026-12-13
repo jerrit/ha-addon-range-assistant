@@ -14,7 +14,7 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-APP_VERSION = "1.11.3"
+APP_VERSION = "1.13.0"
 
 
 @dataclass
@@ -35,6 +35,7 @@ class Settings:
     reset_pin: bool = False
     recall_watch: bool = True
     recall_notify: str = ""
+    price_notify: str = ""
     version: str = APP_VERSION
 
     def ensure_dirs(self) -> None:
@@ -116,4 +117,6 @@ def load_settings() -> Settings:
         reset_pin=as_bool(pick("RESET_PIN", "reset_pin", False)),
         recall_watch=as_bool(pick("RECALL_WATCH", "recall_watch", True), True),
         recall_notify=str(pick("RECALL_NOTIFY", "recall_notify", "") or "").strip(),
+        # Price alerts use their own service, or the recall one when it is left empty.
+        price_notify=str(pick("PRICE_NOTIFY", "price_notify", "") or "").strip(),
     )

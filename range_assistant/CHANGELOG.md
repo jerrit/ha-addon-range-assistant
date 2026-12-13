@@ -1,14 +1,55 @@
 # Changelog
 
-## Unreleased (branch `next`)
+## 1.13.0
 
 - **Range Guide.** More → Range Guide: collapsible best-practices sections (before you go, at the range, after, safety and etiquette, a drill library, first trip with a new gun, bringing a new shooter) with subtle "In the app" callouts. Callouts for features you switched off are hidden.
 - **Plan a range day.** Date, range, guns, goals and notes. Each tip and drill has an "Add to plan" button that adds an editable to-do. Plans list shows upcoming and past.
 - **Packing checklist.** Every plan starts with the guide's packing list plus a "Pack" and a "Load mags" item for each planned gun. Check, add and remove items; it stays saved.
 - **Range Mode.** If a plan exists for today (or tomorrow), the start screen shows its goals and to-dos, links to the checklist, and preselects its guns. The session is linked to the plan, and the plan is marked shot when the session ends.
-- New tables for plans, guns, to-dos and checklist items (migration 12, with a backup first). They are part of export and restore; older backups still restore. New feature switch "Range Guide & planning" (on by default). Nothing is sent to MQTT.
+- New tables for plans, guns, to-dos and checklist items (migration 14, with a backup first). They are part of export and restore; older backups still restore. New feature switch "Range Guide & planning" (on by default). Nothing is sent to MQTT.
 - **Plan in live Range Mode.** While a session is running, the linked plan's goals, to-dos and packing checklist sit below the gun tiles, so you scroll down to them. Items can be ticked there and stay in sync with the plan. Ticks are saved on the device first and sent later if there is no signal, the same way taps are. Hidden when the session has no plan or Range Guide is off.
 - **Range page.** Two equal tiles side by side replace the old start button: the left tile starts a range day (or goes back to a running session) behind a bullseye with START on it, and the right tile, "Plan your range day", opens the plans. With Range Guide off, the plan tile is hidden and the start tile fills the width.
+
+## 1.12.0
+
+- **Price alerts swipe like the gun alerts:** Open, Store and Dismiss.
+- **Range days as photo tiles.** On the Range tab and under Recent range days on Home, each range day is a square tile, three to a row, showing a photo from the day with the date, rounds, guns and place on it. Days without a photo get a target on the app's blue.
+- **Light and dark mode setting.** More → Appearance: System (follows your phone, as before), Light or Dark. Saved on each device.
+- **Price watch.** Each wish-list link has a **Watch price** switch. The app reads the price from the store page right away and then once a day, keeps a short history and the lowest price, and alerts under **Price alerts** at the top of the Wish list and through Home Assistant when the price drops (and when it's at or under your target) or goes up (on the page only, not sent to your phone), when it goes out of or back in stock, and when the link stops working (page gone, no price, or blocked or unreachable 3 checks in a row). Stores that refuse automated checks show **Blocked**. New option `price_notify`; new sensor `sensor.ra_price_alerts`; a new switch in More → Features. Editing a wish keeps the watch and history of unchanged links.
+- **Range Mode says "Count every bullet"** on Home and the Range tab.
+- **Open in the swipe.** Swiping a gun in Needs attention now shows **Open** next to Snooze and Clear, to go straight to the gun.
+
+## 1.11.8
+
+- **Faster updates.** Home Assistant now downloads a ready-made image (amd64 and aarch64, built on GitHub for each release) instead of building the add-on on your machine, so an update takes seconds instead of several minutes. Nothing else changes.
+
+## 1.11.7
+
+- **Keep screen on in Range Mode.** A toggle under the session header stops the phone from dimming and locking while Range Mode is open. It's remembered on that phone and released when you leave Range Mode. Browsers only allow this over HTTPS (for example your Nabu Casa or other https address); on plain http the toggle says it isn't available.
+- **Clear and Snooze with a mouse.** On a computer, Needs attention gun rows show **Snooze** and **Clear** buttons on the right instead of the "‹ Swipe" label. Phones and tablets keep the swipe and the label.
+
+## 1.11.6
+
+- **MQTT sensors work.** With paho-mqtt 2.2 the first connection to Mosquitto crashed MQTT's background thread, so no sensors were published.
+- **Range day rows have a photo** on the left, like gun rows, on Home and the Range tab: the day's first target photo, or else the main photo of a gun shot that day, or a target icon.
+- **Military ammo can** icon on the Lifetime rounds tile, and the Home tile icons are centered top to bottom.
+
+## 1.11.5
+
+- **Icons on the Home tiles.** Firearms shows a pistol, Rounds this year a row of cartridges, Lifetime rounds an ammo box, and Since the range a target.
+- **Gun rows in Needs attention are labeled "‹ Swipe"** on the right, so it's clear they can be swiped for Clear and Snooze. The swipe itself is unchanged.
+- **Cleaning interval shown on the gun page.** Under Rounds since cleaning the page shows the count against the interval ("120 / 500") and a **Cleaning interval** line ("Every 500 rounds or 90 days", with days since cleaning). With none set it says **Not set** with a **Set one** link. It stays visible, and editable, even when Maintenance and wear parts is turned off; that switch now hides only the progress bar, due reminders and wear parts.
+- **Tapping a blurred serial photo opens it unblurred again.** In privacy mode the serial close-up stays blurred on the page, and tapping it shows the full photo, as before 1.11.4.
+
+## 1.11.4
+
+- **Only Home Assistant can reach the app.** Other add-ons on the internal network could open the app directly on port 8099 and skip Home Assistant's login (a PIN was the only thing in the way). The app now answers only Home Assistant's ingress proxy, and no longer trusts forwarded-address headers from anyone else.
+- **MQTT finds Mosquitto again.** With the MQTT host left empty, the add-on now asks Supervisor for the Mosquitto login (it was missing the `mqtt` service permission, so no sensors appeared). If Mosquitto isn't running yet, it keeps checking every minute instead of giving up until a restart.
+- **Deleting a gun no longer refunds its ammo.** A firearm (or loaner) that is on a range day or in the running session can't be deleted, since that would empty those range days and put the rounds it fired back into ammo on hand. Mark it sold or transferred instead.
+- **Swipe to clear or snooze in Needs attention.** On Home, swipe a gun left to reveal **Snooze** (hides it for 30 days) and **Clear** (hides it until something new comes up, such as cleaning coming due again). A toast offers **Undo**, and "N cleared or snoozed · Show again" under the list brings them all back. The home-screen MQTT count follows what is shown. Dismissals are kept in backups.
+- **Value is no longer a "Needs attention" item.** A firearm without a value isn't listed on the home screen for it. Serial, photo and receipt are still flagged.
+- **Removed More → Photo location data.** That page was a one-time cleanup for photos saved before 1.1.0. Location and camera data are still removed from every photo when it is uploaded. If you ran the cleanup, its `/data/backups/location-originals-…` folder still holds the original photos with their location data; delete it once you no longer need it.
+- **Privacy mode covers the full-size serial photo.** Tapping a blurred serial close-up opens it blurred, and "Copy serial" no longer shows the serial on screen when the clipboard isn't available.
 
 ## 1.11.3
 

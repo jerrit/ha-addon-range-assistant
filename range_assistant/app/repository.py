@@ -174,7 +174,12 @@ TABLES.update(
             "id", "firearm_id", "source_id", "source_name", "url", "title", "snippet", "fingerprint", "first_seen",
             "status", "notified", "updated_at",
         ],
-        "wishlist_links": ["id", "wish_id", "title", "url", "sort_order"],
+        "wishlist_links": [
+            "id", "wish_id", "title", "url", "sort_order", "watch", "price_status", "price_cents", "price_currency",
+            "in_stock", "low_cents", "checked_at", "fail_count", "problem_alerted", "price_note",
+        ],
+        "price_history": ["id", "link_id", "checked_at", "price_cents", "in_stock"],
+        "price_alerts": ["id", "link_id", "kind", "message", "price_cents", "created_at", "seen"],
         "firearm_guides": ["id", "firearm_id", "title", "url", "sort_order", "created_at"],
         "range_sessions": ["id", "status", "started_at", "ended_at", "location", "range_day_id", "created_at", "plan_id"],
         "range_plans": ["id", "plan_date", "location", "goals", "notes", "range_day_id", "created_at", "updated_at"],
@@ -187,6 +192,7 @@ TABLES.update(
         "malfunctions": ["id", "range_day_id", "firearm_id", "malfunction_type", "notes", "created_at"],
         "firearm_notes": ["id", "firearm_id", "noted_on", "body", "created_at", "updated_at"],
         "round_adjustments": ["id", "firearm_id", "rounds", "happened_on", "happened_at", "time_explicit", "reason", "created_at", "updated_at"],
+        "attention_dismissals": ["id", "firearm_id", "kind", "reasons", "until", "created_at"],
     }
 )
 
@@ -214,6 +220,9 @@ ADDED_TABLES = {
     "firearm_guides",
     "battery_changes",
     "recall_hits",
+    "attention_dismissals",
+    "price_history",
+    "price_alerts",
     "range_plans",
     "range_plan_guns",
     "range_plan_todos",
@@ -238,6 +247,10 @@ ADDED_COLUMNS: dict[str, dict] = {
     "wishlist": {**_TRACKER_DEFAULTS, "loaner_id": None},
     "accessories": {"battery_type": "", "battery_changed_on": None, "battery_interval_months": None},
     "magazines": {"style": "auto", "baseplate": "auto"},
+    "wishlist_links": {
+        "watch": 0, "price_status": "", "price_cents": None, "price_currency": "", "in_stock": None, "low_cents": None,
+        "checked_at": None, "fail_count": 0, "problem_alerted": "", "price_note": "",
+    },
     "range_sessions": {"plan_id": None},
 }
 
@@ -279,6 +292,9 @@ IMPORT_ORDER = [
     "firearm_guides",
     "battery_changes",
     "recall_hits",
+    "attention_dismissals",
+    "price_history",
+    "price_alerts",
 ]
 
 
@@ -829,6 +845,19 @@ def update_firearm(conn: sqlite3.Connection, firearm_id: int, data: dict, today:
 
 def delete_firearm(conn: sqlite3.Connection, firearm_id: int) -> list[str]:
     _require_firearm(conn, firearm_id)
+    # Ammo on hand is worked out from range_day_firearms, which cascades with the gun, so deleting
+    # a gun with range history would put its fired rounds back in stock and empty its range days.
+    used = conn.execute("SELECT COUNT(*) FROM range_day_firearms WHERE firearm_id = ?", (firearm_id,)).fetchone()[0]
+    live = conn.execute(
+        "SELECT COUNT(*) FROM range_session_guns sg JOIN range_sessions s ON s.id = sg.session_id WHERE sg.firearm_id = ? AND s.status = 'active'",
+        (firearm_id,),
+    ).fetchone()[0]
+    if used or live:
+        raise Conflict(
+            "This firearm is on a range day or in the running session, so deleting it would lose that history "
+            "and put its fired rounds back in your ammo count. Mark it sold or transferred instead, "
+            "or remove it from those range days first."
+        )
     serial_ids = [
         row[0]
         for row in conn.execute("SELECT id FROM firearm_serials WHERE firearm_id = ?", (firearm_id,))
@@ -1324,6 +1353,18 @@ def list_range_days(conn: sqlite3.Connection) -> list[dict]:
             """,
             (row["id"],),
         ).fetchone()
+        # No target photo: use the main photo of a gun shot that day, for the row thumbnail.
+        gun_photo = None
+        if cover is None:
+            gun_photo = conn.execute(
+                """
+                SELECT p.id FROM range_day_firearms rdf
+                JOIN photos p ON p.owner_type = 'firearm' AND p.owner_id = rdf.firearm_id AND p.kind = 'gallery'
+                WHERE rdf.range_day_id = ?
+                ORDER BY rdf.rounds DESC, rdf.id, p.id LIMIT 1
+                """,
+                (row["id"],),
+            ).fetchone()
         out.append(
             {
                 "id": row["id"],
@@ -1337,6 +1378,7 @@ def list_range_days(conn: sqlite3.Connection) -> list[dict]:
                 "gun_count": int(agg[0]),
                 "total_rounds": int(agg[1]),
                 "cover_photo_id": cover[0] if cover else None,
+                "thumb_photo_id": cover[0] if cover else (gun_photo[0] if gun_photo else None),
                 "created_at": row["created_at"],
                 "updated_at": row["updated_at"],
             }
@@ -1628,7 +1670,7 @@ def delete_license(conn: sqlite3.Connection, license_id: int) -> list[str]:
     return names
 
 
-def dashboard(conn: sqlite3.Connection, today: date, window: int) -> dict:
+def dashboard(conn: sqlite3.Connection, today: date, window: int, apply_dismissals: bool = True) -> dict:
     everything = list_firearms(conn)
     firearms = [gun for gun in everything if gun["status"] == "owned"]
     # Rounds he fired in loaner guns count toward "rounds you fired", but loaners are not collection guns.
@@ -1660,13 +1702,24 @@ def dashboard(conn: sqlite3.Connection, today: date, window: int) -> dict:
 
     due_batteries = batteries.due_items(conn, today) if on["batteries"] else []
     recall_hits = recalls.new_hits(conn) if on["recall_watch"] else []
+    from app import price_watch
+
+    price_alerts = price_watch.open_alerts(conn) if on["price_watch"] and on["wishlist"] else []
+    # Home shows nothing from the wish list, so price alerts live on the Wish list page; only the count is kept for MQTT.
     attention = needs_attention(firearms, all_licenses, ammo, due_batteries, recall_hits)
+    attention_hidden = 0
+    if apply_dismissals:
+        from app import attention as attention_marks
+
+        attention, attention_hidden = attention_marks.apply(conn, attention, today)
 
     return {
         "needs_attention": attention,
+        "attention_hidden": attention_hidden,
         "wishlist_count": wishlist.open_count(conn) if on["wishlist"] else 0,
         "batteries_due": len(due_batteries),
         "recalls_new": len([item for item in attention if item["type"] == "recall"]),
+        "price_alerts": len(price_alerts),
         "ammo_on_hand": sum(max(0, line["on_hand"]) for line in ammo),
         "ammo_low_count": sum(1 for line in ammo if line["low_stock"]),
         "ammo_lot_count": len(ammo),
@@ -1932,8 +1985,6 @@ def needs_attention(
             missing.append("No serial")
         if not gun["cover_photo_id"]:
             missing.append("No photo")
-        if gun["current_value"] is None:
-            missing.append("No value")
         if not gun.get("receipt_count"):
             missing.append("No receipt")
         if urgent or missing:

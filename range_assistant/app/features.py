@@ -18,6 +18,7 @@ PREFIX = "feature."
 # (id, name, one-line description, group)
 FEATURES: tuple[tuple[str, str, str, str], ...] = (
     ("wishlist", "Wish list", "Guns, optics and gear you want, with links and target prices.", "Collection"),
+    ("price_watch", "Price watch", "A daily price check of wish-list links, with alerts when a price drops or a link stops working.", "Collection"),
     ("ammo", "Ammo tracking", "Inventory by caliber and load, low-stock alerts, and ammo used on range days.", "Collection"),
     ("batteries", "Optic and light batteries", "Battery type, last change and due reminders for red dots and lights.", "Collection"),
     ("trackers", "AirTag and tracker tags", "A tag name and a Find My shortcut on bags, lock boxes, safes and guns.", "Collection"),
@@ -95,6 +96,7 @@ def listing(conn: sqlite3.Connection) -> list[dict]:
 # prefs) are handled inside their own routes so the rest of the app keeps working.
 _GATES = (
     (re.compile(r"^/api/wishlist(/|$)"), "wishlist"),
+    (re.compile(r"^/api/price-watch(/|$)"), "price_watch"),
     (re.compile(r"^/api/loaners(/|$)"), "loaners"),
     (re.compile(r"^/api/range-guide(/|$)"), "range_guide"),
     (re.compile(r"^/api/range-plans(/|$)"), "range_guide"),

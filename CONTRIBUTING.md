@@ -27,6 +27,7 @@ The tests use temporary directories, need no network and no Home Assistant, and 
 4. Run the full test suite, and build the image: `docker build -t range-assistant range_assistant`.
 5. Keep the pinned base `FROM python:3.12-slim-bookworm`. Do not reintroduce `ARG BUILD_FROM`; Supervisor may pass an Alpine base, which this add-on ignores on purpose.
 6. Keep static URLs relative, so the UI works behind Home Assistant ingress.
+7. Push the release to a `release/<version>` branch first, wait for **Publish image** to go green, then push it to `main`. The version change in `config.yaml` starts **Publish image** (`.github/workflows/publish.yml`), which pushes `ghcr.io/jerrit/{arch}-addon-range_assistant:<version>` for amd64 and aarch64. Wait until it is green before updating in Home Assistant; until then the update can't download its image.
 
 ## Data-safety rules
 

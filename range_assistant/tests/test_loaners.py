@@ -263,3 +263,31 @@ def test_migration_v11_backs_up_first(tmp_path):
     assert list(backups.glob("pre-migrate-v10-*.db"))
     row = conn.execute("SELECT is_loaner, owner_name FROM firearms").fetchone()
     assert tuple(row) == (0, "")
+
+
+def test_firearm_with_range_history_cannot_be_deleted(client):
+    http, _data = client
+    gun = http.post("/api/firearms", json={"make": "Glock", "model": "19", "caliber": "9mm"}).json()
+    ammo = http.post("/api/ammo", json={"caliber": "9mm", "brand": "Federal", "quantity": 1000}).json()
+    day = http.post("/api/range-days", json={"shot_date": "2026-11-01", "guns": [{"firearm_id": gun["id"], "rounds": 200, "ammo_id": ammo["id"]}]})
+    assert day.status_code in (200, 201), day.text
+    before = http.get(f"/api/ammo/{ammo['id']}").json()
+    response = http.delete(f"/api/firearms/{gun['id']}")
+    assert response.status_code == 409
+    assert "sold or transferred" in response.json()["detail"]
+    assert http.get(f"/api/firearms/{gun['id']}").status_code == 200
+    assert http.get(f"/api/ammo/{ammo['id']}").json() == before
+
+
+def test_loaner_history_survives_the_generic_delete_route(client):
+    http, _data = client
+    loaner_id = _loaner(http, name="Sig P365")["id"]
+    day = http.post("/api/range-days", json={"shot_date": "2026-11-02", "guns": [{"firearm_id": loaner_id, "rounds": 50}]})
+    assert day.status_code in (200, 201), day.text
+    assert http.delete(f"/api/firearms/{loaner_id}").status_code == 409
+
+
+def test_firearm_without_history_still_deletes(client):
+    http, _data = client
+    gun = http.post("/api/firearms", json={"make": "Ruger", "model": "10/22", "caliber": ".22 LR"}).json()
+    assert http.delete(f"/api/firearms/{gun['id']}").status_code in (200, 204)

@@ -45,3 +45,9 @@ configuration:
       Optional. A Home Assistant notify service such as
       notify.mobile_app_your_phone, called once for each new possible recall.
       The message names the make, model and notice only.
+  price_notify:
+    name: Price watch notification service
+    description: >-
+      Optional. A Home Assistant notify service such as
+      notify.mobile_app_your_phone for price drops, stock changes and links that
+      stop working. Leave empty to use the recall notification service.

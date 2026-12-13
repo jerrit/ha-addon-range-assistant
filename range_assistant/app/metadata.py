@@ -19,7 +19,6 @@ from PIL import Image
 log = logging.getLogger(__name__)
 
 _ORIENTATION = 0x0112
-_GPS_IFD = 0x8825
 
 
 def _jpeg_orientation(raw: bytes) -> int | None:
@@ -193,18 +192,3 @@ def strip_metadata(raw: bytes, image_format: str | None) -> bytes:
     except Exception:
         log.warning("Metadata removal failed for a %s file; it was kept as-is", fmt)
     return raw
-
-
-def has_location(raw: bytes) -> bool:
-    """True when the photo carries GPS tags."""
-    try:
-        with Image.open(io.BytesIO(raw)) as image:
-            exif = image.getexif()
-            if _GPS_IFD in exif:
-                return True
-            xmp = image.info.get("xmp") or image.info.get("XML:com.adobe.xmp") or b""
-            if isinstance(xmp, str):
-                xmp = xmp.encode("utf-8", "ignore")
-            return b"GPSLatitude" in xmp or b"exif:GPS" in xmp
-    except Exception:
-        return False

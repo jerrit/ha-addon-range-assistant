@@ -84,7 +84,18 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
       - name: Smoke test the image
         run: |
+          # As shipped, only Home Assistant's ingress proxy may connect, so a direct request gets 403.
           docker run -d --name ra -p 8099:8099 -e MQTT_ENABLED=false -e RECALL_WATCH=false range-assistant:ci-${{ matrix.arch }}
+          code=""
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8099/api/health || true)
+            [ "$code" = "403" ] && break
+            sleep 1
+          done
+          if [ "$code" != "403" ]; then echo "expected 403 from the ingress guard, got $code"; docker logs ra; exit 1; fi
+          docker rm -f ra
+          # With the guard off, the app answers.
+          docker run -d --name ra -p 8099:8099 -e MQTT_ENABLED=false -e RECALL_WATCH=false -e INGRESS_ONLY=0 range-assistant:ci-${{ matrix.arch }}
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8099/api/health; then echo; exit 0; fi
             sleep 1

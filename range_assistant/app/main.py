@@ -12,13 +12,16 @@ from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
 from app import (
+    attention,
     batteries,
     csv_import,
     features,
     guides,
     ha_backup,
+    ingress_guard,
     loaners,
     maintenance,
+    price_watch,
     range_guide,
     range_plans,
     recalls,
@@ -31,7 +34,6 @@ from app.errors import AppError, BadInput, Conflict, NotFound
 from app.exporting import export_zip, import_zip
 from app.lock import data_lock
 from app.mqtt_pub import MqttPublisher
-from app.photo_cleanup import cleanup_status, strip_existing
 from app.photos import resolve_stored, store_upload, thumb_or_original, unlink_stored
 from app.pin import COOKIE as PIN_COOKIE
 from app.pin import HEADER as PIN_HEADER
@@ -189,7 +191,21 @@ def create_app() -> FastAPI:
                 log.exception("Recall watch did not start; the app will keep running")
                 watcher = None
         app.state.recall_watcher = watcher
+        prices = None
+        try:
+            prices = price_watch.DailyWatcher(
+                lambda fn: with_db(settings, fn),
+                settings.price_notify or settings.recall_notify,
+                enabled=lambda: with_db(settings, lambda conn: features.is_on(conn, "price_watch") and features.is_on(conn, "wishlist")),
+                on_done=lambda: publisher.notify() if publisher else None,
+            )
+            prices.start()
+        except Exception:
+            log.exception("Price watch did not start; the app will keep running")
+            prices = None
         yield
+        if prices is not None:
+            prices.stop()
         snapshot_timer.stop()
         ha_backup.refresh(settings.data_dir, "shutdown")
         if watcher is not None:
@@ -417,6 +433,29 @@ def create_app() -> FastAPI:
         settings: Settings = request.app.state.settings
         today = _today(settings)
         return with_db(settings, lambda conn: dashboard(conn, today, settings.expiration_warning_days))
+
+    @app.post("/api/attention/firearms/{firearm_id}")
+    def attention_dismiss(request: Request, firearm_id: int, payload: dict = Body(...)):
+        """Swipe on Home: clear a gun from Needs attention, or snooze it for 30 days."""
+        settings: Settings = request.app.state.settings
+        today = _today(settings)
+
+        def run(conn):
+            raw = dashboard(conn, today, settings.expiration_warning_days, apply_dismissals=False)["needs_attention"]
+            return attention.dismiss(conn, firearm_id, str(payload.get("action") or ""), raw, today)
+
+        return _db_touch(request, run)
+
+    @app.delete("/api/attention/firearms/{firearm_id}", status_code=204)
+    def attention_undo(request: Request, firearm_id: int):
+        with_db(request.app.state.settings, lambda conn: attention.undo(conn, firearm_id))
+        _touch(request)
+
+    @app.delete("/api/attention")
+    def attention_restore(request: Request):
+        restored = with_db(request.app.state.settings, attention.restore_all)
+        _touch(request)
+        return {"restored": restored}
 
     @app.get("/api/suggestions")
     def suggestion_list(request: Request, field: str):
@@ -688,6 +727,39 @@ def create_app() -> FastAPI:
     # --- Wish list ----------------------------------------------------------
     def _read(request: Request, fn):
         return with_db(request.app.state.settings, fn)
+
+    @app.post("/api/price-watch/links/{link_id}")
+    def price_watch_set(request: Request, link_id: int, payload: dict = Body(...)):
+        """Watch price on or off. Turning it on checks the page right away."""
+        settings: Settings = request.app.state.settings
+        on = price_watch.validate_watch(payload)
+
+        def toggle(conn):
+            features.require(conn, "wishlist")
+            price_watch.set_watch(conn, link_id, on)
+
+        with_db(settings, toggle)
+        if on:
+            price_watch.check_one(lambda fn: with_db(settings, fn), link_id)
+        _touch(request)
+        return with_db(settings, lambda conn: price_watch.link_view(conn, link_id))
+
+    @app.post("/api/price-watch/links/{link_id}/check")
+    def price_watch_check(request: Request, link_id: int):
+        settings: Settings = request.app.state.settings
+        with_db(settings, lambda conn: features.require(conn, "wishlist"))
+        price_watch.check_one(lambda fn: with_db(settings, fn), link_id)
+        _touch(request)
+        return with_db(settings, lambda conn: price_watch.link_view(conn, link_id))
+
+    @app.get("/api/price-watch/alerts")
+    def price_watch_alerts(request: Request):
+        return with_db(request.app.state.settings, price_watch.open_alerts)
+
+    @app.post("/api/price-watch/alerts/{alert_id}/dismiss", status_code=204)
+    def price_watch_dismiss(request: Request, alert_id: int):
+        with_db(request.app.state.settings, lambda conn: price_watch.dismiss(conn, alert_id))
+        _touch(request)
 
     @app.get("/api/wishlist")
     def wishlist_list(request: Request, kind: str | None = None, acquired: int = 0):
@@ -1056,15 +1128,6 @@ def create_app() -> FastAPI:
         with_db(request.app.state.settings, lambda conn: delete_ammo(conn, ammo_id))
         _touch(request)
 
-    @app.get("/api/photo-cleanup")
-    def photo_cleanup_status(request: Request):
-        return cleanup_status(request.app.state.settings)
-
-    @app.post("/api/photo-cleanup")
-    def photo_cleanup_run(request: Request, payload: dict = Body(...)):
-        result = strip_existing(request.app.state.settings, bool(payload.get("confirm")))
-        return result
-
     @app.get("/api/licenses")
     def licenses(request: Request):
         settings: Settings = request.app.state.settings
@@ -1300,3 +1363,5 @@ def create_app() -> FastAPI:
 
 
 app = create_app()
+if ingress_guard.enabled():
+    app = ingress_guard.wrap(app)
