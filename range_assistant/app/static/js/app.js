@@ -22,7 +22,7 @@ function esc(value) {
 }
 // Features page (1.8.0): every optional feature can be switched off. Off hides it everywhere;
 // data is never deleted. Elements carry class "f-<id>" and the stylesheet hides them.
-const FEATURE_IDS = ["wishlist", "ammo", "batteries", "trackers", "maintenance", "cleaning_guides", "recall_watch", "loaners", "malfunctions", "weather", "share_card", "range_nudge", "privacy"];
+const FEATURE_IDS = ["wishlist", "ammo", "batteries", "trackers", "maintenance", "cleaning_guides", "recall_watch", "loaners", "malfunctions", "range_guide", "weather", "share_card", "range_nudge", "privacy"];
 let features = {};
 function feat(id) { return features[id] !== false; }
 function applyFeatures(map) {
@@ -34,6 +34,7 @@ const ROUTE_FEATURES = {
   wishlist: "wishlist", wish: "wishlist", "wish-form": "wishlist",
   ammo: "ammo", "ammo-detail": "ammo", "ammo-form": "ammo",
   recalls: "recall_watch", share: "share_card", loaner: "loaners",
+  guide: "range_guide", plans: "range_guide", plan: "range_guide", "plan-form": "range_guide",
 };
 let privacyOn = false;
 // Privacy mode: on-screen masking only. Reports, backups, and forms keep real values.
@@ -743,6 +744,11 @@ function route() {
     [/^#\/range\/(\d+)\/share$/, "share", "range"],
     [/^#\/range\/(\d+)$/, "range-detail", "range"],
     [/^#\/range$/, "range", "range"],
+    [/^#\/more\/guide\/plans\/new$/, "plan-form", "more"],
+    [/^#\/more\/guide\/plans\/(\d+)\/edit$/, "plan-form", "more"],
+    [/^#\/more\/guide\/plans\/(\d+)$/, "plan", "more"],
+    [/^#\/more\/guide\/plans$/, "plans", "more"],
+    [/^#\/more\/guide$/, "guide", "more"],
     [/^#\/more\/wishlist\/new$/, "wish-form", "more"],
     [/^#\/more\/wishlist\/(\d+)\/edit$/, "wish-form", "more"],
     [/^#\/more\/wishlist\/(\d+)$/, "wish", "more"],
@@ -802,6 +808,10 @@ async function render() {
     else if (current.name === "range-form") await renderRangeForm(current.id, alive);
     else if (current.name === "more") await renderMore(alive);
     else if (current.name === "locations") await renderLocations(alive);
+    else if (current.name === "guide") await renderGuide(alive);
+    else if (current.name === "plans") await renderPlans(alive);
+    else if (current.name === "plan") await renderPlan(current.id, alive);
+    else if (current.name === "plan-form") await renderPlanForm(current.id, alive);
     else if (current.name === "wishlist") await renderWishlist(alive);
     else if (current.name === "wish") await renderWish(current.id, alive);
     else if (current.name === "wish-form") await renderWishForm(current.id, alive);
@@ -835,11 +845,12 @@ async function render() {
 
 async function renderHome(alive) {
   bar({ title: "Range Assistant", tab: "home" });
-  const [data, live] = await Promise.all([api("api/dashboard"), api("api/sessions/active")]);
+  const [data, live, plans] = await Promise.all([api("api/dashboard"), api("api/sessions/active"), feat("range_guide") ? api("api/range-plans?when=upcoming").catch(() => []) : Promise.resolve([])]);
   if (!alive()) return;
   const since = data.days_since_range == null ? "—" : `${data.days_since_range}d`;
   main.innerHTML = `
     ${rangeModeButton(live.session)}
+    ${feat("range_guide") ? guideShortcut(plans) : ""}
     <section class="stats">
       <article class="stat"><b>${num(data.firearm_count)}</b><span>Firearms</span></article>
       <article class="stat"><b>${num(data.rounds_this_year)}</b><span>Rounds in ${new Date().getFullYear()}</span></article>
@@ -1577,9 +1588,9 @@ async function renderFirearmForm(id, alive) {
 
 async function renderRange(alive) {
   bar({ title: "Range days", tab: "range", action: `<button class="text-btn" type="button" data-href="#/range/new">Log</button>` });
-  const [days, live, ammo] = await Promise.all([api("api/range-days"), api("api/sessions/active"), api("api/ammo")]);
+  const [days, live, ammo, plans] = await Promise.all([api("api/range-days"), api("api/sessions/active"), api("api/ammo"), feat("range_guide") ? api("api/range-plans?when=upcoming").catch(() => []) : Promise.resolve([])]);
   if (!alive()) return;
-  main.innerHTML = rangeModeButton(live.session) + (ammo.length ? `<button class="row list-button shortcut" type="button" data-href="#/more/ammo"><span class="grow"><span class="title">Ammo inventory</span><span class="small muted">Rounds on hand, low stock, what each range day used</span></span><span class="chev">›</span></button>` : "")
+  main.innerHTML = rangeModeButton(live.session) + (feat("range_guide") ? guideShortcut(plans) : "") + (ammo.length ? `<button class="row list-button shortcut" type="button" data-href="#/more/ammo"><span class="grow"><span class="title">Ammo inventory</span><span class="small muted">Rounds on hand, low stock, what each range day used</span></span><span class="chev">›</span></button>` : "")
     + (days.length ? days.map(rangeRow).join("") : `<p class="empty">No range days yet. Use the + button to log one.</p>`);
 }
 
@@ -1923,6 +1934,232 @@ function paintFormGuns() {
   `).join("") || `<p class="muted">Add each firearm you shot and tap + for rounds.</p>`;
 }
 
+/* ===== Range Guide and planned range days (feature: range_guide) ===== */
+function planDateLabel(iso) {
+  const d = new Date(`${iso}T12:00:00`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+}
+function planSummary(plan) {
+  const bits = [];
+  if (plan.gun_count) bits.push(`${plan.gun_count} gun${plan.gun_count === 1 ? "" : "s"}`);
+  if (plan.todo_count) bits.push(`${plan.todo_done}/${plan.todo_count} to-dos`);
+  if (plan.check_count) bits.push(`${plan.check_done}/${plan.check_count} packed`);
+  return bits.join(" · ") || "No details yet";
+}
+function planRow(plan) {
+  return `<button class="row list-button plan-row-link" type="button" data-href="#/more/guide/plans/${plan.id}">
+    <span class="grow">
+      <span class="title">${esc(planDateLabel(plan.plan_date))}</span>
+      <span class="small muted">${esc(plan.location || "Range not set")}</span>
+      <span class="small muted">${esc(planSummary(plan))}${plan.range_day_id ? " · shot" : ""}</span>
+    </span><span class="chev">›</span>
+  </button>`;
+}
+function guideShortcut(plans) {
+  const next = plans && plans[0];
+  return `<button class="row list-button shortcut f-range_guide" type="button" data-href="${next ? "#/more/guide/plans/" + next.id : "#/more/guide"}">
+    <span class="grow"><span class="title">${next ? "Next plan: " + esc(planDateLabel(next.plan_date)) : "Range Guide"}</span>
+    <span class="small muted">${next ? esc(next.location || "Range not set") + " · " + esc(planSummary(next)) : "Tips, drills, and a packing checklist for your next trip"}</span></span><span class="chev">›</span></button>`;
+}
+function guideItemHtml(item) {
+  return `<article class="guide-item${item.kind === "drill" ? " drill" : ""}">
+    <h3>${esc(item.title)}</h3>
+    <p>${esc(item.text)}</p>
+    ${item.steps.length ? `<ol class="guide-steps">${item.steps.map((step) => `<li>${esc(step)}</li>`).join("")}</ol>` : ""}
+    ${item.log ? `<p class="small guide-log"><b>Log:</b> ${esc(item.log)}</p>` : ""}
+    ${item.app.map((call) => `<button class="app-callout" type="button" data-href="${esc(call.href)}"><span class="ac-tag">In the app</span><span>${esc(call.text)}</span><span class="chev">›</span></button>`).join("")}
+    ${item.plan ? `<button class="ghost mini add-plan" type="button" data-action="guide-add" data-key="${esc(item.id)}">＋ Add to plan</button>` : ""}
+  </article>`;
+}
+async function renderGuide(alive) {
+  bar({ title: "Range Guide", tab: "more", back: "#/more", action: `<button class="text-btn" type="button" data-href="#/more/guide/plans">Plans</button>` });
+  const [guide, plans] = await Promise.all([api("api/range-guide"), api("api/range-plans?when=upcoming").catch(() => [])]);
+  if (!alive()) return;
+  main.innerHTML = `
+    <section class="guide-hero">
+      <p class="eyebrow">RANGE GUIDE</p>
+      <p class="hero-line">Plan it. Shoot it. Learn from it.</p>
+      <p class="small muted">Practical habits for a good range trip. Tap <b>Add to plan</b> on any tip or drill to put it on your next range day.</p>
+      <div class="guide-hero-actions">
+        <button class="primary" type="button" data-href="#/more/guide/plans/new">Plan a range day</button>
+        <button class="ghost" type="button" data-href="#/more/guide/plans">${plans.length ? `Plans (${plans.length} upcoming)` : "Plans"}</button>
+      </div>
+    </section>
+    ${guide.sections.map((section, index) => `
+      <details class="guide-sec"${index === 0 ? " open" : ""}>
+        <summary><span class="gs-title">${esc(section.title)}</span><span class="gs-count">${section.items.length}</span></summary>
+        <p class="small muted gs-sum">${esc(section.summary)}</p>
+        ${section.items.map(guideItemHtml).join("")}
+      </details>`).join("")}
+  `;
+  actions["guide-add"] = async (button) => {
+    const key = button.dataset.key;
+    let upcoming = plans;
+    try { upcoming = await api("api/range-plans?when=upcoming"); } catch (error) { /* use the list we have */ }
+    if (!upcoming.length) {
+      openSheet(`<h2>Add to a plan</h2><p class="muted">You have no upcoming range day yet. Make one and this goes on it.</p>
+        <button class="primary" type="button" data-href="#/more/guide/plans/new?add=${encodeURIComponent(key)}">Plan a range day</button>`);
+      return;
+    }
+    openSheet(`<h2>Add to which plan?</h2>
+      ${upcoming.map((plan) => `<button class="sheet-action" type="button" data-action="guide-add-to" data-plan="${plan.id}" data-key="${esc(key)}">${esc(planDateLabel(plan.plan_date))}<br><span class="small muted">${esc(plan.location || "Range not set")}</span></button>`).join("")}
+      <button class="sheet-action" type="button" data-href="#/more/guide/plans/new?add=${encodeURIComponent(key)}">＋ New plan</button>`);
+  };
+  actions["guide-add-to"] = async (button) => {
+    try {
+      const todo = await send(`api/range-plans/${button.dataset.plan}/todos`, "POST", { source_key: button.dataset.key });
+      closeSheet();
+      toast(todo.already ? "Already on that plan" : "Added to plan");
+    } catch (error) { toast(error.message); }
+  };
+}
+
+async function renderPlans(alive) {
+  bar({ title: "Range plans", tab: "more", back: "#/more/guide", action: `<button class="text-btn" type="button" data-href="#/more/guide/plans/new">Plan</button>` });
+  const [upcoming, past] = await Promise.all([api("api/range-plans?when=upcoming"), api("api/range-plans?when=past")]);
+  if (!alive()) return;
+  main.innerHTML = `
+    <h2 class="section-title">Upcoming</h2>
+    ${upcoming.length ? upcoming.map(planRow).join("") : `<p class="empty">No upcoming range days. <button class="linkish" type="button" data-href="#/more/guide/plans/new">Plan one</button> or browse the <button class="linkish" type="button" data-href="#/more/guide">guide</button>.</p>`}
+    <h2 class="section-title">Past</h2>
+    ${past.length ? past.map(planRow).join("") : `<p class="empty">Past plans show up here.</p>`}
+  `;
+}
+
+async function renderPlanForm(id, alive) {
+  const [guns, places, existing] = await Promise.all([api("api/firearms"), suggest("range_location"), id ? api("api/range-plans/" + id) : Promise.resolve(null)]);
+  if (!alive()) return;
+  const addKey = (location.hash.match(/[?&]add=([^&]+)/) || [])[1];
+  const source = existing || { plan_date: todayISO(), location: places[0] || "", goals: "", notes: "", guns: [] };
+  const chosen = new Set(source.guns.map((gun) => gun.firearm_id));
+  bar({ title: id ? "Edit plan" : "Plan a range day", tab: "more", back: id ? `#/more/guide/plans/${id}` : "#/more/guide/plans" });
+  main.innerHTML = `
+    <form id="editor">
+      <label>Date <input type="date" name="plan_date" required value="${esc(source.plan_date)}"></label>
+      <label>Range <input name="location" maxlength="200" value="${esc(source.location)}" placeholder="Where are you going?"></label>
+      <div class="chips">${chipButtons("location", places, source.location)}</div>
+      <h2 class="section-title">Guns to bring</h2>
+      ${guns.length ? guns.map((gun) => `<label class="pick-card plan-gun"><input type="checkbox" name="gun" value="${gun.id}"${chosen.has(gun.id) ? " checked" : ""}>
+        ${gun.cover_photo_id ? `<img class="thumb thumb-sm" alt="" src="${esc(u("api/photos/" + gun.cover_photo_id + "/thumb"))}">` : gunPlaceholder(gun, "thumb-sm")}
+        <span class="grow"><span class="title">${esc(gun.make)} ${esc(gun.model)}</span><span class="small muted">${esc(gun.caliber || "")}</span></span></label>`).join("") : `<p class="empty">Add a firearm first.</p>`}
+      <label>Goals <textarea name="goals" maxlength="2000" placeholder="One or two things to work on">${esc(source.goals)}</textarea></label>
+      <label>Notes <textarea name="notes" maxlength="5000">${esc(source.notes)}</textarea></label>
+      <div class="savebar"><p class="form-error" hidden></p><button class="primary" type="submit">${id ? "Save plan" : "Create plan"}</button></div>
+    </form>`;
+  actions.submit = async (form) => {
+    const button = form.querySelector("[type=submit]");
+    button.disabled = true;
+    const payload = {
+      plan_date: form.plan_date.value,
+      location: form.location.value,
+      goals: form.goals.value,
+      notes: form.notes.value,
+      firearm_ids: [...form.querySelectorAll("input[name=gun]:checked")].map((box) => Number(box.value)),
+    };
+    try {
+      const saved = await send(id ? "api/range-plans/" + id : "api/range-plans", id ? "PATCH" : "POST", payload);
+      if (!id && addKey) await send(`api/range-plans/${saved.id}/todos`, "POST", { source_key: decodeURIComponent(addKey) }).catch(() => {});
+      toast("Saved");
+      location.hash = "#/more/guide/plans/" + saved.id;
+    } catch (error) {
+      fail(form, error);
+      button.disabled = false;
+    }
+  };
+}
+
+function planNearToday(plan) {
+  const days = Math.round((new Date(`${plan.plan_date}T12:00:00`) - new Date(`${todayISO()}T12:00:00`)) / 86400000);
+  return days >= 0 && days <= 1 && !plan.range_day_id;
+}
+async function renderPlan(id, alive) {
+  const plan = await api("api/range-plans/" + id);
+  if (!alive()) return;
+  bar({ title: planDateLabel(plan.plan_date), tab: "more", back: "#/more/guide/plans", action: `<button class="text-btn" type="button" data-href="#/more/guide/plans/${id}/edit">Edit</button>` });
+  const paint = () => {
+    const packed = plan.checks.filter((item) => item.checked).length;
+    main.innerHTML = `
+      <section class="card plan-head">
+        <p class="title">${esc(plan.location || "Range not set")}</p>
+        ${plan.guns.length ? `<div class="plan-guns">${plan.guns.map((gun) => `<span class="plan-gun-chip">${gun.cover_photo_id ? `<img class="gun-thumb sm" alt="" src="${esc(u("api/photos/" + gun.cover_photo_id + "/thumb"))}">` : gunPlaceholder(gun, "gun-thumb sm")}${esc(gun.label)}</span>`).join("")}</div>` : `<p class="small muted">No guns picked yet.</p>`}
+        ${plan.goals ? `<p class="eyebrow">Goals</p><p class="notes-body">${esc(plan.goals)}</p>` : ""}
+        ${plan.notes ? `<p class="eyebrow">Notes</p><p class="notes-body">${esc(plan.notes)}</p>` : ""}
+        ${plan.range_day_id ? `<button class="ghost" type="button" data-href="#/range/${plan.range_day_id}">View the range day</button>` : planNearToday(plan) ? `<button class="primary" type="button" data-href="#/session/start">Start Range Mode</button>` : ""}
+      </section>
+      <h2 class="section-title">Drills and to-dos <span class="count-pill">${plan.todos.filter((t) => t.done).length}/${plan.todos.length}</span></h2>
+      ${plan.todos.length ? plan.todos.map((todo) => `<div class="plan-row${todo.done ? " done" : ""}">
+          <button class="plan-box" type="button" data-action="todo-toggle" data-id="${todo.id}" aria-pressed="${todo.done}" aria-label="Done">${todo.done ? "✓" : ""}</button>
+          <button class="plan-text" type="button" data-action="todo-edit" data-id="${todo.id}"><b>${esc(todo.title)}</b>${todo.kind !== "todo" ? ` <span class="badge">${esc(todo.kind)}</span>` : ""}${todo.detail ? `<span class="small muted">${esc(todo.detail)}</span>` : ""}</button>
+        </div>`).join("") : `<p class="empty">Nothing yet. Add drills from the <button class="linkish" type="button" data-href="#/more/guide">guide</button> or type your own.</p>`}
+      <div class="plan-add"><input id="todo-new" maxlength="200" placeholder="Add a to-do"><button class="ghost" type="button" data-action="todo-add">Add</button></div>
+      <h2 class="section-title">Packing checklist <span class="count-pill">${packed}/${plan.checks.length}</span></h2>
+      ${plan.checks.map((item) => `<div class="plan-row${item.checked ? " done" : ""}">
+          <button class="plan-box" type="button" data-action="check-toggle" data-id="${item.id}" aria-pressed="${item.checked}" aria-label="Packed">${item.checked ? "✓" : ""}</button>
+          <span class="plan-text static">${esc(item.label)}</span>
+          <button class="plan-x" type="button" data-action="check-remove" data-id="${item.id}" aria-label="Remove">✕</button>
+        </div>`).join("")}
+      <div class="plan-add"><input id="check-new" maxlength="200" placeholder="Add an item"><button class="ghost" type="button" data-action="check-add">Add</button></div>
+      <button class="danger" type="button" data-action="plan-delete">Delete plan</button>
+    `;
+  };
+  const base = `api/range-plans/${id}`;
+  const fail2 = (error) => toast(error.message || "Couldn't save");
+  actions["todo-toggle"] = async (button) => {
+    const todo = plan.todos.find((item) => String(item.id) === button.dataset.id);
+    if (!todo) return;
+    try { Object.assign(todo, await send(`${base}/todos/${todo.id}`, "PATCH", { done: !todo.done })); paint(); } catch (error) { fail2(error); }
+  };
+  actions["check-toggle"] = async (button) => {
+    const item = plan.checks.find((entry) => String(entry.id) === button.dataset.id);
+    if (!item) return;
+    try { Object.assign(item, await send(`${base}/checks/${item.id}`, "PATCH", { checked: !item.checked })); buzz(8); paint(); } catch (error) { fail2(error); }
+  };
+  actions["check-remove"] = async (button) => {
+    try { await api(`${base}/checks/${button.dataset.id}`, { method: "DELETE" }); plan.checks = plan.checks.filter((item) => String(item.id) !== button.dataset.id); paint(); } catch (error) { fail2(error); }
+  };
+  actions["check-add"] = async () => {
+    const input = document.getElementById("check-new");
+    if (!input.value.trim()) return;
+    try { plan.checks.push(await send(`${base}/checks`, "POST", { label: input.value })); paint(); } catch (error) { fail2(error); }
+  };
+  actions["todo-add"] = async () => {
+    const input = document.getElementById("todo-new");
+    if (!input.value.trim()) return;
+    try { plan.todos.push(await send(`${base}/todos`, "POST", { title: input.value })); paint(); } catch (error) { fail2(error); }
+  };
+  actions["todo-edit"] = (button) => {
+    const todo = plan.todos.find((item) => String(item.id) === button.dataset.id);
+    if (!todo) return;
+    openSheet(`<h2>Edit to-do</h2>
+      <label>To-do <input id="todo-title" maxlength="200" value="${esc(todo.title)}"></label>
+      <label>Details <textarea id="todo-detail" maxlength="2000">${esc(todo.detail)}</textarea></label>
+      <button class="primary" type="button" data-action="todo-save" data-id="${todo.id}">Save</button>
+      <button class="danger" type="button" data-action="todo-delete" data-id="${todo.id}">Delete</button>`);
+  };
+  actions["todo-save"] = async (button) => {
+    const todo = plan.todos.find((item) => String(item.id) === button.dataset.id);
+    if (!todo) return;
+    try {
+      Object.assign(todo, await send(`${base}/todos/${todo.id}`, "PATCH", { title: document.getElementById("todo-title").value, detail: document.getElementById("todo-detail").value }));
+      closeSheet();
+      paint();
+    } catch (error) { fail2(error); }
+  };
+  actions["todo-delete"] = async (button) => {
+    try { await api(`${base}/todos/${button.dataset.id}`, { method: "DELETE" }); plan.todos = plan.todos.filter((item) => String(item.id) !== button.dataset.id); closeSheet(); paint(); } catch (error) { fail2(error); }
+  };
+  actions["plan-delete"] = () => {
+    openSheet(`<h2>Delete this plan?</h2><p class="muted">Its to-dos and checklist go with it. Range days you already logged stay.</p>
+      <button class="danger" type="button" data-action="plan-delete-yes">Delete plan</button>
+      <button class="ghost" type="button" data-action="close-sheet">Keep it</button>`);
+  };
+  actions["plan-delete-yes"] = async () => {
+    try { await api(base, { method: "DELETE" }); closeSheet(); toast("Plan deleted"); location.hash = "#/more/guide/plans"; } catch (error) { fail2(error); }
+  };
+  paint();
+}
+
 async function renderMore(alive) {
   bar({ title: "More", tab: "more" });
   const [health, home] = await Promise.all([api("api/health"), api("api/dashboard")]);
@@ -1933,6 +2170,7 @@ async function renderMore(alive) {
     <button class="primary" type="button" id="quick-export">Download full backup</button>
     <button class="row list-button f-ammo" type="button" data-href="#/more/ammo"><span class="grow"><span class="title">Ammo</span><span class="small muted">Inventory, low-stock alerts, range-day usage</span></span></button>
     <button class="row list-button" type="button" data-action="default-quick"><span class="grow"><span class="title">Range Mode quick buttons</span><span class="small muted">Default +1 / +5 / +10 / −1 buttons for every gun</span></span></button>
+    <button class="row list-button f-range_guide" type="button" data-href="#/more/guide"><span class="grow"><span class="title">Range Guide</span><span class="small muted">Best practices, drills, and planned range days with a packing checklist</span></span></button>
     <button class="row list-button f-wishlist" type="button" data-href="#/more/wishlist"><span class="grow"><span class="title">Wish list${home.wishlist_count ? ` <span class="count-pill">${num(home.wishlist_count)}</span>` : ""}</span><span class="small muted">Guns, optics, and gear you want, with links and target prices</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/accessories"><span class="grow"><span class="title">Accessories</span><span class="small muted">Optics, lights, magazines, moved between guns</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/locations"><span class="grow"><span class="title">Locations</span><span class="small muted">Safes, vehicles, loaned out</span></span></button>
@@ -3181,12 +3419,31 @@ function elapsedLabel(startedAt) {
 
 async function renderSessionStart(alive) {
   bar({ title: "Range Mode", tab: "range", back: "#/range" });
-  const [active, guns, ammo, places, locations, loaners] = await Promise.all([api("api/sessions/active"), api("api/firearms"), api("api/ammo"), suggest("range_location"), api("api/locations"), feat("loaners") ? api("api/loaners").catch(() => []) : Promise.resolve([])]);
+  const [active, guns, ammo, places, locations, loaners, planReply] = await Promise.all([api("api/sessions/active"), api("api/firearms"), api("api/ammo"), suggest("range_location"), api("api/locations"), feat("loaners") ? api("api/loaners").catch(() => []) : Promise.resolve([]), feat("range_guide") ? api("api/range-plans/today?today=" + todayISO()).catch(() => ({ plan: null })) : Promise.resolve({ plan: null })]);
   if (!alive()) return;
   if (active.session) { location.hash = "#/session"; return; }
   pageData.pick = pageData.pick || { chosen: {}, location: places[0] || "" };
   const pick = pageData.pick;
   const ammoFor = (gun) => ammo.filter((line) => line.caliber && gun.caliber && line.caliber.trim().toLowerCase() === gun.caliber.trim().toLowerCase());
+  // Today's plan (or tomorrow's): preselect its guns once and show a compact card. Skipping it clears the link.
+  const plan = pick.skipPlan ? null : planReply.plan;
+  if (plan && pick.planId !== plan.id) {
+    pick.planId = plan.id;
+    if (plan.location) pick.location = plan.location;
+    plan.guns.forEach((planGun) => {
+      const known = guns.concat(loaners).find((gun) => gun.id === planGun.firearm_id);
+      if (known && pick.chosen[known.id] === undefined) {
+        const lots = ammoFor(known);
+        pick.chosen[known.id] = lots.length === 1 ? lots[0].id : null;
+      }
+    });
+  }
+  const planCard = () => !plan ? "" : `<section class="plan-card">
+      <p class="eyebrow">${plan.plan_date === todayISO() ? "Today's plan" : "Plan for " + esc(planDateLabel(plan.plan_date))}</p>
+      ${plan.goals ? `<p class="plan-goals">${esc(plan.goals)}</p>` : ""}
+      ${plan.todos.length ? plan.todos.map((todo) => `<div class="plan-row compact${todo.done ? " done" : ""}"><button class="plan-box" type="button" data-action="plan-todo" data-id="${todo.id}" aria-pressed="${todo.done}" aria-label="Done">${todo.done ? "✓" : ""}</button><span class="plan-text static"><b>${esc(todo.title)}</b></span></div>`).join("") : ""}
+      <div class="plan-card-foot"><button class="linkish" type="button" data-href="#/more/guide/plans/${plan.id}">Checklist ${plan.checks.filter((item) => item.checked).length}/${plan.checks.length} packed ›</button><button class="linkish muted" type="button" data-action="plan-skip">Skip plan</button></div>
+    </section>`;
   const paint = () => {
     const count = Object.keys(pick.chosen).length;
     main.innerHTML = `
@@ -3194,6 +3451,7 @@ async function renderSessionStart(alive) {
         <p class="eyebrow"><span class="cold-tag">COLD</span></p>
         <p class="hero-line">${count ? `${count} gun${count === 1 ? "" : "s"} on the line` : "Cold range. Pick your guns."}</p>
       </section>
+      ${planCard()}
       <label>Range <input id="session-place" maxlength="200" value="${esc(pick.location)}" placeholder="Where are you shooting?"></label>
       <div class="chips">${places.slice(0, 6).map((place) => `<button type="button" class="chip${place === pick.location ? " active" : ""}" data-action="session-place" data-value="${esc(place)}">${esc(place)}</button>`).join("")}</div>
       <h2 class="section-title">Guns you brought</h2>
@@ -3228,6 +3486,12 @@ async function renderSessionStart(alive) {
       pick.chosen[select.dataset.sessionAmmo] = select.value ? Number(select.value) : null;
     }));
   };
+  actions["plan-todo"] = async (button) => {
+    const todo = plan && plan.todos.find((item) => String(item.id) === button.dataset.id);
+    if (!todo) return;
+    try { Object.assign(todo, await send(`api/range-plans/${plan.id}/todos/${todo.id}`, "PATCH", { done: !todo.done })); paint(); } catch (error) { toast(error.message); }
+  };
+  actions["plan-skip"] = () => { pick.skipPlan = true; render(); };
   actions["session-place"] = (button) => { pick.location = button.dataset.value; paint(); };
   actions["session-bag"] = (button) => {
     guns.filter((gun) => String(gun.location_id) === button.dataset.id).forEach((gun) => {
@@ -3255,6 +3519,7 @@ async function renderSessionStart(alive) {
     try {
       await send("api/sessions", "POST", {
         location: pick.location,
+        plan_id: plan ? plan.id : undefined,
         guns: guns.concat(loaners).filter((gun) => pick.chosen[gun.id] !== undefined).map((gun) => ({ firearm_id: gun.id, ammo_id: pick.chosen[gun.id] })),
       });
       pageData.pick = null;

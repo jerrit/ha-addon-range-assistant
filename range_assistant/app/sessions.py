@@ -363,6 +363,7 @@ def get_session(conn: sqlite3.Connection, session_id: int) -> dict:
         "ended_at": row["ended_at"],
         "location": row["location"],
         "range_day_id": row["range_day_id"],
+        "plan_id": row["plan_id"],
         "guns": guns,
         "total_rounds": sum(gun["rounds"] for gun in guns),
         "total_malfunctions": sum(gun["malfunction_count"] for gun in guns),
@@ -398,11 +399,14 @@ def start_session(conn: sqlite3.Connection, data: dict) -> dict:
         raise Conflict("A range session is already running. Open it or end it first.")
     guns = _parse_session_guns(conn, data.get("guns"))
     location = clean_text(data.get("location"), "Range", 200)
+    plan_id = parse_int(data.get("plan_id"), "Plan", minimum=1, required=False)
+    if plan_id is not None and conn.execute("SELECT 1 FROM range_plans WHERE id = ?", (plan_id,)).fetchone() is None:
+        raise BadInput("That range plan no longer exists")
     now = utcnow_iso()
     with transaction(conn):
         cursor = conn.execute(
-            "INSERT INTO range_sessions (status, started_at, location, created_at) VALUES ('active', ?, ?, ?)",
-            (local_now_naive(), location, now),
+            "INSERT INTO range_sessions (status, started_at, location, created_at, plan_id) VALUES ('active', ?, ?, ?, ?)",
+            (local_now_naive(), location, now, plan_id),
         )
         session_id = int(cursor.lastrowid)
         for order, (firearm_id, ammo_id) in enumerate(guns):
@@ -596,6 +600,11 @@ def end_session(conn: sqlite3.Connection, session_id: int, data: dict) -> dict:
         conn.execute(
             "UPDATE range_sessions SET status = 'ended', ended_at = ?, range_day_id = ? WHERE id = ? AND status = 'active'",
             (local_now_naive(), day_id, session_id),
+        )
+        # A session that started from a plan marks that plan as done and points it at the range day.
+        conn.execute(
+            "UPDATE range_plans SET range_day_id = ?, updated_at = ? WHERE id = (SELECT plan_id FROM range_sessions WHERE id = ?)",
+            (day_id, now, session_id),
         )
         _record_event(conn, session_id, client_id, "end")
 

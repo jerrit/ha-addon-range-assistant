@@ -26,6 +26,7 @@ FEATURES: tuple[tuple[str, str, str, str], ...] = (
     ("recall_watch", "Recall watch", "A daily check of maker recall pages against the guns you own.", "Care and safety"),
     ("loaners", "Loaner guns", "Quick-add a buddy's gun in Range Mode and keep a small Loaners list. Its rounds still count.", "Range"),
     ("malfunctions", "Malfunction logging", "Log jams in Range Mode and see them in range summaries.", "Range"),
+    ("range_guide", "Range Guide & planning", "A best-practices guide, drills, and planned range days with a packing checklist.", "Range"),
     ("weather", "Weather on range days", "Fill in range-day weather from Home Assistant.", "Range"),
     ("share_card", "Share card", "Make a picture of a range day to share.", "Range"),
     ("range_nudge", "Range nudge sensor", "A ready-made message sensor for a Home Assistant notification.", "Home Assistant and privacy"),
@@ -95,6 +96,8 @@ def listing(conn: sqlite3.Connection) -> list[dict]:
 _GATES = (
     (re.compile(r"^/api/wishlist(/|$)"), "wishlist"),
     (re.compile(r"^/api/loaners(/|$)"), "loaners"),
+    (re.compile(r"^/api/range-guide(/|$)"), "range_guide"),
+    (re.compile(r"^/api/range-plans(/|$)"), "range_guide"),
     (re.compile(r"^/api/recalls(/|$)"), "recall_watch"),
     (re.compile(r"^/api/accessories/\d+/battery-changed$"), "batteries"),
     (re.compile(r"^/api/battery-changes/"), "batteries"),

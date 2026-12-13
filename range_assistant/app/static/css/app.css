@@ -1174,3 +1174,47 @@ body.off-loaners .f-loaners { display: none !important; }
 .gun-thumb { width: 52px; height: 52px; flex: none; border-radius: 12px; object-fit: cover; background: #22272f; border: 1px solid #3a424d; }
 .gun-thumb.gun-ph { display: flex; align-items: center; justify-content: center; color: #7d8794; padding: 6px; box-sizing: border-box; }
 .gun-thumb.gun-ph svg { width: 100%; height: auto; }
+
+/* ===== Range Guide and planned range days (1.12) ===== */
+body.off-range_guide .f-range_guide { display: none !important; }
+.guide-hero { border: 1px solid #3a424d; border-radius: 14px; padding: 16px; margin-bottom: 14px; background: linear-gradient(160deg, #1d2229 40%, #232a33); }
+.guide-hero-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.guide-hero-actions button { flex: 1 1 140px; min-height: 48px; }
+.guide-sec { border: 1px solid #333b45; border-radius: 12px; background: #1b2026; margin-bottom: 10px; padding: 0 14px 6px; }
+.guide-sec > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; min-height: 52px; font-weight: 700; letter-spacing: 0.01em; }
+.guide-sec > summary::-webkit-details-marker { display: none; }
+.guide-sec > summary::after { content: "▾"; color: var(--muted); margin-left: 10px; transition: transform 0.15s; }
+.guide-sec:not([open]) > summary::after { transform: rotate(-90deg); }
+.gs-title { flex: 1; }
+.gs-count { font-size: 11px; color: var(--muted); border: 1px solid #3a424d; border-radius: 999px; padding: 1px 8px; }
+.gs-sum { margin: 0 0 8px; }
+.guide-item { border-top: 1px solid #2c333c; padding: 12px 0; }
+.guide-item h3 { margin: 0 0 4px; font-size: 15px; }
+.guide-item p { margin: 0 0 8px; line-height: 1.45; }
+.guide-item.drill h3::before { content: "◎ "; color: #c9a046; }
+.guide-steps { margin: 0 0 8px; padding-left: 20px; line-height: 1.45; }
+.guide-log { color: var(--muted); }
+.app-callout { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; margin: 0 0 8px; padding: 9px 10px; border: 1px solid #2f3b4a; border-left: 3px solid #4f7fbf; border-radius: 8px; background: rgba(79, 127, 191, 0.07); color: inherit; font-size: 13px; line-height: 1.35; min-height: 44px; }
+.app-callout .ac-tag { flex: none; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #8cb8ff; }
+.app-callout .chev { margin-left: auto; color: var(--muted); }
+.add-plan { min-height: 40px; }
+.plan-head .plan-guns { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.plan-gun-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border: 1px solid #3a424d; border-radius: 999px; font-size: 13px; background: #22272f; }
+.gun-thumb.sm { width: 28px; height: 28px; border-radius: 50%; padding: 3px; }
+.plan-gun { display: flex; align-items: center; gap: 10px; }
+.plan-gun input[type=checkbox] { width: 22px; height: 22px; flex: none; }
+.plan-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #2a313a; min-height: 52px; }
+.plan-row.compact { min-height: 44px; padding: 2px 0; border: 0; }
+.plan-box { flex: none; width: 36px; height: 36px; border-radius: 9px; border: 1px solid #4a5361; background: #22272f; color: #9bd0a8; font-size: 20px; font-weight: 800; line-height: 1; display: flex; align-items: center; justify-content: center; touch-action: manipulation; }
+.plan-row.done .plan-box { background: #1f3326; border-color: #3f7a52; }
+.plan-row.done .plan-text b, .plan-row.done .plan-text.static { text-decoration: line-through; opacity: 0.6; }
+.plan-text { flex: 1; min-width: 0; text-align: left; background: none; border: 0; color: inherit; padding: 6px 0; display: flex; flex-direction: column; gap: 2px; font: inherit; }
+.plan-text.static { flex-direction: row; align-items: center; }
+.plan-x { flex: none; width: 40px; height: 40px; background: none; border: 0; color: var(--muted); font-size: 16px; }
+.plan-add { display: flex; gap: 8px; margin: 10px 0 6px; }
+.plan-add input { flex: 1; min-height: 44px; }
+.plan-add button { min-width: 72px; min-height: 44px; }
+.plan-card { border: 1px solid #3a424d; border-left: 3px solid #c9a046; border-radius: 12px; background: #1d2229; padding: 12px 14px; margin: 0 0 12px; }
+.plan-card .plan-goals { margin: 2px 0 8px; line-height: 1.4; }
+.plan-card-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 6px; }
+.plan-card-foot .linkish { min-height: 40px; }

@@ -371,3 +371,13 @@ actions:
 - Rounds since cleaning did not drop: only rounds timestamped after the cleaning are cleared. Same-day rounds later than the cleaning still count. If an older entry has no time, it counts only when that range day was logged after the cleaning.
 - MQTT entities never appear: confirm the broker, or install the Mosquitto add-on and leave the host empty. Check the add-on log. The app keeps working when the broker is down.
 - A restore was refused: the zip has to be a Range Assistant backup (`format` 1) with every photo file present. The current collection is unchanged.
+
+
+## Range Guide and planning
+
+Open **More → Range Guide** (also shortcuts on Home and Range days). The guide has collapsible sections with tips, a drill library (Dot Torture, Bill Drill, 5x5, simple group test) and "In the app" callouts that jump to the matching feature.
+
+- **Plan a range day:** pick a date, range, guns, goals and notes. Tap **Add to plan** on any tip or drill to add it as a to-do; you can edit, tick or delete it.
+- **Checklist:** each plan has a packing checklist (eye and ear protection, targets, stapler and tape, staple puller, first-aid kit, rag, tool kit, check the range rules) plus a "Pack" and "Load mags" item per gun. Add or remove items; ticks are saved.
+- **Range Mode:** when a plan exists for today (or tomorrow), the start screen shows its goals and to-dos, links to the checklist, and preselects its guns. Tap **Skip plan** to ignore it.
+- Turn it off under **More → Features → Range Guide & planning**. Your plans stay saved.

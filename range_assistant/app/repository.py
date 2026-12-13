@@ -176,7 +176,11 @@ TABLES.update(
         ],
         "wishlist_links": ["id", "wish_id", "title", "url", "sort_order"],
         "firearm_guides": ["id", "firearm_id", "title", "url", "sort_order", "created_at"],
-        "range_sessions": ["id", "status", "started_at", "ended_at", "location", "range_day_id", "created_at"],
+        "range_sessions": ["id", "status", "started_at", "ended_at", "location", "range_day_id", "created_at", "plan_id"],
+        "range_plans": ["id", "plan_date", "location", "goals", "notes", "range_day_id", "created_at", "updated_at"],
+        "range_plan_guns": ["id", "plan_id", "firearm_id", "sort_order"],
+        "range_plan_todos": ["id", "plan_id", "kind", "title", "detail", "source_key", "done", "sort_order", "created_at"],
+        "range_plan_checks": ["id", "plan_id", "kind", "label", "firearm_id", "checked", "sort_order", "created_at"],
         "range_session_guns": ["id", "session_id", "firearm_id", "ammo_id", "sort_order"],
         "range_session_taps": ["id", "session_id", "firearm_id", "kind", "delta", "malfunction_type", "notes", "created_at"],
         "range_session_events": ["id", "session_id", "client_id", "kind", "tap_id", "target", "created_at"],
@@ -210,6 +214,10 @@ ADDED_TABLES = {
     "firearm_guides",
     "battery_changes",
     "recall_hits",
+    "range_plans",
+    "range_plan_guns",
+    "range_plan_todos",
+    "range_plan_checks",
 }
 _TRACKER_DEFAULTS = {"tracker_name": "", "tracker_type": ""}
 ADDED_COLUMNS: dict[str, dict] = {
@@ -230,6 +238,7 @@ ADDED_COLUMNS: dict[str, dict] = {
     "wishlist": {**_TRACKER_DEFAULTS, "loaner_id": None},
     "accessories": {"battery_type": "", "battery_changed_on": None, "battery_interval_months": None},
     "magazines": {"style": "auto", "baseplate": "auto"},
+    "range_sessions": {"plan_id": None},
 }
 
 STATUSES = ("owned", "sold", "transferred", "lost", "stolen")
@@ -252,6 +261,10 @@ IMPORT_ORDER = [
     "accessory_moves",
     "app_settings",
     "magazines",
+    "range_plans",
+    "range_plan_guns",
+    "range_plan_todos",
+    "range_plan_checks",
     "range_sessions",
     "range_session_guns",
     "range_session_taps",

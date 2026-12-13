@@ -19,6 +19,8 @@ from app import (
     ha_backup,
     loaners,
     maintenance,
+    range_guide,
+    range_plans,
     recalls,
     sessions,
     weather,
@@ -627,6 +629,61 @@ def create_app() -> FastAPI:
     @app.post("/api/firearms/{firearm_id}/magazines", status_code=201)
     def add_magazine(request: Request, firearm_id: int, payload: dict = Body(...)):
         return _db_touch(request, lambda conn: sessions.create_magazine(conn, firearm_id, payload))
+
+    # --- Range Guide and planned range days -----------------------------------
+    @app.get("/api/range-guide")
+    def range_guide_get(request: Request):
+        return with_db(request.app.state.settings, range_guide.guide)
+
+    @app.get("/api/range-plans")
+    def range_plans_list(request: Request, when: str = "upcoming"):
+        today = local_today()
+        return with_db(request.app.state.settings, lambda conn: range_plans.list_plans(conn, when, today))
+
+    @app.post("/api/range-plans", status_code=201)
+    def range_plans_create(request: Request, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: range_plans.create_plan(conn, payload))
+
+    @app.get("/api/range-plans/today")
+    def range_plans_today(request: Request, today: str | None = None):
+        day = today or local_today()
+        return {"plan": with_db(request.app.state.settings, lambda conn: range_plans.plan_for_today(conn, day))}
+
+    @app.get("/api/range-plans/{plan_id}")
+    def range_plans_get(request: Request, plan_id: int):
+        return with_db(request.app.state.settings, lambda conn: range_plans.get_plan(conn, plan_id))
+
+    @app.patch("/api/range-plans/{plan_id}")
+    def range_plans_update(request: Request, plan_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: range_plans.update_plan(conn, plan_id, payload))
+
+    @app.delete("/api/range-plans/{plan_id}", status_code=204)
+    def range_plans_delete(request: Request, plan_id: int):
+        _db_touch(request, lambda conn: range_plans.delete_plan(conn, plan_id))
+
+    @app.post("/api/range-plans/{plan_id}/todos", status_code=201)
+    def range_plans_todo_add(request: Request, plan_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: range_plans.add_todo(conn, plan_id, payload))
+
+    @app.patch("/api/range-plans/{plan_id}/todos/{todo_id}")
+    def range_plans_todo_update(request: Request, plan_id: int, todo_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: range_plans.update_todo(conn, plan_id, todo_id, payload))
+
+    @app.delete("/api/range-plans/{plan_id}/todos/{todo_id}", status_code=204)
+    def range_plans_todo_delete(request: Request, plan_id: int, todo_id: int):
+        _db_touch(request, lambda conn: range_plans.delete_todo(conn, plan_id, todo_id))
+
+    @app.post("/api/range-plans/{plan_id}/checks", status_code=201)
+    def range_plans_check_add(request: Request, plan_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: range_plans.add_check(conn, plan_id, payload))
+
+    @app.patch("/api/range-plans/{plan_id}/checks/{check_id}")
+    def range_plans_check_update(request: Request, plan_id: int, check_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: range_plans.update_check(conn, plan_id, check_id, payload))
+
+    @app.delete("/api/range-plans/{plan_id}/checks/{check_id}", status_code=204)
+    def range_plans_check_delete(request: Request, plan_id: int, check_id: int):
+        _db_touch(request, lambda conn: range_plans.delete_check(conn, plan_id, check_id))
 
     # --- Wish list ----------------------------------------------------------
     def _read(request: Request, fn):

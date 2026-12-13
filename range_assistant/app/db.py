@@ -594,6 +594,69 @@ def _apply_v9(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_recall_hits_status ON recall_hits(status, firearm_id)")
 
 
+def _apply_v12(conn: sqlite3.Connection) -> None:
+    """Range Guide: planned range days with goals, to-dos, and a packing checklist. Additive only."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS range_plans (
+          id INTEGER PRIMARY KEY,
+          plan_date TEXT NOT NULL,
+          location TEXT NOT NULL DEFAULT '',
+          goals TEXT NOT NULL DEFAULT '',
+          notes TEXT NOT NULL DEFAULT '',
+          range_day_id INTEGER REFERENCES range_days(id) ON DELETE SET NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS range_plan_guns (
+          id INTEGER PRIMARY KEY,
+          plan_id INTEGER NOT NULL REFERENCES range_plans(id) ON DELETE CASCADE,
+          firearm_id INTEGER NOT NULL REFERENCES firearms(id) ON DELETE CASCADE,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          UNIQUE (plan_id, firearm_id)
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS range_plan_todos (
+          id INTEGER PRIMARY KEY,
+          plan_id INTEGER NOT NULL REFERENCES range_plans(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL DEFAULT 'todo' CHECK (kind IN ('drill','tip','todo')),
+          title TEXT NOT NULL,
+          detail TEXT NOT NULL DEFAULT '',
+          source_key TEXT NOT NULL DEFAULT '',
+          done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0,1)),
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS range_plan_checks (
+          id INTEGER PRIMARY KEY,
+          plan_id INTEGER NOT NULL REFERENCES range_plans(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL DEFAULT 'custom' CHECK (kind IN ('default','gun','mags','custom')),
+          label TEXT NOT NULL,
+          firearm_id INTEGER REFERENCES firearms(id) ON DELETE CASCADE,
+          checked INTEGER NOT NULL DEFAULT 0 CHECK (checked IN (0,1)),
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL
+        )
+        """
+    )
+    _add_column(conn, "range_sessions", "plan_id", "INTEGER REFERENCES range_plans(id) ON DELETE SET NULL")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_range_plans_date ON range_plans(plan_date)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_range_plan_guns_plan ON range_plan_guns(plan_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_range_plan_todos_plan ON range_plan_todos(plan_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_range_plan_checks_plan ON range_plan_checks(plan_id)")
+
+
 MIGRATIONS: list[Migration] = [
     Migration(1, _apply_v1),
     Migration(2, _apply_v2),
@@ -606,6 +669,7 @@ MIGRATIONS: list[Migration] = [
     Migration(9, _apply_v9),
     Migration(10, _apply_v10),
     Migration(11, _apply_v11),
+    Migration(12, _apply_v12),
 ]
 
 

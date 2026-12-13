@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (branch `next`)
+
+- **Range Guide.** More → Range Guide: collapsible best-practices sections (before you go, at the range, after, safety and etiquette, a drill library, first trip with a new gun, bringing a new shooter) with subtle "In the app" callouts. Callouts for features you switched off are hidden.
+- **Plan a range day.** Date, range, guns, goals and notes. Each tip and drill has an "Add to plan" button that adds an editable to-do. Plans list shows upcoming and past.
+- **Packing checklist.** Every plan starts with the guide's packing list plus a "Pack" and a "Load mags" item for each planned gun. Check, add and remove items; it stays saved.
+- **Range Mode.** If a plan exists for today (or tomorrow), the start screen shows its goals and to-dos, links to the checklist, and preselects its guns. The session is linked to the plan, and the plan is marked shot when the session ends.
+- New tables for plans, guns, to-dos and checklist items (migration 12, with a backup first). They are part of export and restore; older backups still restore. New feature switch "Range Guide & planning" (on by default). Nothing is sent to MQTT.
+
 ## 1.11.3
 
 - **Bullet counter on the Edit range day form.** The full "Edit range day" form (and "Log range day") now uses the same brass cartridge counter as the past-day edit mode: the count sits on the cartridge, with a large − on the left and + on the right. Counts can't go below 0, and you can still type a count. It shares one component and the same styles.

@@ -239,7 +239,29 @@ def validate_backup(manifest: dict, data: dict, files: dict[str, bytes]) -> None
             raise BadInput("A magazine is invalid")
         if row.get("style", "auto") not in MAG_STYLES or row.get("baseplate", "auto") not in MAG_BASEPLATES:
             raise BadInput("A magazine style is invalid")
+    for row in data["range_plans"]:
+        if not isinstance(row["plan_date"], str) or len(row["plan_date"]) != 10:
+            raise BadInput("A range plan has an invalid date")
+        _optional_int(row["range_day_id"], "A range plan points at a missing range day")
+        if row["range_day_id"] is not None and row["range_day_id"] not in ids["range_days"]:
+            raise BadInput("A range plan points at a missing range day")
+    seen_plan_guns: set[tuple[int, int]] = set()
+    for row in data["range_plan_guns"]:
+        pair = (row["plan_id"], row["firearm_id"])
+        if row["plan_id"] not in ids["range_plans"] or row["firearm_id"] not in ids["firearms"] or pair in seen_plan_guns:
+            raise BadInput("A range plan firearm is invalid")
+        seen_plan_guns.add(pair)
+    for row in data["range_plan_todos"]:
+        if row["plan_id"] not in ids["range_plans"] or row["kind"] not in ("drill", "tip", "todo") or not isinstance(row["title"], str) or row["done"] not in (0, 1):
+            raise BadInput("A range plan to-do is invalid")
+    for row in data["range_plan_checks"]:
+        if row["plan_id"] not in ids["range_plans"] or row["kind"] not in ("default", "gun", "mags", "custom") or not isinstance(row["label"], str) or row["checked"] not in (0, 1):
+            raise BadInput("A range plan checklist item is invalid")
+        if row["firearm_id"] is not None and row["firearm_id"] not in ids["firearms"]:
+            raise BadInput("A range plan checklist item points at a missing firearm")
     for row in data["range_sessions"]:
+        if row.get("plan_id") is not None and row["plan_id"] not in ids["range_plans"]:
+            raise BadInput("A range session points at a missing range plan")
         if row["status"] not in ("active", "ended"):
             raise BadInput("A range session status is invalid")
         if row["range_day_id"] is not None and row["range_day_id"] not in ids["range_days"]:
