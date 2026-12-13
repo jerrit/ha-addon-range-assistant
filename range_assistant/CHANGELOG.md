@@ -2,9 +2,10 @@
 
 ## Unreleased
 
+- **Price alerts swipe like the gun alerts:** Open, Store and Dismiss.
 - **Range days as photo tiles.** On the Range tab and under Recent range days on Home, each range day is a square tile, three to a row, showing a photo from the day with the date, rounds, guns and place on it. Days without a photo get a target on the app's blue.
 - **Light and dark mode setting.** More → Appearance: System (follows your phone, as before), Light or Dark. Saved on each device.
-- **Price watch.** Each wish-list link has a **Watch price** switch. The app reads the price from the store page right away and then once a day, keeps a short history and the lowest price, and alerts under **Price alerts** at the top of the Wish list and through Home Assistant when the price drops (and when it's at or under your target), when it goes out of or back in stock, and when the link stops working (page gone, no price, or blocked or unreachable 3 checks in a row). Stores that refuse automated checks show **Blocked**. New option `price_notify`; new sensor `sensor.ra_price_alerts`; a new switch in More → Features. Editing a wish keeps the watch and history of unchanged links.
+- **Price watch.** Each wish-list link has a **Watch price** switch. The app reads the price from the store page right away and then once a day, keeps a short history and the lowest price, and alerts under **Price alerts** at the top of the Wish list and through Home Assistant when the price drops (and when it's at or under your target) or goes up (on the page only, not sent to your phone), when it goes out of or back in stock, and when the link stops working (page gone, no price, or blocked or unreachable 3 checks in a row). Stores that refuse automated checks show **Blocked**. New option `price_notify`; new sensor `sensor.ra_price_alerts`; a new switch in More → Features. Editing a wish keeps the watch and history of unchanged links.
 - **Range Mode says "Count every bullet"** on Home and the Range tab.
 - **Open in the swipe.** Swiping a gun in Needs attention now shows **Open** next to Snooze and Clear, to go straight to the gun.
 

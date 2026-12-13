@@ -95,6 +95,8 @@ def test_price_drop_and_target():
     _updates, alerts = evaluate(_link(), {"status": "ok", "price_cents": 17999, "in_stock": 1}, 18000)
     assert alerts[0][0] == "price_drop" and "at or under your $180.00 target" in alerts[0][1].lower()
     _updates, alerts = evaluate(_link(), {"status": "ok", "price_cents": 21999, "in_stock": 1}, None)
+    assert alerts == [("price_up", "Now $219.99, was $199.99", 21999)]
+    _updates, alerts = evaluate(_link(), {"status": "ok", "price_cents": 19999, "in_stock": 1}, None)
     assert alerts == []
 
 
@@ -255,3 +257,23 @@ def test_price_watch_survives_backup_restore(client, store):
     assert http.post("/api/import", files={"file": ("b.zip", zipped, "application/zip")}).status_code == 200
     link = http.get(f"/api/wishlist/{wish['id']}").json()["links"][0]
     assert link["watch"] and link["price"] == 75 and link["history"]
+
+
+def test_price_up_shows_on_the_page_but_is_not_sent_to_the_phone(client, store, monkeypatch):
+    http, data = client
+    url = "https://store.example/p/up"
+    store.pages[url] = _page(100)
+    _, link_id = _wish(http, url)
+    http.post(f"/api/price-watch/links/{link_id}", json={"watch": True})
+    sent = []
+    monkeypatch.setattr(price_watch, "notify_ha", lambda service, alerts, timeout=5.0: sent.append(alerts) or True)
+    db = _db(data)
+    store.pages[url] = _page(120)
+    db(lambda conn: conn.execute("UPDATE wishlist_links SET checked_at = '2000-01-01T00:00:00+00:00'"))
+    price_watch.run_due(db, "notify.phone", fetcher=store, pause=0)
+    assert [alert["kind"] for alert in http.get("/api/price-watch/alerts").json()] == ["price_up"]
+    assert sent == []
+    store.pages[url] = _page(90)
+    db(lambda conn: conn.execute("UPDATE wishlist_links SET checked_at = '2000-01-01T00:00:00+00:00'"))
+    price_watch.run_due(db, "notify.phone", fetcher=store, pause=0)
+    assert [alert["kind"] for batch in sent for alert in batch] == ["price_drop"]

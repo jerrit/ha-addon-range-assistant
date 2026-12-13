@@ -581,18 +581,23 @@ function priceAlertRow(item) {
   const good = ["price_drop", "back_in_stock", "back"].includes(item.kind);
   // Privacy mode hides dollar amounts, including the ones in the alert text.
   const text = privacyOn ? String(item.message || "").replace(/\$[\d,]+(\.\d\d)?/g, "$•••") : item.message;
-  return `<div class="row attn attn-price ${good ? "good" : "bad"}">
-    <div class="ph thumb-sm ph-price">${PRICE_ICON}</div>
-    <span class="grow">
-      <span class="title">${esc(item.title)}</span>
-      ${text ? `<span class="small">${esc(text)}</span>` : ""}
-      <span class="small muted">${esc(item.host || "")}</span>
-      <span class="recall-actions">
-        <button type="button" class="ghost mini" data-href="#/more/wishlist/${item.wish_id}">Open</button>
-        ${extLink(item.url, "Store page", "btn mini")}
-        <button type="button" class="ghost mini" data-action="price-dismiss" data-id="${item.id}">Dismiss</button>
+  const wish = `#/more/wishlist/${item.wish_id}`;
+  // Swipes like the gun rows in Needs attention: Open, Store, Dismiss.
+  return `<div class="swipe" data-swipe="price-${item.id}">
+    <div class="swipe-actions">
+      <button type="button" class="swipe-open" data-href="${wish}">Open</button>
+      ${extLink(item.url, "Store", "swipe-store")}
+      <button type="button" class="swipe-clear" data-action="price-dismiss" data-id="${item.id}">Dismiss</button>
+    </div>
+    <div class="swipe-front"><button class="row list-button attn attn-price ${good ? "good" : "bad"}" type="button" data-href="${wish}">
+      <div class="ph thumb-sm ph-price">${PRICE_ICON}</div>
+      <span class="grow">
+        <span class="title">${esc(item.title)}</span>
+        ${text ? `<span class="small">${esc(text)}</span>` : ""}
+        <span class="small muted">${esc(item.host || "")}</span>
       </span>
-    </span>
+      <span class="swipe-label" aria-hidden="true">‹ Swipe</span>
+    </button><span class="swipe-desk">${extLink(item.url, "Store page", "btn ghost")}<button type="button" class="ghost" data-action="price-dismiss" data-id="${item.id}">Dismiss</button></span></div>
   </div>`;
 }
 async function renderWishlist(alive) {

@@ -1293,3 +1293,8 @@ html[data-theme="dark"] .stat-icon { color: var(--accent-ink); opacity: 0.75; }
 .day-tile-stats small { font-size: 11px; font-weight: 600; opacity: 0.92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .day-tile-place { font-weight: 500 !important; opacity: 0.8 !important; }
 .appearance .chips { margin: 6px 0 4px; }
+/* Price alerts swipe like the gun rows: the store link sits in the swipe actions too */
+.swipe-actions a { flex: 1; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 750; font-size: 14px; text-decoration: none; }
+.swipe-store { background: var(--brand-mid); }
+.attn-price.bad { border-left-color: var(--warn); }
+.swipe-desk a.btn { padding: 6px 10px; min-height: 0; font-size: 13px; margin: 0; }

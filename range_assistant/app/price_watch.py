@@ -46,7 +46,8 @@ FAIL_LIMIT = 3
 HISTORY_KEEP = 60
 STATUSES = ("ok", "not_found", "no_price", "blocked", "down")
 PROBLEMS = ("not_found", "no_price", "blocked", "down")
-_SLOW_PROBLEMS = ("blocked", "down")  # stores have bad days: wait for FAIL_LIMIT in a row
+_SLOW_PROBLEMS = ("blocked", "down")
+PAGE_ONLY = ("price_up",)  # stores have bad days: wait for FAIL_LIMIT in a row
 _CHALLENGE_TITLES = ("just a moment", "attention required", "access denied", "pardon our interruption", "are you a robot", "captcha", "security check")
 STATUS_TEXT = {
     "ok": "OK",
@@ -292,6 +293,8 @@ def evaluate(link: dict, result: dict, target_cents: int | None) -> tuple[dict, 
             alerts.append(("price_drop", text, price))
         elif not first and target_cents is not None and price <= target_cents and (before is None or before > target_cents):
             alerts.append(("price_drop", f"{money(price)}, at or under your {money(target_cents)} target", price))
+        elif not first and before is not None and price > before:
+            alerts.append(("price_up", f"Now {money(price)}, was {money(before)}", price))
         stock_before = link.get("in_stock")
         stock_now = result.get("in_stock")
         if not first and stock_before == 1 and stock_now == 0:
@@ -396,6 +399,7 @@ def link_view(conn: sqlite3.Connection, link_id: int) -> dict:
 
 ALERT_TITLES = {
     "price_drop": "Price drop",
+    "price_up": "Price up",
     "out_of_stock": "Out of stock",
     "back_in_stock": "Back in stock",
     "not_found": "Link gone",
@@ -515,6 +519,8 @@ def run_due(
                 continue
             except Exception:
                 log.exception("Price check failed for link %s", link_id)
+        # Price increases show on the Wish list page only; everything else also goes to the phone.
+        sent = [alert for alert in sent if alert["kind"] not in PAGE_ONLY]
         if sent:
             notify_ha(notify_service, sent)
         return len(ids)
