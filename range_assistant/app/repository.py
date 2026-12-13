@@ -1327,6 +1327,18 @@ def list_range_days(conn: sqlite3.Connection) -> list[dict]:
             """,
             (row["id"],),
         ).fetchone()
+        # No target photo: use the main photo of a gun shot that day, for the row thumbnail.
+        gun_photo = None
+        if cover is None:
+            gun_photo = conn.execute(
+                """
+                SELECT p.id FROM range_day_firearms rdf
+                JOIN photos p ON p.owner_type = 'firearm' AND p.owner_id = rdf.firearm_id AND p.kind = 'gallery'
+                WHERE rdf.range_day_id = ?
+                ORDER BY rdf.rounds DESC, rdf.id, p.id LIMIT 1
+                """,
+                (row["id"],),
+            ).fetchone()
         out.append(
             {
                 "id": row["id"],
@@ -1340,6 +1352,7 @@ def list_range_days(conn: sqlite3.Connection) -> list[dict]:
                 "gun_count": int(agg[0]),
                 "total_rounds": int(agg[1]),
                 "cover_photo_id": cover[0] if cover else None,
+                "thumb_photo_id": cover[0] if cover else (gun_photo[0] if gun_photo else None),
                 "created_at": row["created_at"],
                 "updated_at": row["updated_at"],
             }

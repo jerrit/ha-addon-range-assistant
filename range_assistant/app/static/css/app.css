@@ -1203,3 +1203,9 @@ body.off-loaners .f-loaners { display: none !important; }
 .stat-icon { position: absolute; top: 12px; right: 12px; width: 30px; height: 30px; color: var(--brand-mid); opacity: 0.85; }
 .stat-icon[viewBox="0 0 40 24"] { width: 44px; height: 27px; right: 6px; }
 @media (prefers-color-scheme: dark) { .stat-icon { color: var(--accent-ink); opacity: 0.75; } }
+/* Home tile icons sit centered top to bottom */
+.stat-icon { top: 50%; transform: translateY(-50%); }
+/* Range day rows: a photo from the day on the left */
+.range-row { align-items: center; }
+.ph-range { background: var(--accent-soft); color: var(--brand-mid); }
+.ph-range-icon { width: 60%; height: 60%; }

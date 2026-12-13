@@ -908,7 +908,8 @@ function gunShapeKind(gun) {
 const HOME_TILE_ICONS = {
   gun: `<svg class="stat-icon" viewBox="0 0 40 24" fill="currentColor" aria-hidden="true">${GUN_SHAPES.pistol}</svg>`,
   bullets: `<svg class="stat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">${[2, 9.5, 17].map((x) => `<path d="M${x} 10.5C${x} 6.5 ${x + 1.4} 3.8 ${x + 2.5} 2.6 ${x + 3.6} 3.8 ${x + 5} 6.5 ${x + 5} 10.5z"/><rect x="${x}" y="10.5" width="5" height="10.5" rx=".7"/>`).join("")}</svg>`,
-  ammoBox: `<svg class="stat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 9V6.6a1.5 1.5 0 0 1 3 0V9M10.5 9V5.4a1.5 1.5 0 0 1 3 0V9M15.5 9V6.6a1.5 1.5 0 0 1 3 0V9"/><rect x="2.5" y="9" width="19" height="12" rx="1.8"/><path d="M2.5 12.6h19M9 16.8h6"/></svg>`,
+  // Military ammo can: folding handle on the lid, lid lip, side latch, stencil lines.
+  ammoBox: `<svg class="stat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6.2V4.4a.9.9 0 0 1 .9-.9h6.2a.9.9 0 0 1 .9.9v1.8"/><rect x="1.6" y="6.2" width="20.8" height="4.2" rx=".9" fill="currentColor"/><rect x="2.6" y="10.4" width="18.8" height="10.4" rx="1.1"/><path d="M2.6 13.4h18.8" stroke-width="1.1"/><path d="M6 16.6h5.5M6 18.6h3.2M15.2 16.2v2.8M17.2 16.2v2.8" stroke-width="1.3"/></svg>`,
   target: `<svg class="stat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><circle cx="12" cy="12" r="5.6"/><circle cx="12" cy="12" r="2.1" fill="currentColor" stroke="none"/></svg>`,
 };
 function gunPlaceholder(gun, extra = "") {
@@ -1085,7 +1086,12 @@ function ammoRow(line) {
   </button>`;
 }
 function rangeRow(day) {
-  return `<button class="row list-button" type="button" data-href="#/range/${day.id}">
+  // A photo from the day on the left, like the gun rows: a target photo, else a gun shot that day.
+  const thumb = day.thumb_photo_id
+    ? `<img class="thumb thumb-sm" alt="" loading="lazy" src="${esc(u("api/photos/" + day.thumb_photo_id + "/thumb"))}">`
+    : `<div class="ph thumb-sm ph-range" aria-hidden="true">${HOME_TILE_ICONS.target.replace('class="stat-icon"', 'class="ph-range-icon"')}</div>`;
+  return `<button class="row list-button range-row" type="button" data-href="#/range/${day.id}">
+    ${thumb}
     <span class="grow">
       <span class="title">${esc(whenLabel(day))}</span>
       <span class="small muted">${esc(day.location || "Location not set")} · ${num(day.gun_count)} guns · ${num(day.total_rounds)} rounds</span>
