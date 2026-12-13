@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Open in the swipe.** Swiping a gun in Needs attention now shows **Open** next to Snooze and Clear, to go straight to the gun.
+
 ## 1.11.8
 
 - **Faster updates.** Home Assistant now downloads a ready-made image (amd64 and aarch64, built on GitHub for each release) instead of building the add-on on your machine, so an update takes seconds instead of several minutes. Nothing else changes.

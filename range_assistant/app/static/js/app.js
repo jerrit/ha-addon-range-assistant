@@ -1001,13 +1001,15 @@ function attentionRow(item) {
   // Swipe left on a gun to clear it (until something new comes up) or snooze it for 30 days.
   return `<div class="swipe" data-swipe="${item.id}">
     <div class="swipe-actions">
+      <button type="button" class="swipe-open" data-href="${href}">Open</button>
       <button type="button" class="swipe-snooze" data-action="attn-dismiss" data-kind="snooze" data-id="${item.id}">Snooze<small>30 days</small></button>
       <button type="button" class="swipe-clear" data-action="attn-dismiss" data-kind="clear" data-id="${item.id}">Clear</button>
     </div>
     <div class="swipe-front">${labeled}<span class="swipe-desk"><button type="button" class="ghost" data-action="attn-dismiss" data-kind="snooze" data-id="${item.id}" title="Hide for 30 days">Snooze</button><button type="button" class="ghost" data-action="attn-dismiss" data-kind="clear" data-id="${item.id}" title="Hide until something new comes up">Clear</button></span></div>
   </div>`;
 }
-const SWIPE_OPEN = 168;
+const SWIPE_OPEN = 240; // width of Open + Snooze + Clear
+const SWIPE_SNAP = 84; // how far to swipe before it opens (unchanged since 1.11.4)
 let swipeDrag = null;
 let swipeSuppressClick = false;
 function closeSwipes(except) {
@@ -1047,7 +1049,7 @@ function endSwipe() {
   swipe.classList.remove("dragging");
   swipeSuppressClick = true;
   setTimeout(() => { swipeSuppressClick = false; }, 0);
-  const open = start + dx < -SWIPE_OPEN / 2;
+  const open = start === 0 ? dx < -SWIPE_SNAP : dx < SWIPE_SNAP;
   swipe.classList.toggle("open", open);
   swipe.querySelector(".swipe-front").style.transform = open ? `translateX(${-SWIPE_OPEN}px)` : "";
 }

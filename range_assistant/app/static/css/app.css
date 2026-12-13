@@ -1180,9 +1180,10 @@ body.off-loaners .f-loaners { display: none !important; }
 .swipe .row { margin: 0; }
 .swipe-front { position: relative; z-index: 1; transition: transform 0.18s ease-out; touch-action: pan-y; }
 .swipe.dragging .swipe-front { transition: none; }
-.swipe-actions { position: absolute; inset: 0 0 0 auto; display: flex; width: 168px; }
+.swipe-actions { position: absolute; inset: 0 0 0 auto; display: flex; width: 240px; }
 .swipe-actions button { flex: 1; border: 0; border-radius: 0; color: #fff; font-weight: 750; font-size: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
 .swipe-actions small { font-weight: 500; font-size: 11px; opacity: 0.85; }
+.swipe-open { background: var(--muted); }
 .swipe-snooze { background: var(--warn); }
 .swipe-clear { background: var(--primary); }
 .swipe:not(.open):not(.dragging) .swipe-actions { visibility: hidden; }
