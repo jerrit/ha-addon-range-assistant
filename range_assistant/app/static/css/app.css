@@ -936,7 +936,7 @@ img.thumb { outline: 1px solid var(--line); outline-offset: -1px; color-scheme: 
 .part-row .meter > span { display: block; height: 100%; min-width: 4px; }
 
 /* 1.5.0: privacy mode, lock screen, CSV import, report builder */
-body.privacy .serial-shot, body.privacy .lightbox-sensitive { filter: blur(14px) saturate(0.4); }
+body.privacy .serial-shot { filter: blur(14px) saturate(0.4); }
 body.privacy .serial-value { letter-spacing: 0.18em; }
 .toggle-row { align-items: center; }
 .switch { flex: none; width: 48px; height: 28px; border-radius: 99px; background: var(--line); position: relative; transition: background 0.15s; margin-left: 12px; }

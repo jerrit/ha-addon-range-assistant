@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Tapping a blurred serial photo opens it unblurred again.** In privacy mode the serial close-up stays blurred on the page, and tapping it shows the full photo, as before 1.11.4.
+
 ## 1.11.4
 
 - **Only Home Assistant can reach the app.** Other add-ons on the internal network could open the app directly on port 8099 and skip Home Assistant's login (a PIN was the only thing in the way). The app now answers only Home Assistant's ingress proxy, and no longer trusts forwarded-address headers from anyone else.

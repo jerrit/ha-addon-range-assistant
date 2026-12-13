@@ -155,7 +155,7 @@ On each firearm page, **Cleaning guide** holds links you save (a manual PDF, a f
 
 **More → Privacy & PIN.**
 
-- **Privacy mode** hides serial numbers, license numbers, and dollar amounts on screen (they show as dots) and blurs serial photos. Use it for screenshots or when showing the app to someone. On a firearm page, **Show for 10 seconds** reveals the serial. Edit forms, reports, backups, and MQTT are not affected. The setting is saved in the add-on, so it applies on every phone.
+- **Privacy mode** hides serial numbers, license numbers, and dollar amounts on screen (they show as dots) and blurs serial photos on the page (tap a serial photo to open it unblurred). Use it for screenshots or when showing the app to someone. On a firearm page, **Show for 10 seconds** reveals the serial. Edit forms, reports, backups, and MQTT are not affected. The setting is saved in the add-on, so it applies on every phone.
 - **App PIN** (optional, 4–8 digits) is a second lock inside Home Assistant, which still needs its own login. Each device asks for it once, then stays unlocked for 12 hours or until **Lock now**. After 5 wrong tries the app waits 30 seconds, doubling up to 15 minutes. The PIN is stored as a salted hash in `/data/security.json`. It is not in backup zips, and restoring a zip does not change it.
 - **Forgot the PIN?** In Home Assistant, open this add-on's **Configuration**, turn on **Reset app PIN** (`reset_pin`), save, and restart the add-on. The PIN is removed; nothing else changes. Then turn `reset_pin` off again. While it is on, the app won't let you set a new PIN.
 

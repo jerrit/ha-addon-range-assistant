@@ -220,10 +220,10 @@ function openSheet(html) {
   sheetRoot.hidden = false;
   sheetRoot.innerHTML = `<div class="backdrop" data-action="close-sheet"></div><div class="sheet" role="dialog"><div class="grab"></div>${html}</div>`;
 }
-function openLightbox(url, sensitive = false) {
-  // Serial close-ups stay blurred full screen too while privacy mode is on.
+function openLightbox(url) {
+  // Opening a photo shows it in full, even a serial close-up that is blurred in privacy mode.
   sheetRoot.hidden = false;
-  sheetRoot.innerHTML = `<div class="lightbox" data-action="close-sheet"><img alt=""${sensitive ? ' class="lightbox-sensitive"' : ""} src="${esc(url)}"><button class="lightbox-close" type="button" data-action="close-sheet">Close</button></div>`;
+  sheetRoot.innerHTML = `<div class="lightbox" data-action="close-sheet"><img alt="" src="${esc(url)}"><button class="lightbox-close" type="button" data-action="close-sheet">Close</button></div>`;
 }
 function chipButtons(field, all, current) {
   const query = String(current || "").trim().toLowerCase();
@@ -3978,7 +3978,7 @@ document.body.addEventListener("click", (event) => {
   if (name === "open-create") { openCreateSheet(); return; }
   if (name === "start-photo") { openPhotoSheet(); return; }
   if (name === "start-cleaning") { openCleaningSheet(); return; }
-  if (name === "zoom") { openLightbox(button.dataset.url, !!button.querySelector(".serial-shot")); return; }
+  if (name === "zoom") { openLightbox(button.dataset.url); return; }
   if (name === "fill") {
     const form = button.closest("form") || document.getElementById("editor");
     const field = form && form.elements[button.dataset.field];
