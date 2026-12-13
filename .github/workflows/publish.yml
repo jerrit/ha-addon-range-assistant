@@ -1,0 +1,94 @@
+name: Publish image
+
+# Builds the add-on image for each architecture and pushes it to GitHub's container
+# registry, tagged with the version in config.yaml. Home Assistant then downloads it
+# (config.yaml `image:`) instead of building on the Home Assistant machine.
+# Runs when config.yaml changes on main or a release/* branch (a version bump), or by hand.
+
+on:
+  push:
+    # release/* branches publish the image before main moves, so Home Assistant never
+    # offers a version whose image isn't there yet.
+    branches: [main, "release/**"]
+    paths:
+      - range_assistant/config.yaml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-latest
+          - arch: aarch64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read version
+        id: meta
+        run: |
+          version=$(sed -n 's/^version: *"\{0,1\}\([^"]*\)"\{0,1\} *$/\1/p' range_assistant/config.yaml)
+          test -n "$version"
+          owner=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          image="ghcr.io/${owner}/${{ matrix.arch }}-addon-range_assistant"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          grep -q "image: \"ghcr.io/${owner}/{arch}-addon-range_assistant\"" range_assistant/config.yaml
+
+      - name: Skip if this version is already published
+        id: exists
+        run: |
+          if docker manifest inspect "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}" >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }} already exists"
+          fi
+
+      - uses: docker/setup-buildx-action@v4
+        if: steps.exists.outputs.skip != 'true'
+
+      - uses: docker/login-action@v4
+        if: steps.exists.outputs.skip != 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v7
+        if: steps.exists.outputs.skip != 'true'
+        with:
+          context: range_assistant
+          platforms: ${{ matrix.platform }}
+          push: true
+          provenance: false
+          tags: |
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
+            ${{ steps.meta.outputs.image }}:latest
+          build-args: |
+            BUILD_VERSION=${{ steps.meta.outputs.version }}
+            BUILD_ARCH=${{ matrix.arch }}
+          labels: |
+            io.hass.name=Range Assistant
+            io.hass.description=Document firearms and log range days
+            io.hass.type=addon
+            io.hass.version=${{ steps.meta.outputs.version }}
+            io.hass.arch=${{ matrix.arch }}
+            org.opencontainers.image.title=Range Assistant
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.licenses=MIT
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}

@@ -1,8 +1,10 @@
 name: Range Assistant
-version: "1.11.7"
+version: "1.11.8"
 slug: range_assistant
 description: Document firearms and log range days, with photos, on this Home Assistant system.
 url: https://github.com/jerrit/ha-addon-range-assistant
+# Ready-made images, built by .github/workflows/publish.yml for each version.
+image: "ghcr.io/jerrit/{arch}-addon-range_assistant"
 arch:
   - amd64
   - aarch64

@@ -7,13 +7,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_addon_metadata_and_icons():
     config = (ROOT / "config.yaml").read_text(encoding="utf-8")
-    assert 'version: "1.11.7"' in config
+    assert 'version: "1.11.8"' in config
     assert "ingress: true" in config
     assert "mdi:target" in config
     assert "amd64" in config
     assert "aarch64" in config
-    build = (ROOT / "build.yaml").read_text(encoding="utf-8")
-    assert "amd64" in build and "aarch64" in build
+    # Home Assistant downloads a ready-made image per architecture (see .github/workflows/publish.yml).
+    assert 'image: "ghcr.io/jerrit/{arch}-addon-range_assistant"' in config
+    assert not (ROOT / "build.yaml").exists()
+    workflow = (ROOT.parent / ".github" / "workflows" / "publish.yml").read_text(encoding="utf-8")
+    assert "addon-range_assistant" in workflow and "aarch64" in workflow
     docs = (ROOT / "DOCS.md").read_text(encoding="utf-8")
     assert "/data" in docs
     assert "binary_sensor.ra_firearm_" in docs

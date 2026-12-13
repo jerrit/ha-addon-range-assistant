@@ -130,7 +130,7 @@ docker build -t range-assistant range_assistant
 docker run --rm -p 8099:8099 -v "$PWD/data:/data" -e MQTT_ENABLED=false -e INGRESS_ONLY=0 range-assistant
 ```
 
-Home Assistant's builder still passes `BUILD_FROM` from `build.yaml` for amd64 and aarch64.
+Home Assistant does not build the image itself. When the version in `range_assistant/config.yaml` changes on `main`, `.github/workflows/publish.yml` builds amd64 and aarch64 images and pushes them to `ghcr.io/jerrit/{arch}-addon-range_assistant:<version>`; `config.yaml` names that image, so an update is a download. Wait for that workflow to finish before updating in Home Assistant.
 
 ## Development and tests
 
@@ -154,7 +154,6 @@ repository.yaml          add-on repository index
 range_assistant/         the add-on
   config.yaml            Supervisor config, ingress, options
   Dockerfile
-  build.yaml
   DOCS.md                shown in the add-on store
   app/                   FastAPI app and the phone UI
   tests/

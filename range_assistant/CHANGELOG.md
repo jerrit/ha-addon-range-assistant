@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.8
+
+- **Faster updates.** Home Assistant now downloads a ready-made image (amd64 and aarch64, built on GitHub for each release) instead of building the add-on on your machine, so an update takes seconds instead of several minutes. Nothing else changes.
+
 ## 1.11.7
 
 - **Keep screen on in Range Mode.** A toggle under the session header stops the phone from dimming and locking while Range Mode is open. It's remembered on that phone and released when you leave Range Mode. Browsers only allow this over HTTPS (for example your Nabu Casa or other https address); on plain http the toggle says it isn't available.
