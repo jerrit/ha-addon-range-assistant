@@ -22,7 +22,7 @@ function esc(value) {
 }
 // Features page (1.8.0): every optional feature can be switched off. Off hides it everywhere;
 // data is never deleted. Elements carry class "f-<id>" and the stylesheet hides them.
-const FEATURE_IDS = ["wishlist", "ammo", "batteries", "trackers", "maintenance", "cleaning_guides", "recall_watch", "loaners", "malfunctions", "weather", "share_card", "range_nudge", "privacy"];
+const FEATURE_IDS = ["wishlist", "price_watch", "ammo", "batteries", "trackers", "maintenance", "cleaning_guides", "recall_watch", "loaners", "malfunctions", "weather", "share_card", "range_nudge", "privacy"];
 let features = {};
 function feat(id) { return features[id] !== false; }
 function applyFeatures(map) {
@@ -597,6 +597,39 @@ async function renderWishlist(alive) {
   actions["wish-reopen"] = async (button) => { await send(`api/wishlist/${button.dataset.id}/reopen`, "POST", {}); toast("Back on the list"); render(); };
 }
 
+// Price watch (1.12.0): a switch on each wish-list link, the last price found, and a short history.
+function checkedLabel(iso) {
+  if (!iso) return "";
+  const when = new Date(iso);
+  if (Number.isNaN(when.getTime())) return "";
+  const today = new Date();
+  if (when.toDateString() === today.toDateString()) return "today";
+  return when.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+function priceLinkRow(link, acquired) {
+  const row = guideRow({ title: link.title, url: link.url }, null);
+  if (acquired) return row;
+  const checked = link.checked_at ? ` · checked ${esc(checkedLabel(link.checked_at))}` : "";
+  let status = "";
+  if (link.price_status === "ok") {
+    const stock = link.in_stock === true ? " · In stock" : link.in_stock === false ? " · Out of stock" : "";
+    const low = link.low_price != null && link.low_price < link.price ? ` · lowest <span class="wish-price">${money(link.low_price)}</span>` : "";
+    status = `<p class="small price-status ok"><b class="wish-price">${money(link.price)}</b>${stock}${low}${checked}</p>`;
+  } else if (link.price_status) {
+    const note = link.price_note ? ` (${esc(link.price_note)})` : "";
+    const streak = ["blocked", "down"].includes(link.price_status) && link.fail_count > 1 ? ` · ${num(link.fail_count)} checks in a row` : "";
+    status = `<p class="small price-status bad">${esc(link.price_status_text)}${note}${streak}${checked}</p>`;
+  }
+  const history = (link.history || []).length > 1
+    ? `<p class="small muted price-history">${link.history.slice(0, 6).map((entry) => `${esc(checkedLabel(entry.checked_at))} <span class="wish-price">${money(entry.price)}</span>`).join(" · ")}</p>`
+    : "";
+  return `<div class="price-link">${row}
+    <div class="price-panel f-price_watch">
+      <button type="button" class="price-toggle" data-action="price-watch" data-id="${link.id}" aria-pressed="${link.watch}"><span class="grow">Watch price</span><span class="switch${link.watch ? " on" : ""}" aria-hidden="true"><i></i></span></button>
+      ${link.watch ? status + history + `<button type="button" class="ghost mini" data-action="price-check" data-id="${link.id}">Check now</button>` : ""}
+    </div>
+  </div>`;
+}
 async function renderWish(id, alive) {
   const item = await api("api/wishlist/" + id);
   if (!alive()) return;
@@ -618,7 +651,7 @@ async function renderWish(id, alive) {
       <span>Seen at</span><b class="tnum wish-price">${money(item.seen_price)}</b>
     </section>
     <h2 class="section-title">Links${item.links.length ? ` <span class="count-pill">${item.links.length}</span>` : ""}</h2>
-    ${item.links.length ? item.links.map((link) => guideRow({ title: link.title, url: link.url }, null)).join("") : `<p class="muted">No links saved. Edit to add where to buy it or reviews.</p>`}
+    ${item.links.length ? item.links.map((link) => priceLinkRow(link, acquired)).join("") : `<p class="muted">No links saved. Edit to add where to buy it or reviews.</p>`}
     ${item.tracker_name ? `<section class="card">${findMyButton(item)}</section>` : ""}
     ${item.notes ? `<h2 class="section-title">Notes</h2><section class="card"><p class="notes-body">${esc(item.notes)}</p></section>` : ""}
     ${acquired ? "" : `
@@ -630,6 +663,28 @@ async function renderWish(id, alive) {
     <button class="ghost" type="button" data-action="wish-photo">${item.photo ? "Replace photo" : "Add photo"}</button>
     <button class="danger" type="button" data-action="wish-delete">Delete from wish list</button>
   `;
+  const priceToast = (link) => link.price_status === "ok"
+    ? `Found ${money(link.price)}${link.in_stock === false ? " · out of stock" : ""}`
+    : link.price_status_text || "Checked";
+  actions["price-watch"] = async (button) => {
+    const on = button.getAttribute("aria-pressed") !== "true";
+    button.disabled = true;
+    if (on) toast("Checking the page…");
+    try {
+      const link = await send(`api/price-watch/links/${button.dataset.id}`, "POST", { watch: on });
+      toast(on ? priceToast(link) : "Price watch off");
+      render();
+    } catch (error) { toast(error.message); button.disabled = false; }
+  };
+  actions["price-check"] = async (button) => {
+    button.disabled = true;
+    button.textContent = "Checking…";
+    try {
+      const link = await send(`api/price-watch/links/${button.dataset.id}/check`, "POST", {});
+      toast(priceToast(link));
+      render();
+    } catch (error) { toast(error.message); button.disabled = false; button.textContent = "Check now"; }
+  };
   actions["wish-undo"] = async () => { await send(`api/wishlist/${id}/reopen`, "POST", {}); toast("Back on the list"); render(); };
   actions["wish-move"] = async (button) => { await send(`api/wishlist/${id}/move`, "POST", { direction: button.dataset.dir }); toast(button.dataset.dir === "up" ? "Moved up" : "Moved down"); };
   actions["wish-delete"] = async () => {
@@ -854,6 +909,13 @@ async function renderHome(alive) {
     ${data.recent_range_days.length ? data.recent_range_days.map(rangeRow).join("") : `<p class="empty">No range days yet.</p>`}
   `;
   bindRecallActions();
+  actions["price-dismiss"] = async (button) => {
+    try {
+      await api(`api/price-watch/alerts/${button.dataset.id}/dismiss`, { method: "POST" });
+      toast("Dismissed");
+      render();
+    } catch (error) { toast(error.message); }
+  };
   actions["attn-dismiss"] = async (button) => {
     const id = button.dataset.id;
     const snooze = button.dataset.kind === "snooze";
@@ -889,7 +951,7 @@ function rangeModeButton(session) {
   if (session) {
     return `<button class="range-mode-btn live" type="button" data-href="#/session"><span class="pulse"></span><span class="grow"><b>Back to the line</b><span>${num(session.total_rounds)} rounds · ${session.guns.length} gun${session.guns.length === 1 ? "" : "s"} · session running</span></span><span class="chev">›</span></button>`;
   }
-  return `<button class="range-mode-btn" type="button" data-href="#/session/start"><span class="grow"><b>Range Mode</b><span>Count every mag live at the range</span></span><span class="go">Start</span></button>`;
+  return `<button class="range-mode-btn" type="button" data-href="#/session/start"><span class="grow"><b>Range Mode</b><span>Count every bullet</span></span><span class="go">Start</span></button>`;
 }
 // 1.5.2: placeholder for a firearm with no photo. Side-profile silhouettes by type.
 const GUN_SHAPES = {
@@ -969,7 +1031,27 @@ function bindRecallActions() {
   actions["recall-notmine"] = act("not-mine", "Marked as not mine");
   actions["recall-restore"] = act("restore", "Back on the list");
 }
+const PRICE_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12.6V4.8c0-.7.6-1.3 1.3-1.3h7.8l8 8a1.3 1.3 0 0 1 0 1.8l-7.8 7.8a1.3 1.3 0 0 1-1.8 0z"/><circle cx="8" cy="8" r="1.6"/></svg>`;
+function priceAttention(item) {
+  const good = ["price_drop", "back_in_stock", "back"].includes(item.kind);
+  // Privacy mode hides dollar amounts, including the ones in the alert text.
+  const text = privacyOn ? String(item.subtitle || "").replace(/\$[\d,]+(\.\d\d)?/g, "$•••") : item.subtitle;
+  return `<div class="row attn attn-price ${good ? "good" : "bad"}">
+    <div class="ph thumb-sm ph-price">${PRICE_ICON}</div>
+    <span class="grow">
+      <span class="title">${esc(item.title)}</span>
+      ${text ? `<span class="small">${esc(text)}</span>` : ""}
+      <span class="small muted">${esc(item.source_name || "")}</span>
+      <span class="recall-actions">
+        <button type="button" class="ghost mini" data-href="#/more/wishlist/${item.wish_id}">Open</button>
+        ${extLink(item.url, "Store page", "btn mini")}
+        <button type="button" class="ghost mini" data-action="price-dismiss" data-id="${item.id}">Dismiss</button>
+      </span>
+    </span>
+  </div>`;
+}
 function attentionRow(item) {
+  if (item.type === "price") return priceAttention(item);
   if (item.type === "recall") return recallAttention(item);
   if (item.type === "battery") {
     return `<button class="row list-button attn" type="button" data-href="#/more/accessories/${item.id}">

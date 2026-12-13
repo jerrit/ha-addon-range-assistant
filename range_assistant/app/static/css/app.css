@@ -1078,6 +1078,7 @@ body.privacy .wish-price { letter-spacing: 0.04em; }
 
 /* ===== 1.8.0: Features page. Anything marked f-<id> is hidden while that feature is off. ===== */
 body.off-wishlist .f-wishlist,
+body.off-price_watch .f-price_watch,
 body.off-ammo .f-ammo,
 body.off-batteries .f-batteries,
 body.off-trackers .f-trackers,
@@ -1225,3 +1226,18 @@ body.off-loaners .f-loaners { display: none !important; }
 .awake-toggle[aria-pressed="true"] .switch i { transform: translateX(20px); }
 .awake-toggle .switch { margin-left: 0; }
 .awake-toggle:disabled { opacity: 0.6; font-weight: 500; font-size: 13px; }
+
+/* 1.12.0: price watch on wish-list links */
+.price-link { margin: 0 0 10px; }
+.price-link .guide-row { margin-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.price-panel { background: var(--card); border-top: 1px solid var(--line); border-radius: 0 0 var(--r, 12px) var(--r, 12px); padding: 6px 12px 10px; }
+.price-toggle { display: flex; align-items: center; width: 100%; border: 0; background: none; padding: 6px 0; font-weight: 650; text-align: left; color: inherit; }
+.price-status { margin: 4px 0; }
+.price-status.ok b { font-size: 17px; margin-right: 2px; }
+.price-status.bad { color: var(--warn); }
+.price-history { margin: 2px 0 8px; }
+.ph-price { background: linear-gradient(155deg, #2c3542 0%, #1d242e 100%); color: #7bd88f; }
+.ph-price svg { width: 26px; height: 26px; }
+.attn-price { align-items: flex-start; border-left: 3px solid #2e9e57; }
+.attn-price.bad { border-left-color: var(--warn); }
+.attn-price.bad .ph-price { color: #e8b04a; }

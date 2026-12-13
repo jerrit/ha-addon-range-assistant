@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Price watch.** Each wish-list link has a **Watch price** switch. The app reads the price from the store page right away and then once a day, keeps a short history and the lowest price, and alerts in Needs attention and through Home Assistant when the price drops (and when it's at or under your target), when it goes out of or back in stock, and when the link stops working (page gone, no price, or blocked or unreachable 3 checks in a row). Stores that refuse automated checks show **Blocked**. New option `price_notify`; new sensor `sensor.ra_price_alerts`; a new switch in More → Features. Editing a wish keeps the watch and history of unchanged links.
+- **Range Mode says "Count every bullet"** on Home and the Range tab.
 - **Open in the swipe.** Swiping a gun in Needs attention now shows **Open** next to Snooze and Clear, to go straight to the gun.
 
 ## 1.11.8

@@ -29,6 +29,7 @@ options:
   reset_pin: false
   recall_watch: true
   recall_notify: ""
+  price_notify: ""
 schema:
   mqtt_enabled: bool
   mqtt_host: str?
@@ -41,6 +42,7 @@ schema:
   reset_pin: bool?
   recall_watch: bool?
   recall_notify: str?
+  price_notify: str?
 # The database, photos, and serials live in /data and are part of Home Assistant backups.
 # backup: hot is the Supervisor default, so it is not written here.
 backup_pre: python -m app.ha_backup pre

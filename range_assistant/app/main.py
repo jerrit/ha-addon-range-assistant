@@ -21,6 +21,7 @@ from app import (
     ingress_guard,
     loaners,
     maintenance,
+    price_watch,
     recalls,
     sessions,
     weather,
@@ -188,7 +189,21 @@ def create_app() -> FastAPI:
                 log.exception("Recall watch did not start; the app will keep running")
                 watcher = None
         app.state.recall_watcher = watcher
+        prices = None
+        try:
+            prices = price_watch.DailyWatcher(
+                lambda fn: with_db(settings, fn),
+                settings.price_notify or settings.recall_notify,
+                enabled=lambda: with_db(settings, lambda conn: features.is_on(conn, "price_watch") and features.is_on(conn, "wishlist")),
+                on_done=lambda: publisher.notify() if publisher else None,
+            )
+            prices.start()
+        except Exception:
+            log.exception("Price watch did not start; the app will keep running")
+            prices = None
         yield
+        if prices is not None:
+            prices.stop()
         snapshot_timer.stop()
         ha_backup.refresh(settings.data_dir, "shutdown")
         if watcher is not None:
@@ -655,6 +670,39 @@ def create_app() -> FastAPI:
     # --- Wish list ----------------------------------------------------------
     def _read(request: Request, fn):
         return with_db(request.app.state.settings, fn)
+
+    @app.post("/api/price-watch/links/{link_id}")
+    def price_watch_set(request: Request, link_id: int, payload: dict = Body(...)):
+        """Watch price on or off. Turning it on checks the page right away."""
+        settings: Settings = request.app.state.settings
+        on = price_watch.validate_watch(payload)
+
+        def toggle(conn):
+            features.require(conn, "wishlist")
+            price_watch.set_watch(conn, link_id, on)
+
+        with_db(settings, toggle)
+        if on:
+            price_watch.check_one(lambda fn: with_db(settings, fn), link_id)
+        _touch(request)
+        return with_db(settings, lambda conn: price_watch.link_view(conn, link_id))
+
+    @app.post("/api/price-watch/links/{link_id}/check")
+    def price_watch_check(request: Request, link_id: int):
+        settings: Settings = request.app.state.settings
+        with_db(settings, lambda conn: features.require(conn, "wishlist"))
+        price_watch.check_one(lambda fn: with_db(settings, fn), link_id)
+        _touch(request)
+        return with_db(settings, lambda conn: price_watch.link_view(conn, link_id))
+
+    @app.get("/api/price-watch/alerts")
+    def price_watch_alerts(request: Request):
+        return with_db(request.app.state.settings, price_watch.open_alerts)
+
+    @app.post("/api/price-watch/alerts/{alert_id}/dismiss", status_code=204)
+    def price_watch_dismiss(request: Request, alert_id: int):
+        with_db(request.app.state.settings, lambda conn: price_watch.dismiss(conn, alert_id))
+        _touch(request)
 
     @app.get("/api/wishlist")
     def wishlist_list(request: Request, kind: str | None = None, acquired: int = 0):

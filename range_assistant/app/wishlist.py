@@ -25,7 +25,17 @@ _ACCESSORY_WORDS = {
 
 
 def _link(row: sqlite3.Row) -> dict:
-    return {"id": row["id"], "title": row["title"], "url": row["url"], "sort_order": row["sort_order"]}
+    from app import price_watch
+
+    return {"id": row["id"], "title": row["title"], "url": row["url"], "sort_order": row["sort_order"], **price_watch.link_fields(row)}
+
+
+def _with_history(conn: sqlite3.Connection, link: dict) -> dict:
+    from app import price_watch
+
+    if link["watch"] or link["price_status"]:
+        link["history"] = price_watch.history(conn, link["id"])
+    return link
 
 
 def _wish(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
@@ -52,7 +62,7 @@ def _wish(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
         "tracker_name": row["tracker_name"],
         "tracker_type": row["tracker_type"],
         "loaner_id": row["loaner_id"] if "loaner_id" in row.keys() else None,
-        "links": [_link(item) for item in links],
+        "links": [_with_history(conn, _link(item)) for item in links],
         "photo": photos[0] if photos else None,
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
@@ -141,12 +151,25 @@ def _clean_links(raw) -> list[tuple[str, str]]:
 
 
 def _replace_links(conn: sqlite3.Connection, wish_id: int, links: list[tuple[str, str]]) -> None:
-    conn.execute("DELETE FROM wishlist_links WHERE wish_id = ?", (wish_id,))
+    """Save the edited list. A link whose URL is unchanged keeps its row, so its price watch and history stay."""
+    existing: dict[str, list[int]] = {}
+    for row in conn.execute("SELECT id, url FROM wishlist_links WHERE wish_id = ? ORDER BY sort_order, id", (wish_id,)):
+        existing.setdefault(row["url"], []).append(row["id"])
+    kept: set[int] = set()
     for index, (title, url) in enumerate(links):
-        conn.execute(
-            "INSERT INTO wishlist_links (wish_id, title, url, sort_order) VALUES (?, ?, ?, ?)",
-            (wish_id, title, url, index),
-        )
+        ids = existing.get(url)
+        if ids:
+            link_id = ids.pop(0)
+            kept.add(link_id)
+            conn.execute("UPDATE wishlist_links SET title = ?, sort_order = ? WHERE id = ?", (title, index, link_id))
+        else:
+            conn.execute(
+                "INSERT INTO wishlist_links (wish_id, title, url, sort_order) VALUES (?, ?, ?, ?)",
+                (wish_id, title, url, index),
+            )
+    for ids in existing.values():
+        for link_id in ids:
+            conn.execute("DELETE FROM wishlist_links WHERE id = ?", (link_id,))
 
 
 def create_wish(conn: sqlite3.Connection, data: dict) -> dict:

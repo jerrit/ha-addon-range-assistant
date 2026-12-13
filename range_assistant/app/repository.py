@@ -174,7 +174,12 @@ TABLES.update(
             "id", "firearm_id", "source_id", "source_name", "url", "title", "snippet", "fingerprint", "first_seen",
             "status", "notified", "updated_at",
         ],
-        "wishlist_links": ["id", "wish_id", "title", "url", "sort_order"],
+        "wishlist_links": [
+            "id", "wish_id", "title", "url", "sort_order", "watch", "price_status", "price_cents", "price_currency",
+            "in_stock", "low_cents", "checked_at", "fail_count", "problem_alerted", "price_note",
+        ],
+        "price_history": ["id", "link_id", "checked_at", "price_cents", "in_stock"],
+        "price_alerts": ["id", "link_id", "kind", "message", "price_cents", "created_at", "seen"],
         "firearm_guides": ["id", "firearm_id", "title", "url", "sort_order", "created_at"],
         "range_sessions": ["id", "status", "started_at", "ended_at", "location", "range_day_id", "created_at"],
         "range_session_guns": ["id", "session_id", "firearm_id", "ammo_id", "sort_order"],
@@ -212,6 +217,8 @@ ADDED_TABLES = {
     "battery_changes",
     "recall_hits",
     "attention_dismissals",
+    "price_history",
+    "price_alerts",
 }
 _TRACKER_DEFAULTS = {"tracker_name": "", "tracker_type": ""}
 ADDED_COLUMNS: dict[str, dict] = {
@@ -232,6 +239,10 @@ ADDED_COLUMNS: dict[str, dict] = {
     "wishlist": {**_TRACKER_DEFAULTS, "loaner_id": None},
     "accessories": {"battery_type": "", "battery_changed_on": None, "battery_interval_months": None},
     "magazines": {"style": "auto", "baseplate": "auto"},
+    "wishlist_links": {
+        "watch": 0, "price_status": "", "price_cents": None, "price_currency": "", "in_stock": None, "low_cents": None,
+        "checked_at": None, "fail_count": 0, "problem_alerted": "", "price_note": "",
+    },
 }
 
 STATUSES = ("owned", "sold", "transferred", "lost", "stolen")
@@ -269,6 +280,8 @@ IMPORT_ORDER = [
     "battery_changes",
     "recall_hits",
     "attention_dismissals",
+    "price_history",
+    "price_alerts",
 ]
 
 
@@ -1676,7 +1689,10 @@ def dashboard(conn: sqlite3.Connection, today: date, window: int, apply_dismissa
 
     due_batteries = batteries.due_items(conn, today) if on["batteries"] else []
     recall_hits = recalls.new_hits(conn) if on["recall_watch"] else []
-    attention = needs_attention(firearms, all_licenses, ammo, due_batteries, recall_hits)
+    from app import price_watch
+
+    price_alerts = price_watch.open_alerts(conn) if on["price_watch"] and on["wishlist"] else []
+    attention = needs_attention(firearms, all_licenses, ammo, due_batteries, recall_hits, price_alerts)
     attention_hidden = 0
     if apply_dismissals:
         from app import attention as attention_marks
@@ -1689,6 +1705,7 @@ def dashboard(conn: sqlite3.Connection, today: date, window: int, apply_dismissa
         "wishlist_count": wishlist.open_count(conn) if on["wishlist"] else 0,
         "batteries_due": len(due_batteries),
         "recalls_new": len([item for item in attention if item["type"] == "recall"]),
+        "price_alerts": len(price_alerts),
         "ammo_on_hand": sum(max(0, line["on_hand"]) for line in ammo),
         "ammo_low_count": sum(1 for line in ammo if line["low_stock"]),
         "ammo_lot_count": len(ammo),
@@ -1913,9 +1930,26 @@ def needs_attention(
     ammo: list[dict],
     batteries_due: list[dict] | None = None,
     recall_hits: list[dict] | None = None,
+    price_alerts: list[dict] | None = None,
 ) -> list[dict]:
     """Records that are missing something or need action, most urgent first."""
     items: list[dict] = []
+    for alert in price_alerts or []:
+        items.append(
+            {
+                "type": "price",
+                "id": alert["id"],
+                "wish_id": alert["wish_id"],
+                "kind": alert["kind"],
+                "title": alert["title"],
+                "subtitle": alert["message"],
+                "source_name": alert["host"],
+                "url": alert["url"],
+                "urgent": [],
+                "missing": [],
+                "rank": 1,
+            }
+        )
     for hit in recall_hits or []:
         items.append(
             {

@@ -306,6 +306,16 @@ def validate_backup(manifest: dict, data: dict, files: dict[str, bytes]) -> None
         if row["wish_id"] not in ids["wishlist"]:
             raise BadInput("A wish list link points at a missing item")
         _check_link(row["url"])
+        if row["price_status"] not in ("", "ok", "not_found", "no_price", "blocked", "down"):
+            raise BadInput("A wish list link has an unknown price status")
+        for key in ("price_cents", "low_cents", "in_stock"):
+            _optional_int(row[key], "A wish list price is invalid")
+    link_ids = {row["id"] for row in data["wishlist_links"]}
+    for table in ("price_history", "price_alerts"):
+        for row in data[table]:
+            if row["link_id"] not in link_ids:
+                raise BadInput("A price entry points at a missing link")
+            _optional_int(row["price_cents"], "A price entry is invalid")
     for row in data["firearm_guides"]:
         if row["firearm_id"] not in ids["firearms"]:
             raise BadInput("A cleaning guide points at a missing firearm")

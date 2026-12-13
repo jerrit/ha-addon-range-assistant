@@ -149,6 +149,23 @@ On the firearm page:
 
 **More → Wish list.** Keep the things you want: name, type, make/model/caliber, links, target and seen price, priority, notes, a photo. Filter by type; the order inside a priority is yours (Move up / Move down). **Got it!** creates the real firearm, accessory or ammo entry with the details copied over and opens it so you can finish it; the wish moves to **Show acquired** and can be reopened. Privacy mode hides the prices. Backups include the wish list.
 
+## Price watch
+
+On a wish-list item, each link has a **Watch price** switch. Turn it on and the app opens the page right away and shows what it found, for example **$199.99 · In stock**, so you can check it read the right price. After that it checks once a day, a few seconds apart per store, and keeps the last 60 prices; the link shows the latest price, the lowest seen and the recent history. **Check now** checks it again on the spot.
+
+The price is read from the product data that stores publish for search engines (and price meta tags as a fallback), with a plain request. Some stores refuse automated requests (for example GrabAGun and Bass Pro answer with a bot check or "Access Denied"); those links show **Blocked**, and the app does not try to get around it. Only public store pages can be watched, never an address on your own network.
+
+Alerts appear in **Needs attention** (with **Open**, **Store page** and **Dismiss**) and as a Home Assistant notification. Each one is sent once:
+
+- **Price drop:** cheaper than the last check. If the item has a target price, the alert says when it is at or under it.
+- **Out of stock** and **Back in stock**.
+- **Link gone:** the page answers "not found", or now sends you to the store's home or search page.
+- **No price:** the page loads but no longer shows a price (often out of stock, or "add to cart to see price").
+- **Link blocked** or **Store not reachable:** only after 3 checks in a row fail, since stores have bad days.
+- **Link working again** when a link that had a problem reads a price again.
+
+Turning **Watch price** off stops the checks and clears that link's open alerts; its history stays. Editing the item keeps the watch and history of any link whose address you didn't change. Price watch has its own switch in **More → Features**. Notifications go to the `price_notify` option, or to `recall_notify` when that is empty. MQTT: `sensor.ra_price_alerts` counts open alerts. Privacy mode hides the dollar amounts.
+
 ## Cleaning guides
 
 On each firearm page, **Cleaning guide** holds links you save (a manual PDF, a field-strip video). **Find a guide** opens a YouTube search ("field strip cleaning") or a web search for the owner's manual PDF in your browser. The guide is also linked from **Cleaning due** and from **Log cleaning**. For a few common models the app suggests links you can save with one tap.
@@ -248,6 +265,7 @@ Collection device **Range Assistant**:
 | `sensor.ra_ammo_on_hand` | All ammo on hand, in rounds |
 | `sensor.ra_batteries_due` | Optic and light batteries due or overdue (a count; no names) |
 | `sensor.ra_possible_recalls` | Open Possible recall items (a count; no names or serials) |
+| `sensor.ra_price_alerts` | Open Price watch alerts (a count) |
 | `binary_sensor.ra_range_session_active` | On while a Range Mode session is running |
 | `sensor.ra_session_rounds` | Rounds counted so far in the running session |
 | `sensor.ra_range_nudge` | A ready-made notification line: "Range Mode is ready · 2 guns in your range bag · Needs maintenance: Glock 19". Attributes: `session_active`, `bag_gun_count`, `maintenance_due` (make and model only). Which gun is in which location is never published. |
@@ -365,6 +383,7 @@ actions:
 | Reset app PIN | off | Turn on and restart to remove a forgotten app PIN. Turn it back off afterwards. |
 | Recall watch | on | Check the maker recall pages once a day. Turn off to stop the daily check; **Check now** on the Recall watch page still works. |
 | Recall notification service | empty | A notify service, such as `notify.mobile_app_your_phone`, called once for each new Possible recall. Empty sends nothing. |
+| Price watch notification service | empty | A notify service for price drops, stock changes and links that stop working. Empty uses the recall notification service. |
 | Weather entity | empty | A Home Assistant weather entity, for example `weather.forecast_home`. When set, a range day logged for today (or ended in Range Mode) gets the current weather filled in if you left it blank, and the range day form shows **Fill from Home Assistant**. If Home Assistant can't be reached, the range day saves without weather. |
 
 ## If something looks wrong
