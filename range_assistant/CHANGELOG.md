@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.11.5
 
 - **Icons on the Home tiles.** Firearms shows a pistol, Rounds this year a row of cartridges, Lifetime rounds an ammo box, and Since the range a target.
 - **Gun rows in Needs attention are labeled "‹ Swipe"** on the right, so it's clear they can be swiped for Clear and Snooze. The swipe itself is unchanged.
