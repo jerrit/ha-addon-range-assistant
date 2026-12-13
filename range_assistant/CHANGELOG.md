@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.11.6
 
 - **MQTT sensors work.** With paho-mqtt 2.2 the first connection to Mosquitto crashed MQTT's background thread, so no sensors were published.
 - **Range day rows have a photo** on the left, like gun rows, on Home and the Range tab: the day's first target photo, or else the main photo of a gun shot that day, or a target icon.
