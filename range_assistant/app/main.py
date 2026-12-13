@@ -683,6 +683,13 @@ def create_app() -> FastAPI:
     def range_plans_create(request: Request, payload: dict = Body(...)):
         return _db_touch(request, lambda conn: range_plans.create_plan(conn, payload))
 
+    @app.post("/api/range-plans/suggest")
+    def range_plans_suggest(request: Request, payload: dict = Body(...)):
+        from app import plan_suggest
+
+        today = local_today()
+        return with_db(request.app.state.settings, lambda conn: plan_suggest.suggest(conn, payload, today))
+
     @app.get("/api/range-plans/today")
     def range_plans_today(request: Request, today: str | None = None):
         day = today or local_today()

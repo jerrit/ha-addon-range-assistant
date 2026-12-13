@@ -2303,6 +2303,65 @@ async function renderPlanForm(id, alive) {
   const [guns, places, existing] = await Promise.all([api("api/firearms"), suggest("range_location"), id ? api("api/range-plans/" + id) : Promise.resolve(null)]);
   if (!alive()) return;
   const addKey = (location.hash.match(/[?&]add=([^&]+)/) || [])[1];
+  const pending = { todos: [], checks: [] }; // suggestions kept until the plan is saved
+  const paintPending = () => {
+    const host = document.getElementById("suggest-pending");
+    if (!host) return;
+    const rows = [...pending.todos.map((t) => ["todo", t]), ...pending.checks.map((c) => ["check", c])];
+    host.innerHTML = rows.length ? `<p class="eyebrow">From suggestions (added when you save)</p>` + rows.map(([kind, item], i) => `<div class="plan-row compact"><span class="plan-box">＋</span><span class="plan-text static">${esc(kind === "todo" ? item.title : item.label)}</span><button class="plan-x" type="button" data-action="suggest-drop" data-kind="${kind}" data-i="${kind === "todo" ? pending.todos.indexOf(item) : pending.checks.indexOf(item)}" aria-label="Remove">✕</button></div>`).join("") : "";
+  };
+  actions["suggest-drop"] = (button) => { pending[button.dataset.kind === "todo" ? "todos" : "checks"].splice(Number(button.dataset.i), 1); paintPending(); };
+  actions["plan-suggest"] = async () => {
+    const form = document.getElementById("editor");
+    let reply;
+    try {
+      reply = await send("api/range-plans/suggest", "POST", {
+        plan_id: id ? Number(id) : null,
+        firearm_ids: [...form.querySelectorAll("input[name=gun]:checked")].map((box) => Number(box.value)),
+        location: form.location.value, goals: form.goals.value,
+      });
+    } catch (error) { toast(error.message); return; }
+    const list = reply.suggestions || [];
+    if (!list.length) { toast("No suggestions right now"); return; }
+    openSheet(`<h2>Suggestions</h2><p class="small muted">Uncheck anything you don't want. Nothing you already typed is replaced.</p>
+      ${list.map((item, i) => `<label class="suggest-row"><input type="checkbox" data-suggest="${i}" checked><span><b>${esc(item.title)}</b>${item.reason ? `<span class="small muted">${esc(item.reason)}</span>` : ""}</span></label>`).join("")}
+      <button class="primary" type="button" data-action="suggest-apply">Add selected</button>`);
+    actions["suggest-apply"] = async () => {
+      const picked = [...sheetRoot.querySelectorAll("[data-suggest]:checked")].map((box) => list[Number(box.dataset.suggest)]);
+      closeSheet();
+      const norm = (t) => String(t || "").trim().toLowerCase();
+      const existing = id ? await api("api/range-plans/" + id).catch(() => null) : null;
+      const haveTodos = new Set([...(existing ? existing.todos : []), ...pending.todos].flatMap((t) => [norm(t.title), t.source_key ? "k:" + t.source_key : ""]));
+      const haveChecks = (existing ? existing.checks : []).concat(pending.checks).map((c) => norm(c.label));
+      let added = 0;
+      for (const item of picked) {
+        if (item.kind === "field") {
+          if (form.location && !form.location.value.trim()) { form.location.value = item.value; added += 1; }
+        } else if (item.kind === "goals") {
+          const current = form.goals.value.trim();
+          const missing = item.value.split("\n").filter((line) => !current.toLowerCase().includes(line.toLowerCase()));
+          if (missing.length) { form.goals.value = current ? current + "\n" + missing.join("\n") : missing.join("\n"); added += 1; }
+        } else if (item.kind === "gun") {
+          const box = form.querySelector(`input[name=gun][value="${item.firearm_id}"]`);
+          if (box && !box.checked) { box.checked = true; added += 1; }
+        } else if (item.kind === "todo") {
+          if (haveTodos.has(norm(item.title)) || (item.source_key && haveTodos.has("k:" + item.source_key))) continue;
+          haveTodos.add(norm(item.title));
+          if (item.source_key) haveTodos.add("k:" + item.source_key);
+          pending.todos.push({ title: item.title, detail: item.detail || "", kind: item.todo_kind || "todo", source_key: item.source_key || "" });
+          added += 1;
+        } else if (item.kind === "check") {
+          if (haveChecks.includes(norm(item.title))) continue;
+          haveChecks.push(norm(item.title));
+          pending.checks.push({ label: item.title });
+          added += 1;
+        }
+      }
+      form.dispatchEvent(new Event("input", { bubbles: true }));
+      paintPending();
+      toast(added ? `Added ${added} suggestion${added === 1 ? "" : "s"}` : "Already on the plan");
+    };
+  };
   const source = existing || { plan_date: todayISO(), location: places[0] || "", goals: "", notes: "", guns: [] };
   const chosen = new Set(source.guns.map((gun) => gun.firearm_id));
   bar({ title: id ? "Edit plan" : "Plan a range day", tab: "more", back: id ? `#/more/guide/plans/${id}` : "#/more/guide/plans" });
@@ -2317,6 +2376,8 @@ async function renderPlanForm(id, alive) {
         <span class="grow"><span class="title">${esc(gun.make)} ${esc(gun.model)}</span><span class="small muted">${esc(gun.caliber || "")}</span></span></label>`).join("") : `<p class="empty">Add a firearm first.</p>`}
       <label>Goals <textarea name="goals" maxlength="2000" placeholder="One or two things to work on">${esc(source.goals)}</textarea></label>
       <label>Notes <textarea name="notes" maxlength="5000">${esc(source.notes)}</textarea></label>
+      <button class="ghost suggest-btn f-range_guide" type="button" data-action="plan-suggest">✦ Suggest</button>
+      <div id="suggest-pending"></div>
       <div class="savebar"><p class="form-error" hidden></p><button class="primary" type="submit">${id ? "Save plan" : "Create plan"}</button></div>
     </form>`;
   actions.submit = async (form) => {
@@ -2332,6 +2393,10 @@ async function renderPlanForm(id, alive) {
     try {
       const saved = await send(id ? "api/range-plans/" + id : "api/range-plans", id ? "PATCH" : "POST", payload);
       if (!id && addKey) await send(`api/range-plans/${saved.id}/todos`, "POST", { source_key: decodeURIComponent(addKey) }).catch(() => {});
+      for (const todo of pending.todos) {
+        await send(`api/range-plans/${saved.id}/todos`, "POST", todo.source_key ? { source_key: todo.source_key, detail: todo.detail } : { title: todo.title, detail: todo.detail, kind: todo.kind }).catch(() => {});
+      }
+      for (const check of pending.checks) await send(`api/range-plans/${saved.id}/checks`, "POST", { label: check.label }).catch(() => {});
       toast("Saved");
       location.hash = "#/more/guide/plans/" + saved.id;
     } catch (error) {

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (branch `next`)
+
+- **Suggest on the plan page.** The plan create/edit page has a **Suggest** button. It offers goals, a rotating drill, guns to bring, first-trip steps for a new gun, cleaning, malfunction and ammo reminders (only for features that are on), and fills an empty range with your last-used one. Suggestions appear in a sheet with checkboxes; **Add selected** fills the plan without overwriting what you typed or adding anything twice.
+
 ## 1.13.0
 
 - **Range Guide.** More → Range Guide: collapsible best-practices sections (before you go, at the range, after, safety and etiquette, a drill library, first trip with a new gun, bringing a new shooter) with subtle "In the app" callouts. Callouts for features you switched off are hidden.
