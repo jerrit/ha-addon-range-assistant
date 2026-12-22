@@ -15,6 +15,8 @@ import shutil
 import sqlite3
 import uuid
 import zipfile
+import zlib
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -58,10 +60,10 @@ _KINDS = {
 }
 
 
-def _write_fsync(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("wb") as handle:
-        handle.write(data)
+def _copy_member_fsync(archive: zipfile.ZipFile, info: zipfile.ZipInfo, dest: Path) -> None:
+    """Stream one zip member to disk. Reading it to the end also checks its CRC."""
+    with archive.open(info) as source, dest.open("wb") as handle:
+        shutil.copyfileobj(source, handle, 1024 * 1024)
         handle.flush()
         os.fsync(handle.fileno())
 
@@ -123,7 +125,7 @@ def _check_link(url) -> None:
         raise BadInput("A saved link is not a web address")
 
 
-def validate_backup(manifest: dict, data: dict, files: dict[str, bytes]) -> None:
+def validate_backup(manifest: dict, data: dict, files: Mapping[str, object]) -> None:
     if not isinstance(manifest, dict) or manifest.get("app") != "range_assistant" or manifest.get("format") != 1:
         raise BadInput("That file is not a Range Assistant backup")
     if not isinstance(data, dict):
@@ -355,10 +357,12 @@ def validate_backup(manifest: dict, data: dict, files: dict[str, bytes]) -> None
             raise BadInput(f"Backup is missing the file {filename}")
 
 
-def _read_zip(path: Path) -> tuple[dict, dict, dict[str, bytes]]:
+def _read_zip(path: Path) -> tuple[dict, dict, dict[str, zipfile.ZipInfo]]:
+    """Manifest, data and the photo members. Photos are only listed here; import_zip
+    copies them to disk one at a time, so a large backup never has to fit in memory."""
     if not zipfile.is_zipfile(path):
         raise BadInput("That file is not a zip backup")
-    files: dict[str, bytes] = {}
+    files: dict[str, zipfile.ZipInfo] = {}
     manifest = None
     data = None
     total = 0
@@ -385,7 +389,7 @@ def _read_zip(path: Path) -> tuple[dict, dict, dict[str, bytes]]:
                 filename = name.split("/", 1)[1]
                 if not SAFE_FILENAME.match(filename):
                     raise BadInput("Backup contains an unsafe file name")
-                files[filename] = archive.read(info)
+                files[filename] = info
     if not isinstance(manifest, dict) or not isinstance(data, dict):
         raise BadInput("Backup metadata is missing")
     return manifest, data, files
@@ -471,8 +475,12 @@ def import_zip(settings: Settings, source: Path) -> dict:
 
             new_files = work / "files"
             new_files.mkdir()
-            for name, blob in files.items():
-                _write_fsync(new_files / name, blob)
+            try:
+                with zipfile.ZipFile(source) as archive:
+                    for name, info in files.items():
+                        _copy_member_fsync(archive, info, new_files / name)
+            except (zipfile.BadZipFile, zlib.error, EOFError) as exc:
+                raise BadInput("A photo in the backup is damaged") from exc
 
             if settings.db_path.exists():
                 live = connect(settings.db_path)
