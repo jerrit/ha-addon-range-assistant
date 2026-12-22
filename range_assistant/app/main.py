@@ -15,6 +15,7 @@ from app import (
     attention,
     batteries,
     csv_import,
+    drills,
     features,
     guides,
     ha_backup,
@@ -125,7 +126,7 @@ def _asset_version(version: str) -> str:
     """Version plus a short fingerprint of the CSS and JS, so a webview never keeps stale files."""
     static = Path(__file__).parent / "static"
     stamp = 0
-    for name in ("css/app.css", "js/app.js", "js/offline.js", "js/planqueue.js"):
+    for name in ("css/app.css", "js/app.js", "js/offline.js", "js/planqueue.js", "js/shottimer.js"):
         try:
             stamp ^= int((static / name).stat().st_mtime)
         except OSError:
@@ -723,6 +724,53 @@ def create_app() -> FastAPI:
     @app.delete("/api/range-plans/{plan_id}/checks/{check_id}", status_code=204)
     def range_plans_check_delete(request: Request, plan_id: int, check_id: int):
         _db_touch(request, lambda conn: range_plans.delete_check(conn, plan_id, check_id))
+
+    # --- Shot timer and drills ------------------------------------------------
+    @app.get("/api/drills")
+    def drills_list(request: Request):
+        return with_db(request.app.state.settings, drills.list_drills)
+
+    @app.post("/api/drills", status_code=201)
+    def drills_create(request: Request, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: drills.create_drill(conn, payload))
+
+    @app.patch("/api/drills/{drill_id}")
+    def drills_update(request: Request, drill_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: drills.update_drill(conn, drill_id, payload))
+
+    @app.delete("/api/drills/{drill_id}", status_code=204)
+    def drills_delete(request: Request, drill_id: int):
+        _db_touch(request, lambda conn: drills.delete_drill(conn, drill_id))
+
+    @app.get("/api/drill-runs")
+    def drill_runs_list(
+        request: Request,
+        range_day_id: int | None = None,
+        firearm_id: int | None = None,
+        session_id: int | None = None,
+        drill: str | None = None,
+        limit: int = 50,
+    ):
+        return with_db(
+            request.app.state.settings,
+            lambda conn: drills.list_runs(conn, range_day_id=range_day_id, firearm_id=firearm_id, session_id=session_id, drill_key=drill, limit=limit),
+        )
+
+    @app.post("/api/drill-runs", status_code=201)
+    def drill_runs_create(request: Request, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: drills.create_run(conn, payload))
+
+    @app.patch("/api/drill-runs/{run_id}")
+    def drill_runs_update(request: Request, run_id: int, payload: dict = Body(...)):
+        return _db_touch(request, lambda conn: drills.update_run(conn, run_id, payload))
+
+    @app.delete("/api/drill-runs/{run_id}", status_code=204)
+    def drill_runs_delete(request: Request, run_id: int):
+        _db_touch(request, lambda conn: drills.delete_run(conn, run_id))
+
+    @app.get("/api/firearms/{firearm_id}/drill-bests")
+    def drill_bests(request: Request, firearm_id: int):
+        return with_db(request.app.state.settings, lambda conn: drills.bests_for_gun(conn, firearm_id))
 
     # --- Wish list ----------------------------------------------------------
     def _read(request: Request, fn):

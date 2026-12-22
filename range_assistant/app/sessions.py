@@ -13,6 +13,7 @@ import json
 import re
 import sqlite3
 
+from app import drills
 from app.db import transaction, utcnow_iso
 from app.errors import BadInput, Conflict, NotFound
 from app.mags import MAG_BASEPLATES, MAG_STYLES, gun_profile, resolve
@@ -607,6 +608,8 @@ def end_session(conn: sqlite3.Connection, session_id: int, data: dict) -> dict:
             "UPDATE range_plans SET range_day_id = ?, updated_at = ? WHERE id = (SELECT plan_id FROM range_sessions WHERE id = ?)",
             (day_id, now, session_id),
         )
+        # Shot timer runs saved during the session belong to the range day too.
+        drills.attach_session_runs(conn, session_id, day_id)
         _record_event(conn, session_id, client_id, "end")
 
     day = create_range_day(conn, payload, also=finish)

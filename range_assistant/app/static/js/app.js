@@ -22,7 +22,7 @@ function esc(value) {
 }
 // Features page (1.8.0): every optional feature can be switched off. Off hides it everywhere;
 // data is never deleted. Elements carry class "f-<id>" and the stylesheet hides them.
-const FEATURE_IDS = ["wishlist", "price_watch", "ammo", "batteries", "trackers", "maintenance", "cleaning_guides", "recall_watch", "loaners", "malfunctions", "range_guide", "weather", "share_card", "range_nudge", "privacy"];
+const FEATURE_IDS = ["wishlist", "price_watch", "ammo", "batteries", "trackers", "maintenance", "cleaning_guides", "recall_watch", "loaners", "malfunctions", "range_guide", "shot_timer", "weather", "share_card", "range_nudge", "privacy"];
 let features = {};
 function feat(id) { return features[id] !== false; }
 function applyFeatures(map) {
@@ -35,6 +35,7 @@ const ROUTE_FEATURES = {
   ammo: "ammo", "ammo-detail": "ammo", "ammo-form": "ammo",
   recalls: "recall_watch", share: "share_card", loaner: "loaners",
   guide: "range_guide", plans: "range_guide", plan: "range_guide", "plan-form": "range_guide",
+  timer: "shot_timer",
 };
 let privacyOn = false;
 // Privacy mode: on-screen masking only. Reports, backups, and forms keep real values.
@@ -830,6 +831,7 @@ function route() {
     [/^#\/firearms$/, "firearms", "firearms"],
     [/^#\/session\/start$/, "session-start", "range"],
     [/^#\/session$/, "session", "range"],
+    [/^#\/timer$/, "timer", "range"],
     [/^#\/range\/new$/, "range-form", null],
     [/^#\/range\/(\d+)\/edit$/, "range-form", "range"],
     [/^#\/range\/(\d+)\/share$/, "share", "range"],
@@ -879,10 +881,11 @@ async function render() {
   const current = route();
   main.scrollTop = 0;
   actions = {};
+  closeTimer();
   pageData = { suggest: pageData.suggest };
   flushDraft = null;
   try {
-    document.body.classList.toggle("range-mode", current.name === "session" || current.name === "session-start" || (current.name === "range-detail" && /[?&]done\b/.test(location.hash)) || current.name === "share");
+    document.body.classList.toggle("range-mode", current.name === "session" || current.name === "session-start" || current.name === "timer" || (current.name === "range-detail" && /[?&]done\b/.test(location.hash)) || current.name === "share");
     Awake.sync(current.name === "session");
     const viewer = document.getElementById("share-viewer");
     if (viewer) viewer.remove();
@@ -921,6 +924,7 @@ async function render() {
     else if (current.name === "accessories") await renderAccessories(alive);
     else if (current.name === "session-start") await renderSessionStart(alive);
     else if (current.name === "session") await renderSession(alive);
+    else if (current.name === "timer") await renderTimer(alive);
     else if (current.name === "accessory-detail") await renderAccessoryDetail(current.id, alive);
     else if (current.name === "accessory-form") await renderAccessoryForm(current.id, alive);
     if (!alive()) return;
@@ -1393,6 +1397,7 @@ async function renderFirearm(id, alive) {
     </section>
     <h2 class="section-title">Notes</h2>
     <div id="gun-notes">${gunNotesView(gun)}</div>
+    <div id="gun-drills" class="f-shot_timer"></div>
     <h2 class="section-title">Notes log${gun.note_log.length ? ` <span class="count-pill">${gun.note_log.length}</span>` : ""}</h2>
     ${gun.note_log.length ? gun.note_log.map(noteEntry).join("") : `<p class="muted">Dated notes: parts swapped, zero changes, odd behavior, who knows what.</p>`}
     <button class="ghost" type="button" data-action="add-note">Add note</button>
@@ -1429,6 +1434,7 @@ async function renderFirearm(id, alive) {
     <p class="small muted">Serials, photos, description, purchase proof, and accessories, ready for police or your insurer.</p>
     <button class="danger" type="button" data-action="delete-gun">Delete firearm</button>
   `;
+  gunBestsSection(gun.id);
   const carousel = document.getElementById("carousel");
   if (carousel) {
     carousel.addEventListener("scroll", () => {
@@ -1871,6 +1877,7 @@ async function renderRangeDetail(id, alive) {
     </section>
     <div class="rounds-head"><h2 class="section-title">Rounds</h2><div class="rounds-tools" id="rounds-tools"></div></div>
     <div id="detail-guns"></div>
+    <div id="day-drills" class="f-shot_timer"></div>
     <h2 class="section-title">Target photos</h2>
     <div class="photo-grid">
       ${day.photos.map((photo) => `<button type="button" data-action="zoom" data-url="${esc(u(photo.url))}"><img alt="${esc(photo.caption || "Target")}" src="${esc(u(photo.thumb_url))}"></button>`).join("")}
@@ -1881,6 +1888,7 @@ async function renderRangeDetail(id, alive) {
   `;
   }
   paintDetailGuns();
+  if (!done) drillRunsSection("day-drills", `api/drill-runs?range_day_id=${id}`, { title: "Drills" });
   actions["rounds-edit"] = () => {
     pageData.detailOriginal = pageData.guns.map((gun) => gun.rounds);
     pageData.detailEditing = true;
@@ -2287,6 +2295,467 @@ async function renderGuide(alive) {
   };
 }
 
+/* ===== Shot timer and drills (feature: shot_timer) ===== */
+const TIMER_PREFS = "ra-timer-prefs-v1";
+const DRILLS_CACHE = "ra-drills-cache-v1";
+const TimerRuns = typeof ShotTimer !== "undefined" ? ShotTimer.createPending(localStorage) : null;
+let timerEngine = null;
+let timerTick = null;
+function closeTimer() {
+  if (timerTick) { clearInterval(timerTick); timerTick = null; }
+  // Drop the engine first, so its stop hook can't touch the next page.
+  const engine = timerEngine;
+  timerEngine = null;
+  if (engine) engine.close();
+}
+function timerPrefs() {
+  const base = { drill: "drill.bill", minDelay: 2, maxDelay: 5, par: "", mic: true, sensitivity: 5, autoStop: true, firearm_id: "" };
+  try { return Object.assign(base, JSON.parse(localStorage.getItem(TIMER_PREFS) || "{}")); } catch (err) { return base; }
+}
+function saveTimerPrefs(prefs) {
+  try { localStorage.setItem(TIMER_PREFS, JSON.stringify(prefs)); } catch (err) { /* private mode */ }
+}
+function localStamp() {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+}
+function secs(ms) { return ms == null ? "" : `${ShotTimer.fmt(ms)}s`; }
+function bestLine(drill, best) {
+  if (!best) return "";
+  if (drill.best_by === "score") return `${num(best.score)}${drill.max_score ? "/" + num(drill.max_score) : ""}${best.time_ms != null ? " in " + secs(best.time_ms) : ""}`;
+  if (drill.best_by === "hit_factor") return `HF ${Number(best.hit_factor).toFixed(2)} (${num(best.score)} in ${secs(best.time_ms)})`;
+  return `${secs(best.time_ms)}${best.score != null && drill.max_score ? ` · ${num(best.score)}/${num(drill.max_score)}` : ""}`;
+}
+function runLine(run) {
+  const bits = [];
+  if (run.time_ms != null) bits.push(secs(run.time_ms));
+  if (run.score != null) bits.push(`${num(run.score)}${run.max_score ? "/" + num(run.max_score) : ""}`);
+  if (run.best_by === "hit_factor" && run.hit_factor != null) bits.push(`HF ${Number(run.hit_factor).toFixed(2)}`);
+  if (run.shot_count) bits.push(`${num(run.shot_count)} shot${run.shot_count === 1 ? "" : "s"}`);
+  return bits.join(" · ") || "No time or score";
+}
+function drillRunRow(run, opts) {
+  const show = opts || {};
+  return `<button class="row list-button drill-run" type="button" data-action="drill-run-open" data-id="${run.id}">
+    <span class="grow"><span class="title">${esc(show.gun ? run.firearm_label || "No gun picked" : run.drill_name)}</span>
+    <span class="small muted tnum">${esc(runLine(run))}</span>
+    <span class="small muted">${esc(prettyDate(run.run_at))}${show.gun || !run.firearm_label ? "" : " · " + esc(run.firearm_label)}</span></span><span class="chev">›</span></button>`;
+}
+// Runs on a range day or a gun page: tap one to fix the score or delete it.
+function bindDrillRunRows(runs, after) {
+  actions["drill-run-open"] = (button) => {
+    const run = runs.find((item) => String(item.id) === button.dataset.id);
+    if (!run) return;
+    openSheet(`<h2>${esc(run.drill_name)}</h2>
+      <p class="muted small">${esc(prettyDate(run.run_at))}${run.firearm_label ? " · " + esc(run.firearm_label) : ""}</p>
+      ${run.shots_ms.length ? `<p class="small tnum">First shot ${esc(secs(run.first_shot_ms))}${run.splits_ms.length ? " · splits " + run.splits_ms.map((ms) => esc(ShotTimer.fmt(ms))).join(", ") : ""}</p>` : ""}
+      <form id="run-edit">
+        <label>Score <span class="muted">${run.max_score ? "out of " + num(run.max_score) : "(optional)"}</span><input name="score" inputmode="numeric" value="${run.score ?? ""}"></label>
+        <label>Notes <input name="notes" maxlength="1000" value="${esc(run.notes || "")}"></label>
+        <button class="primary" type="submit">Save</button>
+      </form>
+      <button class="danger" type="button" data-action="drill-run-delete" data-id="${run.id}">Delete run</button>`);
+    stashSubmit();
+    actions.submit = async (form) => {
+      try {
+        await send(`api/drill-runs/${run.id}`, "PATCH", { score: form.score.value.trim(), notes: form.notes.value });
+        closeSheet(); toast("Run saved"); if (after) after();
+      } catch (error) { toast(error.message); }
+    };
+  };
+  actions["drill-run-delete"] = async (button) => {
+    if (!confirm("Delete this drill run?")) return;
+    try { await api(`api/drill-runs/${button.dataset.id}`, { method: "DELETE" }); closeSheet(); toast("Run deleted"); if (after) after(); } catch (error) { toast(error.message); }
+  };
+}
+async function drillRunsSection(hostId, path, opts) {
+  if (!feat("shot_timer")) return;
+  const host = document.getElementById(hostId);
+  if (!host) return;
+  let runs = [];
+  try { runs = await api(path); } catch (error) { return; }
+  if (!document.getElementById(hostId)) return;
+  host.innerHTML = runs.length
+    ? `<h2 class="section-title">${esc(opts.title)} <span class="count-pill">${runs.length}</span></h2>${runs.map((run) => drillRunRow(run, opts)).join("")}`
+    : (opts.empty ? `<h2 class="section-title">${esc(opts.title)}</h2><p class="muted small">${opts.empty}</p>` : "");
+  bindDrillRunRows(runs, () => drillRunsSection(hostId, path, opts));
+}
+async function gunBestsSection(gunId) {
+  if (!feat("shot_timer")) return;
+  const host = document.getElementById("gun-drills");
+  if (!host) return;
+  let bests = [];
+  try { bests = await api(`api/firearms/${gunId}/drill-bests`); } catch (error) { return; }
+  if (!document.getElementById("gun-drills") || !bests.length) return;
+  host.innerHTML = `<h2 class="section-title">Drill bests</h2>
+    <section class="card drill-bests">${bests.map((item) => `<p class="kv-line"><span>${esc(item.drill_name)}</span><b class="tnum">${esc(bestLine(item, item.best))}</b></p>`).join("")}</section>
+    <button class="ghost" type="button" data-href="#/timer?gun=${gunId}">Shot timer</button>`;
+}
+async function flushTimerRuns() {
+  if (!TimerRuns || !TimerRuns.count()) return null;
+  const result = await TimerRuns.flush((run) => send("api/drill-runs", "POST", run));
+  if (result.dropped.length) toast(`${result.dropped.length} saved run${result.dropped.length === 1 ? "" : "s"} could not be sent and was removed`);
+  return result;
+}
+window.addEventListener("online", () => { flushTimerRuns().catch(() => {}); });
+
+async function renderTimer(alive) {
+  closeTimer();
+  const params = new URLSearchParams((location.hash.split("?")[1]) || "");
+  const prefs = timerPrefs();
+  if (params.get("drill")) prefs.drill = params.get("drill");
+  if (params.get("gun")) prefs.firearm_id = params.get("gun");
+  // Work from the local Range Mode copy when there is one, so the timer works with no signal.
+  let session = Live.state() ? Live.view() : null;
+  let library = null;
+  let guns = [];
+  try { library = await api("api/drills"); localStorage.setItem(DRILLS_CACHE, JSON.stringify(library)); } catch (error) {
+    if (!(error.network || error.status >= 500)) throw error;
+    try { library = JSON.parse(localStorage.getItem(DRILLS_CACHE) || "null"); } catch (err) { library = null; }
+  }
+  if (!library) library = { drills: [], free: { key: "free", name: "Free timer", summary: "", best_by: "time", score_label: "Hits", max_score: null, shots: null, par_ms: null } };
+  try {
+    if (!session) { const reply = await api("api/sessions/active"); session = reply.session || null; }
+  } catch (error) { /* offline with no local session */ }
+  if (session && session.status && session.status !== "active") session = null;
+  if (session) guns = session.guns.map((gun) => ({ id: gun.firearm_id, label: gun.label }));
+  else {
+    try { guns = (await api("api/firearms")).map((gun) => ({ id: gun.id, label: `${gun.make} ${gun.model}`.trim() || "Firearm" })); } catch (error) { guns = []; }
+  }
+  flushTimerRuns().catch(() => {});
+  if (!alive()) return;
+  const all = [...library.drills, library.free];
+  const find = (key) => all.find((drill) => drill.key === key) || library.free;
+  let drill = find(prefs.drill);
+  if (prefs.firearm_id && !guns.some((gun) => String(gun.id) === String(prefs.firearm_id))) prefs.firearm_id = "";
+  if (!prefs.firearm_id && guns.length === 1) prefs.firearm_id = String(guns[0].id);
+  const back = session ? "#/session" : feat("range_guide") ? "#/more/guide" : "#/more";
+  bar({ title: "Shot timer", tab: session ? "range" : "more", back, action: `<button class="text-btn" type="button" data-action="timer-drills">Drills</button>` });
+  pageData.timer = { result: null, drill, prefs };
+  main.innerHTML = `
+    <section class="timer-card" id="timer-card">
+      <label class="timer-pick">Drill
+        <select id="t-drill">${library.drills.map((item) => `<option value="${esc(item.key)}"${item.key === drill.key ? " selected" : ""}>${esc(item.name)}</option>`).join("")}<option value="free"${drill.key === "free" ? " selected" : ""}>Free timer</option></select>
+      </label>
+      <p class="small muted timer-sum" id="t-sum"></p>
+      <div class="timer-display" aria-live="polite"><b class="tnum" id="t-clock">0.00</b><span id="t-state">Ready</span></div>
+      <div class="timer-shots tnum" id="t-shots"></div>
+      <button class="timer-go" type="button" id="t-go" data-action="timer-go">Start</button>
+      <button class="ghost timer-tap" type="button" id="t-tap" data-action="timer-tap" hidden>Mark a shot</button>
+      <button class="linkish timer-score-only" type="button" data-action="timer-score-only">Log a score without the timer</button>
+    </section>
+    <div id="t-result"></div>
+    <details class="card timer-settings">
+      <summary>Timer settings</summary>
+      <div class="timer-grid">
+        <label>Delay from <span class="muted">(s)</span><input id="t-min" inputmode="decimal" value="${esc(prefs.minDelay)}"></label>
+        <label>to <span class="muted">(s)</span><input id="t-max" inputmode="decimal" value="${esc(prefs.maxDelay)}"></label>
+      </div>
+      <label>Par times <span class="muted">(seconds, for example 2.5 or 2, 4)</span><input id="t-par" value="${esc(prefs.par)}" placeholder="None"></label>
+      <label class="timer-check"><input type="checkbox" id="t-mic"${prefs.mic ? " checked" : ""}> Hear shots with the microphone</label>
+      <label>Sensitivity <span class="muted" id="t-sens-label">${esc(prefs.sensitivity)}</span><input type="range" id="t-sens" min="1" max="10" step="1" value="${esc(prefs.sensitivity)}"></label>
+      <div class="timer-meter" aria-hidden="true"><i id="t-meter"></i></div>
+      <button class="ghost mini" type="button" data-action="timer-test-mic">Test the microphone</button>
+      <label class="timer-check"><input type="checkbox" id="t-auto"${prefs.autoStop ? " checked" : ""}> Stop after the drill's last shot</label>
+      <p class="small muted">The microphone hears your shots and the guns next to you, so check the shot list before you save. Wear your hearing protection: the beep is loud enough to hear through it. On iPhone, the beep stays quiet while silent mode is on.</p>
+    </details>
+    <div id="t-drill-info"></div>
+  `;
+  const $ = (id) => document.getElementById(id);
+  Awake.sync(true);
+  const persist = () => {
+    prefs.drill = drill.key;
+    prefs.minDelay = Number($("t-min").value) || 0;
+    prefs.maxDelay = Number($("t-max").value) || 0;
+    prefs.par = $("t-par").value;
+    prefs.mic = $("t-mic").checked;
+    prefs.sensitivity = Number($("t-sens").value) || 5;
+    prefs.autoStop = $("t-auto").checked;
+    saveTimerPrefs(prefs);
+  };
+  const paintShots = (shots) => {
+    const host = $("t-shots");
+    if (!host) return;
+    const splits = ShotTimer.splits(shots);
+    host.innerHTML = shots.length
+      ? shots.map((ms, index) => `<span class="t-shot"><b>${index + 1}</b> ${esc(ShotTimer.fmt(ms))}${index ? `<small>+${esc(ShotTimer.fmt(splits[index - 1]))}</small>` : ""}</span>`).join("")
+      : "";
+    host.scrollLeft = host.scrollWidth;
+  };
+  const paintInfo = async () => {
+    $("t-sum").textContent = drill.summary || "";
+    const host = $("t-drill-info");
+    if (drill.key === "free") { host.innerHTML = ""; return; }
+    let runs = [];
+    try { runs = await api(`api/drill-runs?drill=${encodeURIComponent(drill.key)}&limit=10`); } catch (error) { runs = []; }
+    if (!alive() || !$("t-drill-info")) return;
+    const guide = drill.key.startsWith("drill.") && feat("range_guide") ? `<button class="linkish" type="button" data-href="#/more/guide">How to shoot it</button>` : "";
+    host.innerHTML = `
+      <section class="card">
+        <p class="eyebrow">${esc(drill.name)}</p>
+        <p class="small">${[drill.shots ? `${num(drill.shots)} shots` : "", drill.distance || "", drill.par_ms ? `par ${secs(drill.par_ms)}` : "", drill.max_score ? `${esc(drill.score_label)} out of ${num(drill.max_score)}` : ""].filter(Boolean).join(" · ")}</p>
+        <p class="kv-line"><span>Best</span><b class="tnum">${drill.best ? esc(bestLine(drill, drill.best)) + (drill.best.firearm_label ? ` <span class="small muted">${esc(drill.best.firearm_label)}</span>` : "") : "No runs yet"}</b></p>
+        ${guide}
+      </section>
+      ${runs.length ? `<h2 class="section-title">Recent runs</h2>${runs.map((run) => drillRunRow(run)).join("")}` : ""}`;
+    bindDrillRunRows(runs, () => refreshLibrary());
+  };
+  const refreshLibrary = async () => {
+    try { library = await api("api/drills"); localStorage.setItem(DRILLS_CACHE, JSON.stringify(library)); } catch (error) { return; }
+    const keep = drill.key;
+    const select = $("t-drill");
+    if (!select) return;
+    select.innerHTML = `${library.drills.map((item) => `<option value="${esc(item.key)}">${esc(item.name)}</option>`).join("")}<option value="free">Free timer</option>`;
+    drill = [...library.drills, library.free].find((item) => item.key === keep) || library.free;
+    select.value = drill.key;
+    pageData.timer.drill = drill;
+    paintInfo();
+  };
+  $("t-drill").addEventListener("change", (event) => {
+    drill = find(event.target.value);
+    pageData.timer.drill = drill;
+    if (drill.par_ms && !$("t-par").value) $("t-par").value = String(drill.par_ms / 1000);
+    persist();
+    paintInfo();
+  });
+  ["t-min", "t-max", "t-par", "t-mic", "t-auto"].forEach((id) => $(id).addEventListener("change", persist));
+  $("t-sens").addEventListener("input", () => { $("t-sens-label").textContent = $("t-sens").value; persist(); });
+  paintInfo();
+
+  const setState = (label, running) => {
+    const card = $("timer-card");
+    if (!card) return;
+    $("t-state").textContent = label;
+    card.dataset.state = running || "idle";
+    $("t-go").textContent = running === "running" ? "Stop" : running === "armed" ? "Cancel" : "Start";
+  };
+  timerEngine = ShotTimer.createEngine({
+    onArmed: () => { setState("Stand by", "armed"); paintShots([]); $("t-clock").textContent = "0.00"; },
+    onStart: () => {
+      buzz(30);
+      setState(timerEngine.micOn() ? "Listening for shots" : "Running", "running");
+      $("t-tap").hidden = false;
+      timerTick = setInterval(() => {
+        const clock = $("t-clock");
+        if (!clock || !timerEngine || timerEngine.state() !== "running") return;
+        clock.textContent = ShotTimer.fmt(timerEngine.elapsed());
+      }, 50);
+    },
+    onShot: (_ms, shots) => { paintShots(shots); },
+    onPar: () => { buzz(15); },
+    onMicError: (error) => timerEngine && toast(error.message && /denied|allowed|permission/i.test(error.message) ? "Microphone blocked, so tap Stop at the end" : (error.message || "No microphone, so tap Stop at the end")),
+    onStop: (result) => {
+      if (!timerEngine) return;
+      if (timerTick) { clearInterval(timerTick); timerTick = null; }
+      const tap = $("t-tap");
+      if (tap) tap.hidden = true;
+      if (!result) { setState("Cancelled", "idle"); return; }
+      setState("Done", "idle");
+      $("t-clock").textContent = ShotTimer.fmt(result.timeMs);
+      showResult({ shots: result.shots, timeMs: result.timeMs });
+    },
+  });
+  actions["timer-go"] = async () => {
+    const state = timerEngine.state();
+    if (state !== "idle") { timerEngine.stop(); return; }
+    persist();
+    $("t-result").innerHTML = "";
+    try {
+      await timerEngine.arm({
+        minDelayMs: prefs.minDelay * 1000,
+        maxDelayMs: prefs.maxDelay * 1000,
+        parMs: ShotTimer.parseParList(prefs.par),
+        mic: prefs.mic,
+        sensitivity: prefs.sensitivity,
+        autoStopAt: prefs.autoStop && drill.shots ? drill.shots : 0,
+      });
+    } catch (error) { toast(error.message); setState("Ready", "idle"); }
+  };
+  actions["timer-tap"] = () => { buzz(10); timerEngine.tap(); };
+  actions["timer-score-only"] = () => {
+    if (timerEngine.state() !== "idle") return;
+    showResult({ shots: [], timeMs: null });
+  };
+  actions["timer-test-mic"] = async () => {
+    try {
+      await timerEngine.testMic();
+      const meter = $("t-meter");
+      const started = Date.now();
+      const step = () => {
+        const bar2 = $("t-meter");
+        if (!bar2 || !timerEngine || Date.now() - started > 8000) { if (bar2) bar2.style.width = "0"; return; }
+        const level = timerEngine.level();
+        bar2.style.width = `${Math.min(100, Math.round(level * 100))}%`;
+        bar2.classList.toggle("hit", level >= ShotTimer.thresholdFor($("t-sens").value));
+        requestAnimationFrame(step);
+      };
+      if (meter) step();
+      toast("Clap or snap: the bar turns green when it would count as a shot");
+    } catch (error) { toast(error.message || "No microphone"); }
+  };
+
+  function showResult(result) {
+    pageData.timer.result = { shots: result.shots.slice(), timeMs: result.timeMs };
+    const host = $("t-result");
+    const current = pageData.timer.result;
+    const paint = () => {
+      const shots = current.shots;
+      const splits = ShotTimer.splits(shots);
+      const hf = drill.best_by === "hit_factor" ? `<p class="kv-line"><span>Hit factor</span><b class="tnum" id="t-hf">–</b></p>` : "";
+      host.innerHTML = `
+        <section class="card timer-result">
+          <div class="timer-result-head">
+            <p><span class="eyebrow">Time</span><b class="tnum">${current.timeMs != null ? esc(ShotTimer.fmt(current.timeMs)) : "–"}</b></p>
+            <p><span class="eyebrow">First shot</span><b class="tnum">${shots.length ? esc(ShotTimer.fmt(shots[0])) : "–"}</b></p>
+            <p><span class="eyebrow">Shots</span><b class="tnum">${num(shots.length)}${drill.shots ? "/" + num(drill.shots) : ""}</b></p>
+          </div>
+          ${shots.length ? `<div class="split-list">${shots.map((ms, index) => `<button type="button" class="split" data-action="timer-drop-shot" data-index="${index}" aria-label="Remove shot ${index + 1}"><b>${index + 1}</b><span class="tnum">${esc(ShotTimer.fmt(ms))}</span><small class="tnum">${index ? "+" + esc(ShotTimer.fmt(splits[index - 1])) : "draw"}</small><i>✕</i></button>`).join("")}</div>
+          <p class="small muted">Tap a shot to remove it, for example a neighbour's shot or an echo.</p>` : ""}
+          <form id="t-save">
+            <label>${esc(drill.score_label || "Hits")} <span class="muted">${drill.max_score ? "out of " + num(drill.max_score) : "(optional)"}</span><input name="score" inputmode="numeric" autocomplete="off"></label>
+            ${current.timeMs == null ? `<label>Time <span class="muted">(seconds, optional)</span><input name="time" inputmode="decimal" autocomplete="off"></label>` : ""}
+            ${hf}
+            <label>Gun <select name="firearm_id"><option value="">No gun</option>${guns.map((gun) => `<option value="${gun.id}"${String(gun.id) === String(prefs.firearm_id) ? " selected" : ""}>${esc(gun.label)}</option>`).join("")}</select></label>
+            <label>Distance <input name="distance" maxlength="30" placeholder="${esc(drill.distance || "7 yd")}"></label>
+            <label>Notes <input name="notes" maxlength="1000" placeholder="Grip, misses, what to fix"></label>
+            <p class="small muted">${session ? "Saved to today's range session. It joins the range day when you cease fire." : "Not in Range Mode, so this run is saved on its own, not on a range day."}</p>
+            <div class="timer-actions"><button class="primary" type="submit">Save run</button><button class="ghost" type="button" data-action="timer-discard">Discard</button></div>
+          </form>
+        </section>`;
+      const form = $("t-save");
+      const syncHf = () => {
+        const out = $("t-hf");
+        if (!out) return;
+        const ms = current.timeMs != null ? current.timeMs : Math.round((Number(form.time && form.time.value) || 0) * 1000);
+        const value = ShotTimer.hitFactor(form.score.value.trim(), ms);
+        out.textContent = value == null ? "–" : value.toFixed(2);
+      };
+      form.addEventListener("input", syncHf);
+    };
+    paint();
+    actions["timer-drop-shot"] = (button) => {
+      const index = Number(button.dataset.index);
+      const form = $("t-save");
+      const keep = form ? { score: form.score.value, firearm_id: form.firearm_id.value, distance: form.distance.value, notes: form.notes.value } : null;
+      current.shots.splice(index, 1);
+      if (current.shots.length) current.timeMs = current.shots[current.shots.length - 1];
+      $("t-clock").textContent = ShotTimer.fmt(current.timeMs);
+      paintShots(current.shots);
+      paint();
+      if (keep) writeForm($("t-save"), keep);
+    };
+    actions["timer-discard"] = () => { pageData.timer.result = null; host.innerHTML = ""; $("t-clock").textContent = "0.00"; paintShots([]); setState("Ready", "idle"); };
+    actions.submit = async (form) => {
+      const timeMs = current.timeMs != null ? current.timeMs : (form.time && form.time.value.trim() ? Math.round(Number(form.time.value) * 1000) : null);
+      const run = {
+        client_id: ShotTimer.makeId(),
+        drill_key: drill.key,
+        time_ms: timeMs,
+        shots_ms: current.shots,
+        par_ms: ShotTimer.parseParList(prefs.par)[0] || null,
+        score: form.score.value.trim(),
+        firearm_id: form.firearm_id.value ? Number(form.firearm_id.value) : null,
+        distance: form.distance.value,
+        notes: form.notes.value,
+        session_id: session ? session.id : null,
+        run_at: localStamp(),
+      };
+      prefs.firearm_id = form.firearm_id.value;
+      saveTimerPrefs(prefs);
+      const button = form.querySelector("button[type=submit]");
+      if (button) button.disabled = true;
+      try {
+        const saved = await send("api/drill-runs", "POST", run);
+        pageData.timer.result = null;
+        host.innerHTML = saved.personal_best
+          ? `<section class="card pb-card"><p class="eyebrow">Personal best</p><p class="title">${esc(drill.name)} · ${esc(runLine(saved))}</p><p class="small muted">${saved.personal_best.overall ? "Your best on any gun" : "Your best with " + esc(saved.firearm_label || "this gun")}${saved.personal_best.previous ? ". Before: " + esc(bestLine(drill, saved.personal_best.previous)) : ""}.</p></section>`
+          : "";
+        toast(saved.personal_best ? "New personal best" : "Run saved");
+        if (saved.personal_best) buzz(60);
+        setState("Ready", "idle");
+        paintShots([]);
+        $("t-clock").textContent = "0.00";
+        refreshLibrary();
+      } catch (error) {
+        if (ShotTimer.classify(error) === "retry" && !error.locked) {
+          TimerRuns.add(run);
+          pageData.timer.result = null;
+          host.innerHTML = "";
+          toast("No connection. The run is kept on this phone and sent later.");
+          setState("Ready", "idle");
+        } else {
+          if (button) button.disabled = false;
+          fail(form, error);
+        }
+      }
+    };
+  }
+
+  actions["timer-drills"] = () => {
+    const custom = library.drills.filter((item) => item.custom);
+    openSheet(`<h2>Drills</h2>
+      <p class="small muted">Bill Drill, El Presidente and Dot Torture are built in. Add your own with a shot count, a par time and how a best is judged.</p>
+      ${custom.map((item) => `<button class="sheet-action" type="button" data-action="drill-edit" data-id="${item.id}">${esc(item.name)}<br><span class="small muted">${esc([item.shots ? item.shots + " shots" : "", item.par_ms ? "par " + secs(item.par_ms) : "", item.runs ? item.runs + " runs" : ""].filter(Boolean).join(" · ") || "No details")}</span></button>`).join("")}
+      <button class="sheet-action" type="button" data-action="drill-edit" data-id="">＋ New drill</button>`);
+  };
+  actions["drill-edit"] = (button) => {
+    const item = library.drills.find((entry) => entry.custom && String(entry.id) === button.dataset.id) || null;
+    openSheet(`<h2>${item ? "Edit drill" : "New drill"}</h2>
+      <form id="drill-form">
+        <label>Name <input name="name" maxlength="80" required value="${esc(item ? item.name : "")}" placeholder="Failure drill"></label>
+        <div class="timer-grid">
+          <label>Shots <input name="shots" inputmode="numeric" value="${item && item.shots ? item.shots : ""}"></label>
+          <label>Par <span class="muted">(s)</span><input name="par" inputmode="decimal" value="${item && item.par_ms ? item.par_ms / 1000 : ""}"></label>
+        </div>
+        <div class="timer-grid">
+          <label>Top score <input name="max_score" inputmode="numeric" value="${item && item.max_score ? item.max_score : ""}"></label>
+          <label>Score is <input name="score_label" maxlength="40" value="${esc(item ? item.score_label : "Hits")}"></label>
+        </div>
+        <label>Best is
+          <select name="best_by">
+            ${[["time", "Fastest time (with a top score, only clean runs count)"], ["score", "Highest score"], ["hit_factor", "Highest hit factor (score per second)"]].map(([key, label]) => `<option value="${key}"${(item ? item.best_by : "time") === key ? " selected" : ""}>${label}</option>`).join("")}
+          </select>
+        </label>
+        <label>How to shoot it <input name="notes" maxlength="1000" value="${esc(item ? item.notes : "")}" placeholder="Two to the body, one to the head, 7 yd"></label>
+        <p class="form-error" hidden></p>
+        <button class="primary" type="submit">${item ? "Save drill" : "Add drill"}</button>
+      </form>
+      ${item ? `<button class="danger" type="button" data-action="drill-delete" data-id="${item.id}">Delete drill</button><p class="small muted">Its saved runs stay, but they stop counting toward a best.</p>` : ""}`);
+    stashSubmit();
+    actions.submit = async (form) => {
+      const body = {
+        name: form.elements.name.value,
+        shots: form.shots.value.trim(),
+        par_ms: form.par.value.trim() ? Math.round(Number(form.par.value) * 1000) : null,
+        max_score: form.max_score.value.trim(),
+        score_label: form.score_label.value,
+        best_by: form.best_by.value,
+        notes: form.notes.value,
+      };
+      try {
+        const saved = item ? await send(`api/drills/${item.id}`, "PATCH", body) : await send("api/drills", "POST", body);
+        closeSheet();
+        toast(item ? "Drill saved" : "Drill added");
+        drill = saved;
+        prefs.drill = saved.key;
+        saveTimerPrefs(prefs);
+        await refreshLibrary();
+      } catch (error) { fail(form, error); }
+    };
+  };
+  actions["drill-delete"] = async (button) => {
+    if (!confirm("Delete this drill? Its runs stay.")) return;
+    try {
+      await api(`api/drills/${button.dataset.id}`, { method: "DELETE" });
+      closeSheet();
+      toast("Drill deleted");
+      if (drill.key === `custom:${button.dataset.id}`) { drill = library.free; prefs.drill = "free"; saveTimerPrefs(prefs); }
+      await refreshLibrary();
+    } catch (error) { toast(error.message); }
+  };
+}
+
 async function renderPlans(alive) {
   bar({ title: "Range plans", tab: "more", back: "#/more/guide", action: `<button class="text-btn" type="button" data-href="#/more/guide/plans/new">Plan</button>` });
   const [upcoming, past] = await Promise.all([api("api/range-plans?when=upcoming"), api("api/range-plans?when=past")]);
@@ -2444,6 +2913,7 @@ async function renderMore(alive) {
     <button class="row list-button f-ammo" type="button" data-href="#/more/ammo"><span class="grow"><span class="title">Ammo</span><span class="small muted">Inventory, low-stock alerts, range-day usage</span></span></button>
     <button class="row list-button" type="button" data-action="default-quick"><span class="grow"><span class="title">Range Mode quick buttons</span><span class="small muted">Default +1 / +5 / +10 / −1 buttons for every gun</span></span></button>
     <button class="row list-button f-range_guide" type="button" data-href="#/more/guide"><span class="grow"><span class="title">Range Guide</span><span class="small muted">Best practices, drills, and planned range days with a packing checklist</span></span></button>
+    <button class="row list-button f-shot_timer" type="button" data-href="#/timer"><span class="grow"><span class="title">Shot timer</span><span class="small muted">Random start beep, par times, splits, drill scores and personal bests</span></span></button>
     <button class="row list-button f-wishlist" type="button" data-href="#/more/wishlist"><span class="grow"><span class="title">Wish list${home.wishlist_count ? ` <span class="count-pill">${num(home.wishlist_count)}</span>` : ""}</span><span class="small muted">Guns, optics, and gear you want, with links and target prices</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/accessories"><span class="grow"><span class="title">Accessories</span><span class="small muted">Optics, lights, magazines, moved between guns</span></span></button>
     <button class="row list-button" type="button" data-href="#/more/locations"><span class="grow"><span class="title">Locations</span><span class="small muted">Safes, vehicles, loaned out</span></span></button>
@@ -3968,6 +4438,7 @@ async function renderSession(alive) {
     <button class="awake-toggle" type="button" id="awake-toggle" data-action="session-awake" aria-pressed="false"><span class="switch" aria-hidden="true"><i></i></span><span class="awake-text">Keep screen on</span></button>
     <div id="session-guns"></div>
     <button class="ghost" type="button" data-action="session-add-gun">Add a gun</button>
+    <button class="ghost f-shot_timer" type="button" data-href="#/timer">Shot timer</button>
     <div id="session-plan"></div>
     <div class="savebar session-bar">
       <button class="undo-btn" type="button" data-action="session-undo" id="undo-btn">↶ Undo</button>

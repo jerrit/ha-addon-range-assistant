@@ -3,13 +3,17 @@
 import io
 import json
 import zipfile
+from datetime import datetime, timedelta
 
 from app import range_guide
 from tests.test_loaners import _gun, _loaner
 
+# Always in the future, so "upcoming" never goes stale as the calendar moves on.
+SOON = (datetime.now().astimezone().date() + timedelta(days=30)).isoformat()
+
 
 def _plan(http, **extra):
-    payload = {"plan_date": "2026-12-20", "location": "North Range", "goals": "Group test", "notes": "Bring 9mm", "firearm_ids": []}
+    payload = {"plan_date": SOON, "location": "North Range", "goals": "Group test", "notes": "Bring 9mm", "firearm_ids": []}
     payload.update(extra)
     response = http.post("/api/range-plans", json=payload)
     assert response.status_code == 201, response.text
@@ -65,7 +69,7 @@ def test_plan_crud_and_listing(client):
     plan = _plan(http, firearm_ids=[gun["id"]])
     assert plan["guns"][0]["firearm_id"] == gun["id"] and plan["location"] == "North Range"
     assert http.post("/api/range-plans", json={"plan_date": "nope"}).status_code == 400
-    assert http.post("/api/range-plans", json={"plan_date": "2026-12-20", "firearm_ids": [999]}).status_code == 404
+    assert http.post("/api/range-plans", json={"plan_date": SOON, "firearm_ids": [999]}).status_code == 404
     updated = http.patch(f"/api/range-plans/{plan['id']}", json={"goals": "Slow fire", "location": "Indoor"}).json()
     assert updated["goals"] == "Slow fire" and updated["notes"] == "Bring 9mm"
     old = _plan(http, plan_date="2020-01-01")
@@ -182,13 +186,13 @@ def test_range_guide_migration_is_v14_after_price_watch_and_applies_on_a_v13_dat
     from app.db import MIGRATIONS, connect, current_version, migrate
 
     assert [m.version for m in MIGRATIONS] == list(range(1, len(MIGRATIONS) + 1))
-    assert MIGRATIONS[-1].version == 14
+    assert MIGRATIONS[-1].version >= 14
     conn = connect(tmp_path / "d.db")
     backups = tmp_path / "backups"
     migrate(conn, backups, migrations=[m for m in MIGRATIONS if m.version <= 13])
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"attention_dismissals", "price_history", "price_alerts"} <= tables and "range_plans" not in tables
-    assert migrate(conn, backups) == current_version(conn) == 14
+    assert migrate(conn, backups, migrations=[m for m in MIGRATIONS if m.version <= 14]) == current_version(conn) == 14
     assert list(backups.glob("pre-migrate-v13-*.db"))
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"attention_dismissals", "price_history", "price_alerts", "range_plans", "range_plan_checks"} <= tables

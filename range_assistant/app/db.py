@@ -716,6 +716,54 @@ def _apply_v14(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_range_plan_checks_plan ON range_plan_checks(plan_id)")
 
 
+def _apply_v15(conn: sqlite3.Connection) -> None:
+    """Shot timer: custom drills and timed drill runs with splits, linked to a gun and a range day. Additive only."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS drills (
+          id INTEGER PRIMARY KEY,
+          name TEXT NOT NULL,
+          notes TEXT NOT NULL DEFAULT '',
+          shots INTEGER CHECK (shots IS NULL OR shots > 0),
+          par_ms INTEGER CHECK (par_ms IS NULL OR par_ms > 0),
+          max_score INTEGER CHECK (max_score IS NULL OR max_score > 0),
+          score_label TEXT NOT NULL DEFAULT 'Hits',
+          best_by TEXT NOT NULL DEFAULT 'time' CHECK (best_by IN ('time','score','hit_factor')),
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS drill_runs (
+          id INTEGER PRIMARY KEY,
+          client_id TEXT,
+          drill_key TEXT NOT NULL DEFAULT '',
+          drill_id INTEGER REFERENCES drills(id) ON DELETE SET NULL,
+          drill_name TEXT NOT NULL,
+          firearm_id INTEGER REFERENCES firearms(id) ON DELETE SET NULL,
+          range_day_id INTEGER REFERENCES range_days(id) ON DELETE SET NULL,
+          session_id INTEGER REFERENCES range_sessions(id) ON DELETE SET NULL,
+          time_ms INTEGER CHECK (time_ms IS NULL OR time_ms >= 0),
+          shots_ms TEXT NOT NULL DEFAULT '[]',
+          score INTEGER CHECK (score IS NULL OR score >= 0),
+          max_score INTEGER,
+          par_ms INTEGER,
+          best_by TEXT NOT NULL DEFAULT 'time' CHECK (best_by IN ('time','score','hit_factor')),
+          distance TEXT NOT NULL DEFAULT '',
+          notes TEXT NOT NULL DEFAULT '',
+          run_at TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_drill_runs_client ON drill_runs(client_id) WHERE client_id IS NOT NULL")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_drill_runs_drill ON drill_runs(drill_key, drill_id, firearm_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_drill_runs_day ON drill_runs(range_day_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_drill_runs_session ON drill_runs(session_id)")
+
+
 MIGRATIONS: list[Migration] = [
     Migration(1, _apply_v1),
     Migration(2, _apply_v2),
@@ -731,6 +779,7 @@ MIGRATIONS: list[Migration] = [
     Migration(12, _apply_v12),
     Migration(13, _apply_v13),
     Migration(14, _apply_v14),
+    Migration(15, _apply_v15),
 ]
 
 

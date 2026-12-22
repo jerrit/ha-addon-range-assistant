@@ -338,6 +338,31 @@ def validate_backup(manifest: dict, data: dict, files: dict[str, bytes]) -> None
             if row["link_id"] not in link_ids:
                 raise BadInput("A price entry points at a missing link")
             _optional_int(row["price_cents"], "A price entry is invalid")
+    for row in data["drills"]:
+        if not isinstance(row["name"], str) or not row["name"].strip() or row["best_by"] not in ("time", "score", "hit_factor"):
+            raise BadInput("A drill is invalid")
+        for key in ("shots", "par_ms", "max_score"):
+            _optional_int(row[key], "A drill is invalid")
+    for row in data["drill_runs"]:
+        if not isinstance(row["drill_name"], str) or not isinstance(row["drill_key"], str) or row["best_by"] not in ("time", "score", "hit_factor"):
+            raise BadInput("A drill run is invalid")
+        for key, table in (("drill_id", "drills"), ("firearm_id", "firearms"), ("range_day_id", "range_days"), ("session_id", "range_sessions")):
+            _optional_int(row[key], "A drill run points at something missing")
+            if row[key] is not None and row[key] not in ids[table]:
+                raise BadInput("A drill run points at something missing")
+        for key in ("time_ms", "score", "max_score", "par_ms"):
+            _optional_int(row[key], "A drill run is invalid")
+        if row["client_id"] is not None and not isinstance(row["client_id"], str):
+            raise BadInput("A drill run is invalid")
+        try:
+            shots = json.loads(row["shots_ms"]) if isinstance(row["shots_ms"], str) else None
+        except ValueError:
+            shots = None
+        if not isinstance(shots, list) or not all(_is_int(value) for value in shots):
+            raise BadInput("A drill run has invalid shot times")
+    run_clients = [row["client_id"] for row in data["drill_runs"] if row["client_id"] is not None]
+    if len(run_clients) != len(set(run_clients)):
+        raise BadInput("Two drill runs share an id")
     for row in data["firearm_guides"]:
         if row["firearm_id"] not in ids["firearms"]:
             raise BadInput("A cleaning guide points at a missing firearm")

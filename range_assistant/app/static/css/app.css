@@ -1383,3 +1383,47 @@ body.off-range_guide .f-range_guide { display: none !important; }
 .plan-icon .pi-core { fill: #8a2a22; stroke: #d4574b; stroke-width: 1.5; }
 .plan-icon .pi-cross { stroke: #c9a046; stroke-width: 2; stroke-linecap: round; }
 .plan-icon .pi-lines { stroke: #5c6673; stroke-width: 2.5; stroke-linecap: round; }
+
+/* ===== Shot timer and drills ===== */
+body.off-shot_timer .f-shot_timer { display: none !important; }
+.timer-card { border: 1px solid var(--line); border-radius: 16px; background: var(--card); padding: 14px; margin-bottom: 12px; text-align: center; }
+.timer-pick { text-align: left; margin-top: 0; }
+.timer-sum { text-align: left; margin: -4px 0 8px; min-height: 1em; }
+.timer-display { padding: 10px 0 4px; }
+.timer-display b { display: block; font-size: 68px; line-height: 1.05; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.timer-display span { color: var(--muted); font-weight: 650; }
+.timer-card[data-state="armed"] .timer-display b { color: var(--warn); }
+.timer-card[data-state="running"] .timer-display b { color: var(--ok); }
+.timer-shots { display: flex; gap: 6px; overflow-x: auto; min-height: 34px; padding: 6px 0; scrollbar-width: none; }
+.timer-shots:empty { justify-content: center; }
+.t-shot { flex: none; border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.t-shot b { color: var(--muted); margin-right: 4px; }
+.t-shot small { color: var(--muted); margin-left: 4px; }
+.timer-go { width: 100%; min-height: 84px; border: 0; border-radius: 16px; font-size: 28px; font-weight: 800; letter-spacing: 0.02em; color: #fff; background: var(--ok); margin-top: 8px; }
+.timer-card[data-state="armed"] .timer-go { background: var(--warn); }
+.timer-card[data-state="running"] .timer-go { background: var(--danger); }
+.timer-tap { width: 100%; margin-top: 10px; }
+.timer-score-only { display: block; margin: 12px auto 2px; }
+.timer-settings { padding: 0 14px 10px; margin-bottom: 12px; }
+.timer-settings > summary { cursor: pointer; min-height: 48px; display: flex; align-items: center; font-weight: 700; }
+.timer-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.timer-grid label { margin: 8px 0; }
+.timer-check { display: flex; align-items: center; gap: 10px; }
+.timer-check input { width: 22px; height: 22px; flex: none; }
+.timer-meter { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin: -4px 0 10px; }
+.timer-meter i { display: block; height: 100%; width: 0; background: var(--muted); transition: width 0.05s linear; }
+.timer-meter i.hit { background: var(--ok); }
+.timer-result-head { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+.timer-result-head p { margin: 0; }
+.timer-result-head b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
+.split-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; margin: 12px 0 4px; }
+.split { position: relative; border: 1px solid var(--line); border-radius: 10px; background: var(--tint); color: var(--text); padding: 6px 4px; display: grid; gap: 1px; font-size: 14px; }
+.split b { color: var(--muted); font-size: 12px; }
+.split small { color: var(--muted); }
+.split i { position: absolute; top: 2px; right: 6px; font-style: normal; color: var(--muted); font-size: 11px; }
+.timer-actions { display: flex; gap: 10px; }
+.timer-actions button { flex: 1; }
+.kv-line { display: flex; justify-content: space-between; gap: 12px; margin: 6px 0; }
+.kv-line b { text-align: right; }
+.pb-card { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, var(--card)); }
+.drill-bests { padding-top: 8px; padding-bottom: 8px; }
