@@ -1,13 +1,15 @@
 """Photo and document files under /data/files.
 
 Photos have location and camera metadata removed when they are saved (see
-app.metadata). The pixels are not re-encoded except for HEIC. PDFs are kept
-byte-for-byte.
+app.metadata). The pixels are not re-encoded except for HEIC, for formats we
+don't keep (TIFF, BMP and so on), and for any photo whose cleaning left
+metadata behind: those become a fresh JPEG. PDFs are kept byte-for-byte.
 """
 
 from __future__ import annotations
 
 import io
+import logging
 import os
 import re
 import uuid
@@ -19,6 +21,8 @@ from app.errors import BadInput
 from app.metadata import strip_metadata
 from app.settings import Settings
 
+log = logging.getLogger(__name__)
+
 try:
     import pillow_heif
 
@@ -26,6 +30,7 @@ try:
 except Exception:
     pillow_heif = None
 
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 SAFE_FILENAME = re.compile(r"^[0-9a-f]{32}\.(jpg|jpeg|png|webp|gif|heic|heif|pdf)$")
 
 IMAGE_KINDS = {"gallery", "serial", "target", "front", "back", "note"}
@@ -41,13 +46,17 @@ OWNER_KINDS = {
     "wish": {"gallery"},
 }
 
-_EXT = {
-    "JPEG": ".jpg",
-    "PNG": ".png",
-    "WEBP": ".webp",
-    "GIF": ".gif",
-    "HEIF": ".heic",
+# Formats kept as uploaded (minus metadata): extension and the type the file is served as.
+# The type comes from the bytes, never from what the browser said the file was.
+_FORMATS = {
+    "JPEG": (".jpg", "image/jpeg"),
+    "MPO": (".jpg", "image/jpeg"),
+    "PNG": (".png", "image/png"),
+    "WEBP": (".webp", "image/webp"),
+    "GIF": (".gif", "image/gif"),
+    "HEIF": (".heic", "image/heic"),
 }
+_ORIENTATION = 0x0112
 
 
 def kinds_for(owner_type: str) -> set[str]:
@@ -83,12 +92,56 @@ def original_name(name: str | None) -> str:
     return cleaned or "upload"
 
 
+def leftover_metadata(raw: bytes) -> bool:
+    """True when a cleaned photo still has EXIF beyond its orientation, or XMP, or can't be read."""
+    try:
+        with Image.open(io.BytesIO(raw)) as image:
+            if set(image.getexif()) - {_ORIENTATION}:
+                return True
+            return bool(image.info.get("xmp") or image.info.get("XML:com.adobe.xmp"))
+    except Exception:
+        return True
+
+
+def reencode_jpeg(image: Image.Image) -> bytes:
+    """A fresh JPEG of the pixels with no metadata at all, turned the right way up."""
+    upright = ImageOps.exif_transpose(image)
+    if upright.mode != "RGB":
+        upright = upright.convert("RGB")
+    upright.info.clear()
+    buf = io.BytesIO()
+    upright.save(buf, "JPEG", quality=92, exif=b"")
+    return buf.getvalue()
+
+
+def clean_image(raw: bytes, image: Image.Image) -> tuple[bytes, str, str]:
+    """(bytes, extension, media type) with location and camera metadata gone.
+
+    Known formats are cleaned in place. When that leaves metadata behind (a file the
+    segment parser doesn't understand, or a HEIC that couldn't be re-saved), or the
+    format is one we don't keep (TIFF, BMP and so on), the photo is re-encoded as a
+    JPEG instead, so the original is never stored with its GPS data.
+    """
+    fmt = (image.format or "").upper()
+    known = _FORMATS.get(fmt)
+    if known is not None:
+        cleaned = strip_metadata(raw, fmt)
+        if not leftover_metadata(cleaned):
+            return cleaned, known[0], known[1]
+        log.warning("Metadata was left in a %s photo after cleaning; storing a re-encoded JPEG", fmt)
+    try:
+        return reencode_jpeg(image), ".jpg", "image/jpeg"
+    except Exception as exc:
+        raise BadInput("Couldn't remove location data from that photo. Try JPEG or PNG.") from exc
+
+
 def store_upload(settings: Settings, raw: bytes, kind: str, content_type: str | None, upload_name: str | None) -> dict:
+    # content_type is the browser's claim and is not used: the stored type comes from the bytes.
     if kind not in IMAGE_KINDS | ANY_FILE_KINDS:
         raise BadInput("Unknown attachment kind")
     if not raw:
         raise BadInput("That file is empty")
-    if len(raw) > 25 * 1024 * 1024:
+    if len(raw) > MAX_UPLOAD_BYTES:
         raise BadInput("Files need to be 25 MB or smaller")
 
     image = open_image(raw)
@@ -96,21 +149,15 @@ def store_upload(settings: Settings, raw: bytes, kind: str, content_type: str | 
     if kind in IMAGE_KINDS:
         if image is None:
             raise BadInput("Couldn't read that photo. Try JPEG or PNG.")
-        ext = _EXT.get(image.format or "", ".jpg")
-        media = content_type if (content_type or "").startswith("image/") else f"image/{ext[1:]}"
-        if media == "image/jpg":
-            media = "image/jpeg"
+        raw, ext, media = clean_image(raw, image)
     elif is_pdf:
         ext = ".pdf"
         media = "application/pdf"
     elif image is not None:
-        ext = _EXT.get(image.format or "", ".jpg")
-        media = content_type if (content_type or "").startswith("image/") else "image/jpeg"
+        raw, ext, media = clean_image(raw, image)
     else:
         raise BadInput("Attach a photo or a PDF")
 
-    if image is not None:
-        raw = strip_metadata(raw, image.format)
     filename = uuid.uuid4().hex + ext
     if not SAFE_FILENAME.match(filename):
         raise BadInput("Could not store that file")

@@ -62,7 +62,7 @@ def test_guide_hides_callouts_for_disabled_features(client):
 def test_plan_crud_and_listing(client):
     http, _ = client
     gun = _gun(http)
-    plan = _plan(http, firearm_ids=[gun["id"]])
+    plan = _plan(http, plan_date="2099-12-20", firearm_ids=[gun["id"]])  # far future so it stays "upcoming"
     assert plan["guns"][0]["firearm_id"] == gun["id"] and plan["location"] == "North Range"
     assert http.post("/api/range-plans", json={"plan_date": "nope"}).status_code == 400
     assert http.post("/api/range-plans", json={"plan_date": "2026-12-20", "firearm_ids": [999]}).status_code == 404

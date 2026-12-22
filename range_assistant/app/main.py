@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from fastapi import Body, FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 
 from app import (
     attention,
@@ -34,7 +36,13 @@ from app.errors import AppError, BadInput, Conflict, NotFound
 from app.exporting import export_zip, import_zip
 from app.lock import data_lock
 from app.mqtt_pub import MqttPublisher
-from app.photos import resolve_stored, store_upload, thumb_or_original, unlink_stored
+from app.photos import (
+    MAX_UPLOAD_BYTES,
+    resolve_stored,
+    store_upload,
+    thumb_or_original,
+    unlink_stored,
+)
 from app.pin import COOKIE as PIN_COOKIE
 from app.pin import HEADER as PIN_HEADER
 from app.pin import OPEN_PATHS as PIN_OPEN
@@ -104,6 +112,7 @@ from app.settings import Settings, load_settings
 from app.suggestions import suggestions
 
 log = logging.getLogger(__name__)
+MAX_RESTORE_UPLOAD = 1024 * 1024 * 1024
 STATIC = Path(__file__).resolve().parent / "static"
 _STATUS = {BadInput: 400, NotFound: 404, Conflict: 409, features.FeatureOff: 404}
 
@@ -233,7 +242,8 @@ def create_app() -> FastAPI:
         feature = features.gate_for(request.method, request.url.path)
         if feature is not None:
             settings = getattr(request.app.state, "settings", None)
-            if settings is not None and not with_db(settings, lambda conn: features.is_on(conn, feature)):
+            # Off the event loop: with_db waits on data_lock, which an export or restore holds for a while.
+            if settings is not None and not await run_in_threadpool(with_db, settings, lambda conn: features.is_on(conn, feature)):
                 return JSONResponse({"detail": str(features.FeatureOff(feature))}, status_code=404)
         return await call_next(request)
 
@@ -365,7 +375,7 @@ def create_app() -> FastAPI:
         return result
 
     @app.post("/api/import/csv")
-    async def csv_import_route(
+    def csv_import_route(
         request: Request,
         file: UploadFile = File(...),
         mapping: str = Form(""),
@@ -374,7 +384,7 @@ def create_app() -> FastAPI:
         import json as _json
 
         settings: Settings = request.app.state.settings
-        raw = await file.read()
+        raw = file.file.read(csv_import.MAX_BYTES + 1)
         chosen = None
         if mapping.strip():
             try:
@@ -647,9 +657,9 @@ def create_app() -> FastAPI:
             unlink_stored(settings, name)
 
     @app.post("/api/notes/{note_id}/photos", status_code=201)
-    async def note_photo(request: Request, note_id: int, file: UploadFile = File(...), caption: str = Form("")):
+    def note_photo(request: Request, note_id: int, file: UploadFile = File(...), caption: str = Form("")):
         settings: Settings = request.app.state.settings
-        stored = await _accept_upload(settings, file, "note")
+        stored = _accept_upload(settings, file, "note")
         try:
             photo, old = with_db(settings, lambda conn: add_owner_photo(conn, "note", note_id, "note", caption, stored))
         except Exception:
@@ -799,9 +809,9 @@ def create_app() -> FastAPI:
         return _db_touch(request, lambda conn: wishlist.reopen(conn, wish_id))
 
     @app.post("/api/wishlist/{wish_id}/photo", status_code=201)
-    async def wishlist_photo(request: Request, wish_id: int, file: UploadFile = File(...)):
+    def wishlist_photo(request: Request, wish_id: int, file: UploadFile = File(...)):
         settings: Settings = request.app.state.settings
-        stored = await _accept_upload(settings, file, "gallery")
+        stored = _accept_upload(settings, file, "gallery")
         try:
             photo, old = with_db(settings, lambda conn: add_owner_photo(conn, "wish", wish_id, "gallery", "", stored))
         except Exception:
@@ -1176,12 +1186,13 @@ def create_app() -> FastAPI:
             unlink_stored(settings, name)
         _touch(request)
 
-    async def _accept_upload(settings: Settings, file: UploadFile, kind: str):
-        raw = await file.read()
+    def _accept_upload(settings: Settings, file: UploadFile, kind: str):
+        # One byte over the limit is enough for store_upload to refuse it, without reading a huge file.
+        raw = file.file.read(MAX_UPLOAD_BYTES + 1)
         return _save_photo(settings, raw, kind, file.content_type, file.filename)
 
     @app.post("/api/firearms/{firearm_id}/photos", status_code=201)
-    async def firearm_photo(
+    def firearm_photo(
         request: Request,
         firearm_id: int,
         file: UploadFile = File(...),
@@ -1189,7 +1200,7 @@ def create_app() -> FastAPI:
         caption: str = Form(""),
     ):
         settings: Settings = request.app.state.settings
-        stored = await _accept_upload(settings, file, kind)
+        stored = _accept_upload(settings, file, kind)
         try:
             photo, old = with_db(
                 settings,
@@ -1204,14 +1215,14 @@ def create_app() -> FastAPI:
         return photo
 
     @app.post("/api/serials/{serial_id}/photo", status_code=201)
-    async def serial_photo(
+    def serial_photo(
         request: Request,
         serial_id: int,
         file: UploadFile = File(...),
         caption: str = Form(""),
     ):
         settings: Settings = request.app.state.settings
-        stored = await _accept_upload(settings, file, "serial")
+        stored = _accept_upload(settings, file, "serial")
         try:
             photo, old = with_db(
                 settings,
@@ -1226,14 +1237,14 @@ def create_app() -> FastAPI:
         return photo
 
     @app.post("/api/range-days/{day_id}/photos", status_code=201)
-    async def range_photo(
+    def range_photo(
         request: Request,
         day_id: int,
         file: UploadFile = File(...),
         caption: str = Form(""),
     ):
         settings: Settings = request.app.state.settings
-        stored = await _accept_upload(settings, file, "target")
+        stored = _accept_upload(settings, file, "target")
         try:
             photo, old = with_db(
                 settings,
@@ -1248,7 +1259,7 @@ def create_app() -> FastAPI:
         return photo
 
     @app.post("/api/licenses/{license_id}/photos", status_code=201)
-    async def license_photo(
+    def license_photo(
         request: Request,
         license_id: int,
         file: UploadFile = File(...),
@@ -1256,7 +1267,7 @@ def create_app() -> FastAPI:
         caption: str = Form(""),
     ):
         settings: Settings = request.app.state.settings
-        stored = await _accept_upload(settings, file, kind)
+        stored = _accept_upload(settings, file, kind)
         try:
             photo, old = with_db(
                 settings,
@@ -1317,14 +1328,22 @@ def create_app() -> FastAPI:
         )
 
     @app.post("/api/import")
-    async def import_route(request: Request, file: UploadFile = File(...)):
+    def import_route(request: Request, file: UploadFile = File(...)):
         settings: Settings = request.app.state.settings
         settings.ensure_dirs()
-        dest = settings.data_dir / "tmp" / "upload-restore.zip"
-        content = await file.read()
-        if len(content) > 1024 * 1024 * 1024:
-            raise BadInput("That backup is too large")
-        dest.write_bytes(content)
+        dest = settings.data_dir / "tmp" / f"upload-restore-{uuid.uuid4().hex}.zip"
+        # Copied to disk in chunks, so a large backup never sits in memory.
+        try:
+            size = 0
+            with dest.open("wb") as out:
+                while chunk := file.file.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > MAX_RESTORE_UPLOAD:
+                        raise BadInput("That backup is too large")
+                    out.write(chunk)
+        except BaseException:
+            dest.unlink(missing_ok=True)
+            raise
         try:
             result = import_zip(settings, dest)
         finally:
