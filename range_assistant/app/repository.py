@@ -193,6 +193,11 @@ TABLES.update(
         "firearm_notes": ["id", "firearm_id", "noted_on", "body", "created_at", "updated_at"],
         "round_adjustments": ["id", "firearm_id", "rounds", "happened_on", "happened_at", "time_explicit", "reason", "created_at", "updated_at"],
         "attention_dismissals": ["id", "firearm_id", "kind", "reasons", "until", "created_at"],
+        "drills": ["id", "name", "notes", "shots", "par_ms", "max_score", "score_label", "best_by", "created_at", "updated_at"],
+        "drill_runs": [
+            "id", "client_id", "drill_key", "drill_id", "drill_name", "firearm_id", "range_day_id", "session_id", "time_ms",
+            "shots_ms", "score", "max_score", "par_ms", "best_by", "distance", "notes", "run_at", "created_at",
+        ],
     }
 )
 
@@ -227,6 +232,8 @@ ADDED_TABLES = {
     "range_plan_guns",
     "range_plan_todos",
     "range_plan_checks",
+    "drills",
+    "drill_runs",
 }
 _TRACKER_DEFAULTS = {"tracker_name": "", "tracker_type": ""}
 ADDED_COLUMNS: dict[str, dict] = {
@@ -295,6 +302,8 @@ IMPORT_ORDER = [
     "attention_dismissals",
     "price_history",
     "price_alerts",
+    "drills",
+    "drill_runs",
 ]
 
 

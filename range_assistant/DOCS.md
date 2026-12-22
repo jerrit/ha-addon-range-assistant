@@ -407,3 +407,17 @@ Open **More → Range Guide** (also shortcuts on Home and Range days). The guide
 - **Checklist:** each plan has a packing checklist (eye and ear protection, targets, stapler and tape, staple puller, first-aid kit, rag, tool kit, check the range rules) plus a "Pack" and "Load mags" item per gun. Add or remove items; ticks are saved.
 - **Range Mode:** when a plan exists for today (or tomorrow), the start screen shows its goals and to-dos, links to the checklist, and preselects its guns. Tap **Skip plan** to ignore it.
 - Turn it off under **More → Features → Range Guide & planning**. Your plans stay saved.
+
+## Shot timer and drills
+
+Open **Shot timer** from Range Mode, from **More**, or from a drill in the Range Guide.
+
+- **Start beep after a random delay.** Tap **Start**, get ready, and the timer beeps once somewhere between the two delays you set (2 to 5 seconds to start with). The screen stays on while the timer is open.
+- **Par times.** Enter one or more par times in seconds, for example `2.5` or `2, 4`. Each gets a shorter beep.
+- **Shots and splits.** With **Hear shots with the microphone** on, the phone listens for each shot and shows your first-shot time and the splits between shots. Use **Test the microphone** and the sensitivity slider to tune it. The microphone also hears the guns next to you, so check the list before you save: tap a shot to remove it. With the microphone off (or blocked), tap **Mark a shot** or **Stop** yourself.
+- **Drills.** Bill Drill, El Presidente and Dot Torture are built in, plus a free timer. Add your own under **Drills**: a shot count, a par time, a top score and how a best is judged (fastest clean time, highest score, or highest hit factor).
+- **Saving a run.** Enter your score, pick the gun and save. A run saved during Range Mode joins that range day when you cease fire. **Log a score without the timer** saves a score (and a time, if you have one) from a paper timer or a target. With no signal, the run is kept on the phone and sent later.
+- **Personal bests.** You see a note when a run beats your best with that gun or on any gun. Each drill shows your best, a range day lists its drill runs, and each gun's page lists its drill bests.
+- **iPhone:** the beep follows the ring/silent switch, so turn silent mode off.
+- **Microphone access:** browsers only share the microphone over a secure (HTTPS) connection to Home Assistant. If the phone won't share it, the timer still works: tap **Mark a shot** or **Stop**.
+- Turn it off under **More → Features → Shot timer and drills**. Saved runs stay. Drills and runs are part of backups; nothing is sent to MQTT.

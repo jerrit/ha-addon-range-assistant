@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Shot timer and drills.** A start beep after a random delay, par beeps, shots and splits heard by the microphone (or tapped), and a drill library: Bill Drill, El Presidente, Dot Torture and your own drills. Runs save to the range day and the gun, with personal bests per gun and overall. Works offline in Range Mode. New tables `drills` and `drill_runs` (migration 15, with a backup first), included in export and restore; older backups still restore. New feature switch "Shot timer and drills" (on by default). Nothing is sent to MQTT.
+
 ## 1.13.0
 
 - **Range Guide.** More → Range Guide: collapsible best-practices sections (before you go, at the range, after, safety and etiquette, a drill library, first trip with a new gun, bringing a new shooter) with subtle "In the app" callouts. Callouts for features you switched off are hidden.
